@@ -83,6 +83,9 @@ export const pharmacySearch = defineTool({
   },
 });
 
+/** 時段的其他說法 → 上午／下午／晚上；現在、目前＝不填（undefined） */
+const PERIOD_ALIAS = { 現在: undefined, 目前: undefined, 這個時段: undefined, now: undefined, 早上: '上午', 上午診: '上午', 中午: '下午', 下午診: '下午', 傍晚: '晚上', 夜間: '晚上', 夜診: '晚上', 晚診: '晚上' };
+
 export const clinicSearch = defineTool({
   name: 'clinic_search',
   title: '現在有看診的診所',
@@ -93,7 +96,8 @@ export const clinicSearch = defineTool({
     dept: z.enum(DEPTS.map((d) => d.id)).optional().describe(`使用者明講的科別：${DEPTS.map((d) => `${d.id}＝${d.label}`).join('、')}；沒說就不給（只列西醫診所）`),
     query: z.string().trim().max(20).optional().describe('診所名稱或路名（選填）'),
     dayOffset: z.number().int().min(0).max(13).optional().describe('問的是幾天後（明天 1、後天 2、禮拜天依今天算）；沒說就是現在'),
-    period: z.enum(PERIODS).optional().describe('問的時段：上午、下午、晚上（夜間、夜診＝晚上）'),
+    // 模型常填「現在」「早上」「夜診」（2026-11-29 地端模型實測：period「現在」整個工具被拒）：現在＝不填（照現在的時段），其他對到三個時段
+    period: z.preprocess((v) => (typeof v === 'string' ? (Object.hasOwn(PERIOD_ALIAS, v.trim()) ? PERIOD_ALIAS[v.trim()] : v.trim()) : v), z.enum(PERIODS).optional()).describe('問的時段：上午、下午、晚上（夜間、夜診＝晚上）；現在就不用填'),
     lat: T.lat.optional().describe('沒說地區時：所在位置緯度'), lon: T.lon.optional().describe('沒說地區時：所在位置經度'),
   },
   speak: (d) => clinicSay(d),

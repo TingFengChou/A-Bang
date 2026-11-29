@@ -150,3 +150,13 @@ test('審查（2026-11-28）：處方箋、慢性處方＋診所仍是找藥局�
   }
   for (const q of ['傳給我女兒', '幫我傳給兒子', '傳給我阿嬤']) assert.equal(p(q).intent, 'share', q);
 });
+
+test('時段的其他說法：現在＝照現在的時段、早上＝上午、夜診＝晚上；不認得的照樣擋（2026-11-29 地端模型填「現在」整個工具被拒）', async () => {
+  const { callTool } = await import('../core/tools/index.js');
+  const { createServices } = await import('../core/index.js');
+  const svc = createServices({ forceMock: true });
+  for (const [said, want] of [['夜診', '晚上'], ['早上', '上午'], ['夜間', '晚上']]) assert.equal((await callTool(svc, 'clinic_search', { area: '臺北市中正區', period: said })).data.period, want, said);
+  const now = await callTool(svc, 'clinic_search', { area: '臺北市中正區', period: '現在' });
+  assert.ok(now.data, '現在：不擋');
+  await assert.rejects(callTool(svc, 'clinic_search', { area: '臺北市中正區', period: '半夜' }), /period/);
+});
