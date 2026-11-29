@@ -165,7 +165,7 @@ export const sameName = (a, b) => {
 };
 
 /** 地端模型模式改由規則回答的意圖（資料查一次、照實報數字） */
-export const RULE_ANSWERS = new Set(['fuel', 'invoice', 'stock', 'quake', 'drama', 'traffic', 'gov']); // drama：找短劇（排行、類型搜尋）規則就聽得懂；traffic：國道路況（起訖由規則抽，沒有起訖先問，S7）
+export const RULE_ANSWERS = new Set(['fuel', 'invoice', 'stock', 'quake', 'drama', 'traffic', 'gov', 'workday', 'stations']); // workday：那一天上不上班（2026-11-30 走查：模型自己重算日期把「下禮拜五」說成 12/6 週末）；stations：停靠站清單 // drama：找短劇（排行、類型搜尋）規則就聽得懂；traffic：國道路況（起訖由規則抽，沒有起訖先問，S7）
 /**
  * 地端模型模式改由規則回答的情況（P4、P5 模型模式）：查一次就報數字的生活資料、說了站名的捷運下一班、
  * 一句問好幾件事（規則已經拆好）、沒說哪一站的「去火車站」、禮貌話、只有標點。
@@ -179,6 +179,7 @@ export function ruleFirst(it, text = '') {
   if (it.also?.length) return true;
   if (it.intent === 'trip' && it.nearRail && !it.to) return true;
   if (it.intent === 'metro' && it.station) return true;
+  if (it.intent === 'rail' && it.lastTrain) return true; // 問末班（2026-11-30 走查：模型把末班的到站時間說成出發）
   return false;
 }
 

@@ -1,5 +1,6 @@
 // Agent 共用執行器（M5-04，AGENT.md §2–§3）：呼叫 tool → tool_start／tool_result；plan_trip 時發 decision。
 // 示範模式（demo-intent）與模型模式（model-loop.js：Claude／地端，M5-05）共用 execTools，事件流相同。不加假延遲（ADR-0009）。
+import { toHant } from '../zh-hant.js';
 import { safetyCheck } from './safety.js';
 import { ROUTE_EXACT } from './patterns.js';
 import { enNote } from './en-notes.js';
@@ -45,7 +46,7 @@ export function hideToolNames(text) {
 
 /** 最後的文字經輸出護欄（L2）：有改寫時先送 guardrail 事件 */
 export function guardedText(profile, text, emit) {
-  const g = applyOutputGuardrails(profile, hideToolNames(text));
+  const g = applyOutputGuardrails(profile, toHant(hideToolNames(text))); // 地端模型漏出的簡體字換成繁體（2026-11-30 走查）
   for (const h of g.hits) emit(ev.guardrail(h));
   return g.text;
 }
