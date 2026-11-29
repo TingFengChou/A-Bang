@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-29 D3 深色模式：iPhone 啟動畫面
+- 做了：`scripts/build-icons.js` `renderSplash` 可以指定底色、字色、標誌放大；產生深色啟動圖（黑底、透明底的 Λ 前景放大 1.5 倍——跟 iPhone 深色圖示同一個做法——淡薄荷「Abang」）。`ios/App/App/Assets.xcassets/Splash.imageset` 加三張深色版（luminosity dark），系統深色時 iOS 自動用它。重跑圖示產生，其他圖檔沒有變
+- 測試：iOS 模擬器 `smoke:ios --build` 全過（素材目錄編譯沒問題）；npm test、e2e 不受影響
+- 文件：ADR-0024 第 6 點、PLAN.md（D3 ✅）、PROGRESS.md
+- App Functions 結合：Siri／捷徑打開 App 時的啟動畫面也跟著系統深淺色
+- 下一個：H6 實機驗收（Austin）；深色模式在 Android 主畫面小工具、通知的樣子
+- 卡住：無
+
 ## 2026-11-29 D2 深色模式：首頁、阿幫的腦袋、Android 啟動畫面
 - 做了：首頁在深色模式下天空一律是夜色（`home.js` 依 `data-theme` 換 `data-sky`，手機切換深淺色時重畫），天空底改成接近黑的深藍黑、核心光暈改淡薄荷；「現在的建議」卡從奶油白改成中性深灰（淡薄荷字、琥珀強調；主按鈕改成淡薄荷底深色字）、有事問阿幫的格子、底部輸入列、其他建議面板、說明對話框都改深灰。阿幫的腦袋大卡片改中性深灰。Android 啟動畫面深色時黑底（`values-night/splash_colors.xml`、`styles.xml`，狀態列淺色圖示）
 - 測試：npm test 全過；e2e 深色模式加首頁（天空夜色、建議卡深灰；截圖 `dark-home`）
