@@ -226,11 +226,12 @@ function tomorrowRule(c) {
   if (g && g.soon) return { title: '垃圾車', status: 'ok', cta: { label: '設定垃圾車提醒', action: 'remind', href: '#/s/garbage' }, reasons: [`垃圾車 ${g.time || ''}`.trim()] };
   return null;
 }
-/** 有事問阿幫（2026-11-29 Austin：只猜一句總是猜不中）：主按鈕是直接打字或說話；下面 4 個短選項先排您常問、最近問過的，不夠才用時段猜 */
+/** 有事問阿幫（2026-11-29 Austin：只猜一句總是猜不中；「區域有點大」「跟最下面有點重複」）：4 個短選項先排您常問、最近問過的，不夠才用時段補；
+ * 不放按鈕（底部輸入列就在下面），輸入列上方的「您可能想問」這時不列（問題都在卡片裡） */
 function generalRule(c) {
   const quick = homeAsks(c.s, null).filter((a) => !a.resume).slice(0, 4);
   const mine = quick.some((a) => a.mine);
-  return { title: '有事問阿幫', status: 'ok', quick, cta: { label: '輸入或說出您想問的', action: 'ask', href: '#/agent' }, reasons: [mine ? '依您常問、最近問過的問題排' : '依現在的時段猜（問過幾次後會先排您常問的）', partLabel(c.min)] };
+  return { title: '有事問阿幫', status: 'ok', quick, cta: { label: '問阿幫', action: 'ask', href: '#/agent' }, reasons: [mine ? '依您常問、最近問過的問題排' : '依現在的時段猜（問過幾次後會先排您常問的）', partLabel(c.min)] };
 }
 
 /**

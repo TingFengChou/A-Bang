@@ -2083,7 +2083,7 @@ test('舊網址都還能用（#/nearby、#/bus、#/favs、#/settings、#/privacy
   });
 });
 
-test('首頁「有事問阿幫」：4 個短選項先排您常問、最近問過的；主按鈕直接打字；送出的問題記下來、阿幫記得的東西清得掉（2026-11-29）', async () => {
+test('首頁「有事問阿幫」：4 個短選項先排您常問、最近問過的；不放按鈕、輸入列上方不重複列；點選項送出、次數加一（2026-11-29）', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(new Date('2026-11-30T14:00:00+08:00')); // 週一下午：沒有通勤、返家、明天的建議
     await page.evaluate((now) => {
@@ -2097,10 +2097,9 @@ test('首頁「有事問阿幫」：4 個短選項先排您常問、最近問過
     assert.equal(await quick.count(), 4);
     assert.match(await quick.nth(0).textContent(), /^307 還要多久（您常問的）$/);
     assert.match(await quick.nth(1).textContent(), /^附近有看診的診所嗎（您最近問過）$/);
-    assert.equal(await page.locator('#hs-asks .hs-chip', { hasText: '附近有看診的診所嗎' }).count(), 0, '輸入列上方不重複列');
+    assert.equal(await page.locator('#hs-asks').isHidden(), true, '問題都在卡片裡：輸入列上方不再列（不重複）');
     await shot(page, 'home-general-asks');
-    await page.click('.hs-cta[data-act="ask"]');
-    assert.equal(await page.evaluate(() => document.activeElement?.closest('form')?.id), 'q', '主按鈕：游標到輸入框');
+    assert.equal(await page.locator('#hs-cc .hs-cta').count(), 0, '不放按鈕（底部輸入列就在下面）');
     await quick.nth(0).click();
     await page.waitForSelector('.msg.user');
     const log = await page.evaluate(() => JSON.parse(localStorage.getItem('abang.askLog')));
@@ -2120,8 +2119,9 @@ test('首頁建議卡：日期與上班日、為何顯示此建議（理由＋�
     assert.match(await page.textContent('#hs-dateS'), /^週[日一二三四五六]・(上班日|補班日|週末|放假)/);
     assert.match(await page.textContent('.hs-eye'), /^現在的建議・/);
     assert.ok(await page.locator('#hs-ttl').textContent());
-    const cta = (await page.getAttribute('.hs-cta', 'href')) || (await page.getAttribute('.hs-cta', 'data-act'));
-    assert.ok(cta.startsWith('#/') || ['ask', 'sethome'].includes(cta), cta); // 有事問阿幫：主按鈕直接打字（data-act=ask）
+    const ctaEl = page.locator('#hs-cc .hs-cta, #hs-cc .hs-qk').first(); // 有事問阿幫：沒有主按鈕，短選項就是入口
+    const cta = (await ctaEl.getAttribute('href')) || (await ctaEl.getAttribute('data-act'));
+    assert.ok(cta.startsWith('#/') || cta === 'sethome', cta);
     await shot(page, 'home-card');
     // 為何顯示此建議：理由與這次用到的資訊；住家、公司只存在手機
     await page.click('#hs-why-btn');
@@ -2240,13 +2240,13 @@ test('到站提醒每 20 秒的事件不重畫：提醒頁與首頁的焦點不�
       localStorage.setItem('abang.reminders', JSON.stringify([{ id: 'rk', at: Date.now() + 3600e3, text: '該出門了：x', nid: 2002 }]));
       window.dispatchEvent(new CustomEvent('abang:reminders'));
     });
-    await page.focus('#hs-asks .hs-chip');
+    await page.focus('#hs-asks:not([hidden]) .hs-chip, #hs-cc .hs-qk'); // 有事問阿幫時問題在卡片裡
     const fire = () => page.evaluate(() => { for (const t of ['abang:arrival-watch', 'abang:alight-watch', 'abang:reminders']) window.dispatchEvent(new CustomEvent(t)); });
     await page.evaluate(() => { window.__el = document.activeElement; });
     await fire();
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => document.activeElement === window.__el && window.__el.isConnected), true, '首頁焦點還在同一個元素');
-    await page.focus('.hs-cta');
+    await page.focus('#hs-cc .hs-cta, #hs-cc .hs-qk'); // 有事問阿幫：沒有主按鈕，短選項就是入口
     await page.evaluate(() => { window.__el = document.activeElement; });
     await fire();
     await page.waitForTimeout(100);
