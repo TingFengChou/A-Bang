@@ -33,7 +33,7 @@ const fakeFetch = async (url) => {
   if (/Metro\/LiveBoard\/KLRT/.test(u)) return new Response(JSON.stringify({ LiveBoards: BOARD })); // 台中捷運沒有看板（只有班距），包在物件裡的看板改用高雄輕軌測
   return new Response('not found', { status: 404 });
 };
-const { metro } = createMetroServices(createTdxClient({ clientId: 'a', clientSecret: 'b', fetchImpl: fakeFetch }));
+const { metro } = createMetroServices(createTdxClient({ clientId: 'a', clientSecret: 'b', fetchImpl: fakeFetch }), { now: () => Date.parse('2026-11-23T10:01:00+08:00') }); // 白天（凌晨收班時段不採用看板）
 
 test('stations：同名多線合併、座標可缺', async () => {
   const s = await metro.stations({ system: 'trtc' });
@@ -271,4 +271,29 @@ test('高雄輕軌環狀線：兩個方向終點都是籬仔內，看板用 Trip
   // 這一站看板沒資料：時刻表兩個方向都列，不合成一班
   const tt = await mk([]).liveBoard({ system: 'KLRT', station: '夢時代' });
   assert.deepEqual(tt.trains.map((t) => [t.destination, t.etaMin, t.scheduled]), [['籬仔內（逆行）', 3, true], ['籬仔內（順行）', 7, true]]);
+});
+
+test('凌晨收班時段（01:30～05:00）：看板留著「0 分、進站中」的舊列不採用，照時刻表說首班車（2026-11-30 高雄捷運美麗島實測）', async () => {
+  const ST = [{ StationID: 'R10', StationName: Z('美麗島'), StationPosition: P(22.631, 120.302) }];
+  const BOARD = [{ StationID: 'R10', LineID: 'R', LineName: Z('紅線'), DestinationStationName: Z('小港'), EstimateTime: 0, UpdateTime: '2026-11-30T03:23:10+08:00' }];
+  const TT = [{ LineID: 'R', StationID: 'R10', Direction: 0, DestinationStationID: 'R3', DestinationStationName: { Zh_tw: '小港', En: 'Siaogang' }, ServiceDay: { Monday: true }, Timetables: [{ DepartureTime: '06:00' }, { DepartureTime: '06:08' }] }];
+  const mk = (iso) => {
+    const T0 = Date.parse(iso);
+    const fetchImpl = async (url) => {
+      const u = decodeURIComponent(String(url));
+      if (u.includes('/token')) return new Response(JSON.stringify({ access_token: 'T', expires_in: 86400 }));
+      if (/Metro\/Station\/KRTC/.test(u)) return new Response(JSON.stringify(ST));
+      if (/LiveBoard\/KRTC/.test(u)) return new Response(JSON.stringify(BOARD));
+      if (/StationTimeTable\/KRTC/.test(u)) return new Response(JSON.stringify(TT));
+      return new Response('not found', { status: 404 });
+    };
+    const now = () => T0;
+    return createMetroServices(createTdxClient({ clientId: 'a', clientSecret: 'b', fetchImpl, now }), { now }).metro;
+  };
+  const night = await mk('2026-11-30T03:23:00+08:00').liveBoard({ system: 'KRTC', station: '美麗島' });
+  assert.ok(!night.trains.some((t) => t.status === 'arriving'), '不說進站中');
+  assert.deepEqual(night.trains.map((t) => [t.destination, t.etaMin, t.status]), [['小港', 157, 'scheduled']], '首班 06:00（還有 157 分）');
+  assert.equal(night.source, 'timetable');
+  const day = await mk('2026-11-30T05:59:00+08:00').liveBoard({ system: 'KRTC', station: '美麗島' });
+  assert.ok(day.trains.some((t) => t.status === 'arriving'), '收班時段外照看板');
 });

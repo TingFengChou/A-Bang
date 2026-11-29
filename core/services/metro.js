@@ -5,6 +5,8 @@ import { UserError, normName, zh, enField, arr, odataStr as q, nowTW, toMin } fr
 import { metroLineColor } from '../metro-colors.js';
 import { isNationalHoliday, twDate } from '../holidays.js';
 import { cacheOf, rawOpts, nonEmpty, STATIC_TTL } from './tdx-cache.js';
+/** 凌晨收班時段（台灣時間分鐘）：01:30～05:00 全台捷運都沒營運，看板的舊列不採用 */
+export const QUIET_FROM = 90, QUIET_TO = 300;
 
 /** 支援的捷運系統（TDX Operator 代碼） */
 export const METRO_SYSTEMS = {
@@ -348,7 +350,9 @@ export function createMetroServices(tdx, { now = () => tdx.now?.() ?? Date.now()
           if (e?.status === 400 || e?.status === 404) noBoard.set(op, { until: now() + NO_BOARD_MS, err: e });
           return null;
         });
-      const list = board ? arr(board.data, 'LiveBoards').filter((r) => ids.has(String(r.StationID))) : [];
+      // 凌晨收班時段（01:30～05:00，全台捷運都沒營運）：看板常留著「0 分、進站中」的舊列（2026-11-30 03:23 高雄捷運美麗島四個方向都是 0 分）→ 不用看板，照時刻表說首班車
+      const quiet = (() => { const m = toMin(nowTW(now()).hhmm); return m >= QUIET_FROM && m < QUIET_TO; })();
+      const list = board && !quiet ? arr(board.data, 'LiveBoards').filter((r) => ids.has(String(r.StationID))) : [];
       const live = list.map((r) => {
         const ageMin = Math.max(0, Math.floor((now() - board.at) / 60000)); // 舊資料（最多 60 秒）扣掉經過的分鐘
         const est = Number.isFinite(r.EstimateTime) ? (BOARD_IN_SECONDS.has(op) ? Math.floor(r.EstimateTime / 60) : r.EstimateTime) : null;
@@ -370,7 +374,7 @@ export function createMetroServices(tdx, { now = () => tdx.now?.() ?? Date.now()
       if (Array.isArray(table)) {
         // 看板列沒有時間（新北捷運看板常這樣，只有「往某站」）不算涵蓋：這個方向用時刻表估
         const covered = new Set(live.filter((t) => t.etaMin != null).map((t) => `${t.lineId}|${normName(t.destination)}`));
-        planned = upcomingFromTimetable(table, now())
+        planned = upcomingFromTimetable(table, now(), quiet ? 6 * 60 : undefined) // 收班時段：往後看到首班車
           .map((t) => ({
             line: lineName(op, t.lineId), ...(LINE_EN_OK.has(op) && LINE_NAME_EN[t.lineId] && { lineEn: LINE_NAME_EN[t.lineId] }),
             lineId: t.lineId,

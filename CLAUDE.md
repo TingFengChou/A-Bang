@@ -44,7 +44,7 @@ npm start            # http://localhost:8787（PWA ＋ /api/v1 ＋ /mcp）
 npm run mcp          # MCP server（stdio）
 npm run lint         # ESLint，要零錯誤
 npm test             # node:test，全部要過
-npm run test:clock   # 台灣時間 5 個時段各跑一次單元測試（結果不能看跑測試的時間；CI 也跑）
+npm run test:clock   # 台灣時間 6 個時段（含凌晨 03:30）各跑一次單元測試（結果不能看跑測試的時間；CI 也跑）
 npm run e2e          # Playwright E2E 冒煙測試（示範模式、手機＋桌面，截圖在 test/screenshots/）
 npm run build:demo   # dist/demo.html 單檔示範版
 npm run build:edge-classifier # 改了 core/data/judge-train.json 後重新產生手機小模型的分類器參數（E3；需要嵌入模型）

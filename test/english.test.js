@@ -47,7 +47,7 @@ test('捷運：車站、目的地、路線英文', async () => {
     [/Metro\/Station\/TRTC/, [{ StationID: 'BL12', StationName: Z('台北車站', 'Taipei Main Station'), StationPosition: { PositionLat: 25.04, PositionLon: 121.51 } }]],
     [/Metro\/LiveBoard\/TRTC/, [{ LineID: 'BL', LineName: Z('板南線', 'Bannan Line'), StationID: 'BL12', DestinationStationName: Z('頂埔', 'Dingpu'), EstimateTime: 3 }]],
   ]);
-  const { metro } = createMetroServices(tdx);
+  const { metro } = createMetroServices(tdx, { now: () => Date.parse('2026-11-23T10:01:00+08:00') }); // 白天（凌晨收班時段不採用看板）
   const r = await metro.liveBoard({ system: 'TRTC', station: '台北車站' });
   assert.equal(r.stationEn, 'Taipei Main Station');
   assert.deepEqual([r.trains[0].lineEn, r.trains[0].destinationEn], ['Bannan Line', 'Dingpu']);
