@@ -15,3 +15,9 @@ export function twDate(now = Date.now(), dayOffset = 0) {
 export const isNationalHoliday = (ymd) => DATES.has(String(ymd));
 /** 國定假日的名稱（不是回 null） */
 export const holidayName = (ymd) => DATES.get(String(ymd)) || null;
+
+/** 從某天（YYYY-MM-DD，含當天）起，名稱含 name 的第一個國定假日（「元旦放假嗎」「中秋放幾天」）；清單範圍外回 null */
+export function nextHoliday(name, fromYmd) {
+  const all = Object.values(HOLIDAYS.years).flat().filter((x) => x.date >= String(fromYmd) && x.name.includes(name)).sort((a, b) => a.date.localeCompare(b.date));
+  return all[0] || null;
+}

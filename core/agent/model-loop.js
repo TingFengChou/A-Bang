@@ -72,6 +72,7 @@ export function prefetchCalls(it, j, here, placePt = null) {
     return it.intent === 'weather' && it.later ? [] : [{ name: 'find_place', args: { query: it.places[0] } }, { name: tool, args: { lat: placePt.lat, lon: placePt.lon } }];
   }
   // 公車路線（含「那 299 咧」「剛剛那班」）：離你最近的站多久到；一句兩件事順便看天氣
+  if (it.intent === 'workday' && !it.noDate) return [{ name: 'workday_check', args: { ...(it.date ? { date: it.date } : { dayOffset: it.dayOffset || 0 }), ...(it.span && { span: true }) } }]; // 那一天上不上班：日曆先查好，模型照日曆說
   if (it.intent === 'stations') return [it.metro ? { name: 'metro_stations', args: { system: it.metro, ...(it.line && { line: it.line }) } } : { name: 'rail_stations', args: { system: it.system } }]; // 問停靠站：清單先查好，模型照清單說
   if (it.intent === 'bus_route' && it.route && !it.places?.length) return [{ name: 'bus_route_eta', args: { routeName: it.route, ...(at ? { near: { ...at, name: here.name } } : { city: 'Taipei' }) } }, ...(it.alsoWeather && at ? [{ name: 'weather_now', args: at }] : [])]; // 沒拿到位置：跟示範模式一樣先看台北（PM Q-16：之後問在哪一站）
   // 高鐵／台鐵說了起訖站：直接查班次（「明天早上台北到台中的高鐵」）
@@ -229,6 +230,7 @@ export const INTENT_TOOLS = {
   metro: ['metro_live_board', 'metro_route', 'metro_stations', 'find_place'],
   rail: ['thsr_timetable', 'tra_timetable', 'rail_stations', 'rail_fare', 'rail_booking_link'],
   stations: ['rail_stations', 'metro_stations', 'thsr_timetable', 'tra_timetable'],
+  workday: ['workday_check'],
   weather: ['weather_now', 'weather_tomorrow', 'outing_advice', 'find_place'],
   aqi: ['aqi_nearby', 'outing_advice', 'find_place'],
   quake: ['earthquake_recent'],

@@ -78,6 +78,7 @@
 | `gov_office_nearby` | gov | L1 | `gov-office` | ✅（M16-04b，2026-11-27） |
 | `passport_waiting` | gov | L1 | `passport-wait` | ✅（M16-04c，2026-11-27） |
 | `gov_official_link` | gov | **L2** | `gov-links` | ✅（M16-04d，2026-11-27） |
+| `workday_check` | gov | L1 | — | ✅（2026-11-29 走查） |
 | `scam_check_message` | antifraud | **L2** | `scam-risk` | ✅（M7） |
 | `scam_lookup_url` | antifraud | **L2** | — | ✅（M7） |
 | `scam_myth_search` | antifraud | L1 | — | ✅（M7） |
@@ -421,6 +422,10 @@ speak 範例：「領務局（臺北）：申辦一般件 78 人在等、網路�
 | `gov_official_link` | `topic`：要辦的事（2～40 字，例「罰單」「報稅」「勞保年資」） | `topic`、`links[≤3]`：`{ id, title, site, url（只收政府網域 https）, how }` |
 
 內建清單 `core/data/gov-links.json`（罰單、監理、戶政線上申辦、護照預約、報稅、地方稅、健保、勞保勞退、地政謄本、MyData、TW FidO），`isGovUrl` 只收 `*.gov.tw`、`*.nat.gov.tw`、`*.gov.taipei` 的 https。L2：卡片按鈕先確認才開；阿幫只給網址，看不到登入後的內容、不代替付款、不索取身分證號。
+
+| `workday_check` | `dayOffset?`（今天 0、明天 1…）或 `date?`（YYYY-MM-DD，台灣日期）、`span?`（放假的話算連假） | `{ date, md, dow, ymd, dayOffset, workday, note, known, builtin?, calendarFailed?, span?: { from, to, days } }` |
+
+2026-11-29 走查：問「下禮拜一放假嗎」，模型沒查資料就說「目前未有資料顯示…」。`core/services/govoffice.js` `workday()`：辦公日曆有就照日曆（國定假日、補假、補班，`known: true`）；那一年的日曆還沒公布或下載失敗時，照內建國定假日清單（`core/data/tw-holidays.json`，`builtin: true`，沒有補班資料）與週末推，並標示。`span`：前後連著放假的日子（週末、國定假日、補假，前後最多 10 天）。問法（`core/agent/demo-intent.js` `workdayAskOf`，先於常用地點：「明天要上班嗎」不是去公司）：放假、上班日、補班、國定假日、連假，一定要是問句（「我要上班了」「明天放假要去哪玩」不算）；日子用 `whenOf`、「12月25日」（已過的日子算明年）、節日名稱（元旦、春節、清明、端午、中秋、國慶…，用內建清單找下一個）；颱風、停班停課、戶政、公司、學校不算。speak 範例：「2027 年 2/6（六）放假（春節），連假 2/4（四）～2/10（三） 共 7 天。（照內建的國定假日清單；補班要以人事行政總處公告為準）」
 
 | speak 範例 | 「熱門排行前 3 名：《夜班公車的約定》、《總裁的便當外送員》、《重返十八歲的阿嬤》。」（示範片庫的劇名都是虛構的） |
 |---|---|

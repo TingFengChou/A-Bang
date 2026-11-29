@@ -124,6 +124,9 @@ export function demoSteps(it, now = Date.now()) {
       }
       return [() => ({ note: `@${label} ${it.from}到${it.to}的班次`, calls: [{ name, args: { from: it.from, to: it.to, ...(date && { date }) } }] })];
     }
+    case 'workday': // 那一天上不上班（辦公日曆）
+      if (it.noDate) return [];
+      return [() => ({ note: '@辦事 看人事行政總處的辦公日曆', calls: [{ name: 'workday_check', args: { ...(it.date ? { date: it.date } : { dayOffset: it.dayOffset || 0 }), ...(it.span && { span: true }) } }] })];
     case 'stations': // 問停靠站（2026-11-29 驗證）：高鐵、台鐵列車站清單；捷運列那一條線（總結依代碼排順序）
       if (it.metro) return [() => ({ note: `@捷運 ${it.label || '捷運'}的車站`, calls: [{ name: 'metro_stations', args: { system: it.metro, ...(it.line && { line: it.line }) } }] })];
       return [() => ({ note: `@${it.system === 'THSR' ? '高鐵' : '台鐵'} 車站清單`, calls: [{ name: 'rail_stations', args: { system: it.system } }] })];
