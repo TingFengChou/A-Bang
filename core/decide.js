@@ -30,9 +30,9 @@ export const STATES = {
   // 空品不佳（AQI > 100，對敏感族群不健康以上）：少待戶外、少做費力的騎車與長距離步行（M10）
   badAir: { label: '空品不佳', say: '空氣品質不佳', boost: { exposure: 10, effort: 4 }, reason: true },
   // 同行者與行動能力（A1，2026-11-21）：exclude＝不適合的方式直接排除（原因寫明）
-  elder: { label: '帶長輩', say: '您帶著長輩', boost: { walkMin: 2, effort: 6, waitMin: 1.3 }, exclude: ['bike'], reason: true },
-  kids: { label: '帶小孩', say: '您帶著小孩', boost: { walkMin: 1.5, effort: 6 }, exclude: ['bike'], reason: true },
-  mobility: { label: '行動不便', say: '您行動不便', boost: { walkMin: 3, effort: 8 }, exclude: ['bike', 'walk'], reason: true },
+  elder: { label: '帶長輩', say: '您帶著長輩', boost: { walkMin: 2, effort: 6, waitMin: 1.3 }, exclude: ['bike', 'scooter'], reason: true },
+  kids: { label: '帶小孩', say: '您帶著小孩', boost: { walkMin: 1.5, effort: 6 }, exclude: ['bike', 'scooter'], reason: true },
+  mobility: { label: '行動不便', say: '您行動不便', boost: { walkMin: 3, effort: 8 }, exclude: ['bike', 'walk', 'scooter'], reason: true },
   // 第二批（A1b，2026-11-21）：都由程式自動判斷（plan_trip 依 prefs.party、天氣預報），不靠模型
   group: { label: '多人同行', say: '好幾個人一起同行', boost: { effort: 2.6 } }, // 叫車車資已換成每人分攤（trip.js），這裡只略看重好不好帶隊
   rainSoon: { label: '可能下雨', say: '等一下可能下雨', boost: { exposure: 7 } }, // 現在沒下、3 小時降雨機率 ≥ 60%
@@ -82,7 +82,7 @@ export function feltMinutes(o) {
  *  max：最多加幾分（滿分 1＝100 分）；full：常選比例到這裡就加滿（60% 捷運＋40% 公車 → 捷運 +8、公車 +5.3，混著選的人差距自然變小）
  *  只有「沒指定方式、使用者沒說狀況」才看習慣；比最快的方案慢太多（超過 2 倍且多 20 分以上）的不加分（走路 100 分鐘不會因為習慣勝出） */
 export const HABIT = { max: 0.08, full: 0.6 };
-const HABIT_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '搭捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車' };
+const HABIT_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '搭捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車', scooter: '騎機車' };
 
 /** 習慣只在使用者確認後才送來（public/js/habits.js 先問「以後要我優先推捷運嗎？」）：未確認的推測不加分（2026-11-21 互動確認） */
 /** 每個方案的習慣加分（0～HABIT.max）；不適用時回 0 */
@@ -246,8 +246,8 @@ export function decide(options, ctx = {}) {
   return { weights, ranked, excluded, best, reason };
 }
 
-const MODE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車' };
-const MODE_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '坐捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車' };
+const MODE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };
+const MODE_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '坐捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車', scooter: '騎機車' };
 
 /** 產生一句理由：最佳方案贏在哪裡（取貢獻差最大的項目）＋生效的狀態 */
 function explain(best, second, states, excluded, ranked = []) {
@@ -317,7 +317,7 @@ export const ASK_MIN = { minutes: 5, cost: 50 };
 export const ASK_WALK_MAX = 15;
 /** 帶行李、少走路的問題：每少走 1 分鐘，最多值得多花多少元 */
 export const ASK_COMFORT_NT = 50;
-const MODE_EN = { walk: 'Walking', bike: 'YouBike', bus: 'The bus', metro: 'The MRT', thsr: 'High speed rail', tra: 'The train', intercity: 'The coach', ridehail: 'A taxi', drive: 'Driving' };
+const MODE_EN = { walk: 'Walking', bike: 'YouBike', bus: 'The bus', metro: 'The MRT', thsr: 'High speed rail', tra: 'The train', intercity: 'The coach', ridehail: 'A taxi', drive: 'Driving', scooter: 'A scooter' };
 
 /**
  * 關鍵問題（2026-11-21 互動確認，ADR-0010）：答案取決於使用者時，直接問一句，不默默推測。

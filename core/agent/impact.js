@@ -6,7 +6,7 @@ import { BAD_AIR_AQI, AIR_MAX_M } from '../services/trip.js';
 const AVOID_SAY = { bike: 'YouBike', walk: '長距離步行' };
 const STATE_SAY = { rush: '趕時間', luggage: '帶行李', budget: '想省錢', lessWalk: '想少走路', rain: '遇到下雨', badAir: '覺得空氣差', elder: '帶著長輩', kids: '帶著小孩', mobility: '行動不便' };
 
-const MODE_SAY = { bus: '坐公車', bike: '騎 YouBike', walk: '走路', ridehail: '叫車', drive: '開車', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運' };
+const MODE_SAY = { bus: '坐公車', bike: '騎 YouBike', walk: '走路', ridehail: '叫車', drive: '開車', scooter: '騎機車', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運' };
 
 /**
  * 判斷層結果 → 阿幫在行程開始前的一句（≤ 60 字；agent_note）。只在行程時說，而且要有資訊（不再每次都說「我聽懂了」）：
@@ -46,7 +46,7 @@ function bikeImpact(data) {
   return { tone: 'good', text: `YouBike：「${b.rent.name}」${b.rent.count} 台可借、「${b.ret.name}」${b.ret.count} 個空位` };
 }
 
-const ROLE_SAY = { walk: '走路', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車' };
+const ROLE_SAY = { walk: '走路', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };
 /** 沒列入的方式與原因（plan_trip missing；YouBike 由 bikeImpact 說、深夜收班已在工具發言第一句說） */
 function missingImpact(data) {
   const xs = (data.missing || []).filter((m) => m.role !== 'bike' && !(m.closed && data.night));

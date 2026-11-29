@@ -227,9 +227,10 @@ export function optName(o, t, locale) {
 
 /** 自己開車：目的地附近停車場（剩幾位、滿了、收費、開過去）；備案只放一行（選之前就看得到停車狀況） */
 function parkingBlock(o, { host, t }, best) {
-  if (o.role !== 'drive') return null;
+  if (o.role !== 'drive' && o.role !== 'scooter') return null;
+  const motor = o.role === 'scooter'; // 騎機車：目的地附近的機車格（2026-11-29）
   const lots = o.parking || [];
-  if (!lots.length) return h('p', { class: 'ab-park-none' }, t(o.parkingNoData ? 'trip.parkNone' : 'trip.parkUnknownArea'));
+  if (!lots.length) return h('p', { class: 'ab-park-none' }, t(motor ? 'trip.parkNoneMotor' : o.parkingNoData ? 'trip.parkNone' : 'trip.parkUnknownArea'));
   const state = (l) => (l.full ? 'full' : l.available == null ? 'unknown' : 'ok');
   const chip = (l) => h('span', { class: `ab-chip ${state(l) === 'ok' ? 'ok' : state(l) === 'full' ? 'bad' : ''}`.trim() }, state(l) === 'ok' ? t('trip.parkLeft', { n: l.available }) : state(l) === 'full' ? t('trip.parkFull') : t('trip.parkUnknown'));
   const allFull = lots.every((l) => l.full);
@@ -237,8 +238,8 @@ function parkingBlock(o, { host, t }, best) {
     const l = lots.find((x) => x.picked) || lots[0];
     return h('div', { class: 'ab-park-line' }, h('span', {}, t('trip.parkAlt', { name: l.name })), chip(l));
   }
-  return h('section', { class: 'ab-park', 'aria-label': t('trip.parkTitle') },
-    h('div', { class: 'ab-park-head' }, h('b', {}, t('trip.parkTitle')), allFull && h('span', { class: 'ab-chip bad' }, t('trip.parkAllFull'))),
+  return h('section', { class: 'ab-park', 'aria-label': t(motor ? 'trip.parkTitleMotor' : 'trip.parkTitle') },
+    h('div', { class: 'ab-park-head' }, h('b', {}, t(motor ? 'trip.parkTitleMotor' : 'trip.parkTitle')), allFull && h('span', { class: 'ab-chip bad' }, t('trip.parkAllFull'))),
     h('ul', { class: 'ab-park-list' }, lots.map((l) => h('li', { class: state(l) === 'full' ? 'off' : '' },
       h('div', { class: 'ab-row' }, h('span', { class: 'ab-name' }, l.name), l.picked && h('span', { class: 'ab-badge' }, t('trip.parkPicked')), h('span', { class: 'ab-dist' }, t('common.meters', { n: l.distanceM }))),
       h('div', { class: 'ab-chips' }, chip(l), l.hourly && h('span', { class: 'ab-chip' }, t('trip.parkHourly', { n: l.hourly }))),

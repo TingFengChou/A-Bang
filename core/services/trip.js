@@ -40,6 +40,9 @@ export const EST = {
   // 自行開車（2026-11-22 產品負責人「交通方式還有應該是自行開車」）：油錢＝道路公里 × 每公里油耗 × 油價（約 2.6 元／公里，⚠️ 依車型不同）；
   // 停車：找車位約 5 分、停好走到目的地約 3 分；停車費約每小時 40 元（台北市路外停車場常見，⚠️ 以現場公告為準），最少 1 小時
   driveFuelTwdPerKm: 2.6, driveParkFindMin: 5, driveParkWalkMin: 3, driveParkTwdPerHour: 40,
+  // 騎機車（2026-11-29 Austin「機車停車位也要有」的延伸）：市區約 25 km/h、出了市區約 40 km/h（不能上國道）；油錢約每公里 0.8 元（約 40 公里一公升）；
+  // 停車：有機車格的停車場照收費說明（多半計次 10～30 元），沒有就估 20 元；路邊機車格找位約 2 分
+  scooterCityKmh: 25, scooterRoadKmh: 40, scooterCityKm: 15, scooterFuelTwdPerKm: 0.8, scooterParkTwd: 20, scooterParkFindMin: 2, scooterParkWalkMin: 2, scooterMaxKm: 80,
   // 客運票價缺資料時（保守估算，ADR-0010 2026-11-22）：起跳 70 元＋道路公里 × 1.2 元（⚠️ 以業者公告為準）。
   // 原本道路公里 × 1.3 元把台北車站→機場的 1819（實際約 140 元）估成 50 元，便宜的假象讓它贏了機場捷運；
   // 起跳價對齊實際的短程國道客運（台北→機場約 140、台北→台中約 260～300、台北→高雄約 450～590）
@@ -53,6 +56,18 @@ export const bikeFare = (min) => (min <= 30 ? 5 : 5 + Math.ceil((min - 30) / 30)
 
 const roadKm = (m) => (m / 1000) * EST.roadFactor;
 /** 開車（叫車、自己開車）的車程分鐘（不含塞車延誤）：km＝道路公里 */
+/** 騎機車的時間（不能上國道：出了市區也只有約 40 km/h） */
+export function scooterMinutes(km) {
+  const city = Math.min(km, EST.scooterCityKm), road = Math.max(0, km - EST.scooterCityKm);
+  return Math.max(1, Math.round((city / EST.scooterCityKmh + road / EST.scooterRoadKmh) * 60));
+}
+/** 機車的停車費：「機車收費20元/次」→ 20、「30元/時」→ 30（停 1 小時）、免費 → 0；讀不出來回 null */
+export function scooterFare(fare) {
+  const s = String(fare || '').replace(/\s+/g, '');
+  if (/免費/.test(s) && !/\d+元/.test(s)) return 0;
+  const n = Number(/(\d{1,3})元/.exec(s)?.[1]);
+  return Number.isFinite(n) && n >= 0 && n <= 300 ? n : null;
+}
 export function carMinutes(km) {
   if (km < 15) return Math.round((km / EST.carCityKmh) * 60);
   const near = Math.min(km, EST.carFreewayFromKm), far = Math.max(0, km - EST.carFreewayFromKm);
@@ -860,6 +875,44 @@ async function driveOption(svc, from, to, straight, traffic) {
   };
 }
 
+/** 騎機車（估算，2026-11-29）：市區快、可以停得近，但淋雨（exposure 高，下雨時決策會扣分）；帶長輩、小孩、行動不便不建議（decide STATES exclude）。
+ *  目的地附近有機車格的停車場（svc.parking vehicle motor）：騎到有空位的那一個，卡片列出停車場；沒有就照路邊機車格估 */
+async function scooterOption(svc, from, to, straight) {
+  const km = roadKm(straight);
+  if (km > EST.scooterMaxKm) return null; // 太遠（不能上國道，騎 2 小時以上）：不列
+  let timer;
+  const pk = await Promise.race([svc.parking?.nearby({ lat: to.lat, lon: to.lon, vehicle: 'motor' }).catch(() => null), new Promise((r) => { timer = setTimeout(() => r(null), PARKING_WAIT_MS); })]).finally(() => clearTimeout(timer));
+  const lots = demoOf(svc, 'parking.nearby') && svc.mode === 'live' ? [] : (pk?.lots || []);
+  const lot = lots.find((l) => l.available !== 0 && !l.full) || null;
+  const ride = scooterMinutes(km);
+  const fuel = Math.max(5, Math.round((km * EST.scooterFuelTwdPerKm) / 5) * 5);
+  const fare = scooterFare(lot?.fare);
+  const park = fare ?? EST.scooterParkTwd;
+  const walk = lot ? walkMinutes(lot.distanceM) : EST.scooterParkWalkMin;
+  const find = lot?.available != null ? 1 : EST.scooterParkFindMin;
+  return {
+    id: 'scooter', role: 'scooter', name: '騎機車',
+    minutes: ride + find + walk, waitMin: 0, walkMin: walk,
+    cost: fuel + park, exposure: 0.8, effort: 0.3, delayRisk: 0.1,
+    legs: lot ? [
+      leg('scooter', from, lot, ride, [`騎機車到「${lot.name}」約 ${ride} 分（估算）`, `About ${ride} min by scooter to ${lot.name} (est.)`], 'driving'),
+      leg('walk', lot, to, find + walk, [`停機車${lot.available != null ? `（剩 ${lot.available} 格）` : ''}，走過去約 ${walk} 分`, `Park${lot.available != null ? ` (${lot.available} spaces left)` : ''}, then walk about ${walk} min`]),
+    ] : [
+      leg('scooter', from, to, ride, [`騎機車約 ${ride} 分（估算）`, `About ${ride} min by scooter (est.)`], 'driving'),
+      leg('walk', to, to, find + walk, [`找路邊機車格、走過去約 ${find + walk} 分（估算）`, `About ${find + walk} min to find a street space and walk (est.)`]),
+    ],
+    notes: [
+      `油錢約 ${fuel} 元（道路約 ${Math.round(km)} 公里）＋停車約 ${park} 元（${fare != null ? `「${lot.name}」${lot.fare}` : '路邊或停車場計次估'}）`,
+      ...(lot ? [`機車停車：${lot.name}（離目的地約 ${lot.distanceM} 公尺${lot.available != null ? `，剩 ${lot.available} 格` : ''}）`] : ['目的地附近查不到有機車格的停車場，多半要找路邊機車格']),
+      ...(km > 40 ? ['機車不能上國道，長程騎乘時間是走一般道路估的'] : []),
+      '騎乘時間、油錢、停車費都是估算；下雨記得雨衣',
+    ],
+    ...(lots.length && { parking: lots.slice(0, 3).map((l) => ({ name: l.name, distanceM: l.distanceM, ...(l.available != null && { available: l.available }), ...((l.full || l.available === 0) && { full: true }), ...(l.fare && { fare: l.fare }), lat: l.lat, lon: l.lon, nav: navLinks(l.lat, l.lon, 'driving'), ...(l === lot && { picked: true }) })) }),
+    ...(!lots.length && { parkingNoData: true }),
+    estimated: true, est: { minutes: true, cost: true },
+  };
+}
+
 async function ridehailOption(svc, from, to, straight, traffic) {
   const km = roadKm(straight);
   const drive = carMinutes(km) + (traffic?.delayMin || 0);
@@ -986,6 +1039,8 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
     ridehail: () => ridehailOption(svc, from, to, straight, traffic),
     // 自行開車：使用者說有車（我的 → 我有車）或指定開車才列（不是每個人都有車）
     ...((prefs.car === true || prefs.mode === 'drive') && { drive: () => driveOption(svc, from, to, straight, traffic) }),
+    // 騎機車：使用者說有機車（我的 → 我有機車）或指定騎機車才列
+    ...((prefs.scooter === true || prefs.mode === 'scooter') && { scooter: () => scooterOption(svc, from, to, straight) }),
   };
   const FAILED = Symbol('failed');
   const entries = Object.entries(tasks);

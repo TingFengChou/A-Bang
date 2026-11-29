@@ -13,10 +13,10 @@ export const SAME_MIN = 3;
 /** 時間不太會變、可以直接說幾點到的方式 */
 const STABLE = new Set(['metro', 'walk', 'tra', 'thsr', 'intercity']);
 const SCHEDULED = new Set(['tra', 'thsr', 'intercity']);
-const DO_ZH = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '坐捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車' };
-const DO_EN = { walk: 'walk', bike: 'ride a YouBike', bus: 'take another bus', metro: 'take the MRT', thsr: 'take the High Speed Rail', tra: 'take the train', intercity: 'take a coach', ridehail: 'get a taxi', drive: 'drive' };
+const DO_ZH = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '坐捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車', scooter: '騎機車' };
+const DO_EN = { walk: 'walk', bike: 'ride a YouBike', bus: 'take another bus', metro: 'take the MRT', thsr: 'take the High Speed Rail', tra: 'take the train', intercity: 'take a coach', ridehail: 'get a taxi', drive: 'drive', scooter: 'ride a scooter' };
 /** 方案名稱去掉交通方式的字頭（「捷運（板南線轉淡水信義線）」→「板南線轉淡水信義線」、「台鐵自強」→「自強」、「叫車（Uber）」→ 空）：句子不寫成「坐捷運（捷運…）」 */
-const PREFIX = { metro: '捷運', bus: '公車', tra: '台鐵', thsr: '高鐵', intercity: '國道客運', bike: 'YouBike', ridehail: '叫車', walk: '步行', drive: '開車' };
+const PREFIX = { metro: '捷運', bus: '公車', tra: '台鐵', thsr: '高鐵', intercity: '國道客運', bike: 'YouBike', ridehail: '叫車', walk: '步行', drive: '開車', scooter: '機車' };
 const detailOf = (o) => { const d = String(o.name || '').replace(new RegExp(`^${PREFIX[o.role] || '\\b'}\\s*`), '').replace(/^（(.*)）$/, '$1').trim(); return /Uber|^$/.test(d) ? '' : d; };
 const hm = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const twMin = (now) => { const d = new Date(now + 8 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
