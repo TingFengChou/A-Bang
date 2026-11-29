@@ -44,6 +44,7 @@ test('規則：查／繳／報／預約＋對得到的入口＝官方入口；�
   assert.equal(p('現在去辦護照人多嗎').govPassport, true);
   assert.equal(p('最近的戶政事務所在哪').govOffice, true);
   assert.equal(p('罰單').govLink, undefined, '只說名詞沒說要做什麼');
+  for (const q of ['健保署官網', '監理站官方網站', '交通罰單怎麼線上繳']) assert.equal(p(q).govLink, true, `${q}（2026-11-29：「官網」原本被當成找藥局）`);
 });
 
 test('示範模式：給官方入口並提醒不要點簡訊連結', async () => {
