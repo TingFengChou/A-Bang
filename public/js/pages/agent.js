@@ -24,6 +24,7 @@ import { onboarded } from '../onboarding.js';
 import { FALLBACK } from '../ui.js';
 import { alightWatch } from '../alight.js';
 import { loadChat, saveChat, clearChat } from '../chat-store.js';
+import { rankChange } from '../agent/rank-change.js';
 import { habitRequest, noteDecision, applyStore, markAsked, questionAskedRecently, markQuestion } from '../habits.js';
 import { mountAsk, matchAnswer } from '../../ui/agent/ask.js';
 import { renderCard } from '../../ui/cards/index.js';
@@ -265,6 +266,7 @@ export default {
     if (agentId === 'life') edgePrewarm();
 
     let lastTripTo = null; // 最後一次行程的目的地：設定到站提醒時記下（公車一直不來時改其他方式）
+    let lastDecision = null; // 上一輪的決策（加上目的地名稱）：同一段行程第一名換人時說原因（agent/rank-change.js）
     let lastTrip = null; // 畫面上最近一張行程卡片（加到行事曆、分享用；ADR-0021）：只在記憶體
     const host = createWebHost({ ask: (q) => send(q), setContext: (c) => { context = c; }, tripContext: () => lastTripTo && { to: lastTripTo } });
     const clearLinks = agentId === 'life' ? linkReminders(host, rounds) : () => {}; // 提醒頁「看當時的對話」（只有保留的生活對話）
@@ -556,6 +558,7 @@ export default {
           case 'context_reset': { // 「重來」：分隔線插在「重來」泡泡前面＋前面的對話與提問變淡（不清空，回得去看）
             if (turn.dataset.reset) break; // 同一輪只處理一次
             lastTrip = null; // 重來：之前的行程不再拿來加行事曆、分享
+            lastDecision = null;
             turn.dataset.reset = '1';
             const ask = turn.previousElementSibling;
             for (const t of log.querySelectorAll('.turn, .msg.user')) if (t !== turn && t !== ask) t.classList.add('past');
@@ -672,6 +675,11 @@ export default {
             if (reducedMotion()) box.classList.add('static');
             results.prepend(box);
             view.decision = e; view.box = box;
+            // 重算後第一名換人（同一段行程）：照資料說哪裡變了，放在決策圖上面（2026-11-29 三峽→國父紀念館）
+            const dec = { ...e, to: lastTripTo };
+            const changed = rankChange(lastDecision, dec, turnLang === 'en' ? 'en' : null);
+            lastDecision = dec;
+            if (changed) box.before(el('p', 'dg-change', changed));
             noteDecision(e); // 指定方式（改成 X、點決策圖的方案）＝選了這種方式（habits.js，只記方式）
             const mod = await decideModule;
             if (mod) { view.dg = renderDecision(box, e, { sources: roles.filter((r) => r !== '行程'), decide: mod.decide, CRITERIA: mod.CRITERIA, lang: turnLang, onRanked: (x) => regraph(view, x, turnLang), onPick: (o) => !busy && send(turnLang === 'en' ? `Switch to ${({ walk: 'walking', bike: 'YouBike', bus: 'bus', metro: 'MRT', thsr: 'high speed rail', tra: 'train', intercity: 'intercity bus', ridehail: 'taxi' })[o.role] || o.name} instead` : `改成${o.name}`) }); view.dg.played.then(() => handoff(box, results, e)); }
@@ -848,7 +856,7 @@ export default {
       voiceRelease: () => voice?.release(),
       voiceCancel: () => voice?.cancel(),
       /** 設定頁清除本機資料：畫面上的對話也一起清掉 */
-      clear() { gen++; clearChat(); opening = null; history.length = 0; pendingQ = null; openAsk = null; askedLast = []; turnNo = 0; seenCards.clear(); context = ''; lastTripTo = null; lastTrip = null; pastWrap = null; cards.forEach((c) => c.destroy?.()); cards.length = 0; log.replaceChildren(); rounds.clear(); clearLinks(); turnsLog.length = 0; lastView = null; edgeMemo = { text: '', asks: null }; pinnedDefaults = false; if (dynamic) refreshSuggest(); else showDefaults(); },
+      clear() { gen++; clearChat(); opening = null; history.length = 0; pendingQ = null; openAsk = null; askedLast = []; turnNo = 0; seenCards.clear(); context = ''; lastTripTo = null; lastTrip = null; lastDecision = null; pastWrap = null; cards.forEach((c) => c.destroy?.()); cards.length = 0; log.replaceChildren(); rounds.clear(); clearLinks(); turnsLog.length = 0; lastView = null; edgeMemo = { text: '', asks: null }; pinnedDefaults = false; if (dynamic) refreshSuggest(); else showDefaults(); },
       /** 從哪一頁打開（浮動阿幫）：那一頁可以問的問題；點了才把這一頁的說明一起送（自己打的問題不帶）；null＝清掉 */
       setPage(hint) {
         const pc = String(hint?.context || '');

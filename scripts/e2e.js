@@ -3612,6 +3612,40 @@ const ONLY_PLAN_TRIP = async (route) => {
   return route.fulfill({ response: res, body: `${lines.join('\n')}\n` });
 };
 
+test('問阿幫：同一段行程重算後第一名換人，決策圖上面說哪裡變了（第二名的到站時間從不明變成查到）', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    let seen = 0, moved = null; // 一輪可能有兩個請求（先要定位）：用第幾個決策算輪
+    await page.route('**/api/v1/agent', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const res = await route.fetch();
+      const lines = (await res.text()).split('\n').filter((l) => l.trim()).map((l) => {
+        const e = JSON.parse(l);
+        if (e.type !== 'decision' || e.ranked.length < 2) return l;
+        if (++seen === 1) { // 第一輪：第二名的到站時間不明
+          moved = e.ranked[1].id;
+          e.options = e.options.map((o) => (o.id === moved ? { ...o, etaUnknown: true, waitMin: 10 } : o));
+        } else if (moved && e.ranked.some((r) => r.id === moved)) { // 第二輪：查到了，排到第一
+          e.options = e.options.map((o) => (o.id === moved ? { ...o, etaUnknown: false, waitMin: 8 } : o));
+          e.ranked = [e.ranked.find((r) => r.id === moved), ...e.ranked.filter((r) => r.id !== moved)];
+        }
+        return JSON.stringify(e);
+      });
+      return route.fulfill({ response: res, body: `${lines.join('\n')}\n` });
+    });
+    for (const i of [1, 2]) {
+      await page.fill('.chat-form input', '去台北 101');
+      await page.press('.chat-form input', 'Enter');
+      await page.waitForFunction((k) => document.querySelectorAll('section.decision').length >= k, i, { timeout: 20000 });
+      await page.waitForFunction(() => !document.querySelector('.chat-form button[type=submit]')?.disabled, null, { timeout: 20000 }).catch(() => {});
+    }
+    await page.waitForSelector('.dg-change');
+    assert.equal(await page.locator('.dg-change').count(), 1, '第一輪不說、第二輪換人才說');
+    assert.match(await page.textContent('.dg-change'), /^重新查了一次：.+剛剛還不知道車什麼時候來，現在查到了（等約 8 分），所以「.+」排到「.+」前面。$/);
+    await page.locator('.dg-change').scrollIntoViewIfNeeded();
+    await shot(page, 'phone-rank-change');
+  });
+});
+
 test('問阿幫：判斷看得到——討論串逐項說天氣、空品、路況的影響；決策圖資料欄有節點', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     await page.route('**/api/v1/agent', ONLY_PLAN_TRIP);
