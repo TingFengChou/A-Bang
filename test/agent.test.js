@@ -53,12 +53,12 @@ test('execTools：白名單外的 tool 與上游錯誤都回 ok=false，訊息�
   svc.weather = { now: async () => { throw new Error('/Users/secret 上游爆炸'); } };
   const es = [];
   let n = 0;
-  const out = await execTools(svc, [{ name: 'weather_now', args: { lat: 25.04, lon: 121.5 } }, { name: 'rail_stations', args: { system: 'THSR' } }], (e) => es.push(e),
+  const out = await execTools(svc, [{ name: 'weather_now', args: { lat: 25.04, lon: 121.5 } }, { name: 'bus_search_routes', args: { keyword: '307' } }], (e) => es.push(e),
     { profile: getProfile(), nextId: () => `x${++n}` });
   assert.deepEqual(out.map((o) => o.ok), [false, false]);
   assert.match(out[0].error, /現在連不上/);
   assert.ok(!JSON.stringify(es).includes('/Users/secret'));
-  assert.match(out[1].error, /不能使用 rail_stations/);
+  assert.match(out[1].error, /不能使用 bus_search_routes/);
   assert.deepEqual(types(es).slice(0, 2), ['tool_start', 'tool_start']);
 });
 

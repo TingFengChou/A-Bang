@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-29 V 驗證 F11：問停靠站
+- 做了：「高鐵停哪些站」「板南線有哪些站」以前被當成去某地的行程、回「資料來源連不上」，「307停哪些站」回通用說明。`core/agent/demo-intent.js` `stopListOf`（新意圖 `stations`，先於停車與判斷層）：高鐵、台鐵、捷運某一線、機場捷運、「有停 X 嗎」；公車路線號碼交給 `bus_route`；「高鐵有停車場嗎」「台北101停哪」「開車到101停哪裡」不算。`demo-steps.js` 查 `rail_stations`／`metro_stations`，`demo-summary.js` `stationsSummary`：高鐵列 12 站（由北到南）、有停／沒有；台鐵說明每班停的站不一樣、請說起訖（不列兩百多站）；捷運照站序列整條線；示範資料查不到的站說是示範資料。`metro_stations` 加 `line`（依 StationOfLine 的行駛順序）。`life.json` 加 `rail_stations`、`metro_stations`；模型模式先查好清單（`prefetchCalls`、`INTENT_TOOLS.stations`）
+- 測試：npm test 1704 項全過（新增 `test/stations.test.js` 5 項；兩個白名單測試的範例工具換成 `bus_search_routes`）；test:clock、e2e 169 項全過；本機伺服器地端模型模式（真實資料）「板南線有哪些站」列 23 站
+- 文件：MCP_TOOLS.md（`metro_stations` 的 `line`）、PLAN.md（F11）、PROGRESS.md
+- App Functions 結合：Siri／捷徑「問阿幫」說「板南線有哪些站」「高鐵有停新竹嗎」一樣認得；之後可以做成捷徑的「查路線車站」動作（帶路線名參數）
+- 下一個：H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-29 V 驗證 F10：停車與單車、機車的問法
 - 做了：走查剛上線的停車場、騎機車，找到 5 種問法聽不懂（回通用說明）。`core/agent/demo-intent.js`：找停車場多認「X停車」「怎麼停車」「哪裡好停」「好停嗎」「X停哪裡」；「停哪」只在句子沒有公車、捷運、火車、路線號碼、「站」時才算（「307停哪些站」「高鐵停哪些站」是問停靠站）；「單車去」「機車去」「ubike去」開頭的句子當成行程。「開車到101停哪裡」照舊是開車行程（卡片列目的地停車場）。順便把 PLAN.md H 表 H0、H5 的狀態改成 ✅
 - 測試：npm test 1699 項全過（parking、scooter 測試加問法）；test:clock 5 個時段、e2e 全過

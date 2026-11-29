@@ -128,6 +128,7 @@ export function demoSummary(it, results, suggestions = []) {
   }
   if (it.intent === 'rail' && it.fare && !it.from) return it.lang === 'en' ? 'Which station are you starting from? Tell me and I\'ll look up the fare.' : `您要從哪一站出發？告訴我起站，我幫您查到${it.to}的票價。`;
   if (it.intent === 'rail' && it.anyTo) return railAnySummary(it, results);
+  if (it.intent === 'stations' && !it.lang) { const t = stationsSummary(it, results); if (t) return t; }
   if (it.intent === 'bus_route' && it.askStop && !it.lang) { // 沒定位又沒說站：不列全線，請他說在哪一站等（PM Q-16）
     const d = results.bus_route_eta?.at(-1)?.data;
     const dirs = (d?.directions || []).map((x) => x.label).filter(Boolean);
@@ -143,6 +144,41 @@ export function demoSummary(it, results, suggestions = []) {
   return text;
 }
 /** 「高鐵下一班」沒說去哪：最近的站往兩個方向的下一班，再問要去哪一站（PM Q-19） */
+/** 問停靠站（2026-11-29 驗證）：高鐵列 12 站、問「有停 X 嗎」直接回答；台鐵每班停的站不一樣，請他說起訖；捷運照站序列那一條線 */
+const sameStation = (a, b) => { const n = (x) => String(x).replace(/臺/g, '台').replace(/(?:車)?站$/, ''); return n(a) === n(b) || n(a).startsWith(n(b)) || n(b).startsWith(n(a)); };
+const stn = (n) => (/站$/.test(n) ? `「${n}」` : `「${n}」站`);
+const DEMO_MISS = (n) => `示範資料只收了部分車站，查不到${stn(n)}；正式上線會查真實資料。`;
+function stationsSummary(it, results) {
+  const ASK = '告訴我從哪一站到哪一站，我幫您查有停的班次。';
+  if (it.metro) {
+    const r = results.metro_stations?.at(-1);
+    const list = r?.data || [];
+    if (!list.length) return null;
+    const label = it.label || '捷運';
+    const all = it.line ? `整條線依行駛順序：${list.map((x) => x.name).join('、')}。` : '';
+    if (it.has) {
+      const hit = list.find((x) => sameStation(x.name, it.has));
+      if (hit) return `有，${label}有停${stn(hit.name)}。${all}`;
+      return r.mode === 'demo' ? DEMO_MISS(it.has) : `${label}沒有停${stn(it.has)}。${all}`;
+    }
+    return `${label}共 ${list.length} 站${it.line ? '，依行駛順序' : ''}：${list.map((x) => x.name).join('、')}。`;
+  }
+  const r = results.rail_stations?.at(-1);
+  const list = r?.data || [];
+  if (!list.length) return null;
+  if (it.system === 'THSR') {
+    const names = [...list].sort((a, b) => String(a.id).localeCompare(String(b.id))).map((x) => x.name); // 代碼由北往南
+    if (it.has) {
+      const hit = names.find((n) => sameStation(n, it.has));
+      return hit ? `有，高鐵有${stn(hit)}。不過不是每一班都停（有些班次只停大站）；${ASK}` : `高鐵沒有${stn(it.has)}。高鐵共 ${names.length} 站，由北到南：${names.join('、')}。`;
+    }
+    return `高鐵共 ${names.length} 站，由北到南：${names.join('、')}。每一班停的站不一樣（有些只停大站）；${ASK}`;
+  }
+  const hit = it.has && list.find((x) => sameStation(x.name, it.has));
+  if (it.has && !hit) return r.mode === 'demo' ? DEMO_MISS(it.has) : `台鐵沒有叫「${it.has}」的車站；可以再說一次站名。`;
+  return `${hit ? `台鐵有${stn(hit.name)}，但` : '台鐵'}每一班停的站不一樣（自強號多半只停大站、區間車站站都停）；${ASK}`;
+}
+
 function railAnySummary(it, results) {
   const list = (results.thsr_timetable || results.tra_timetable || []).map((r) => r.data).filter(Boolean);
   const en = it.lang === 'en';
