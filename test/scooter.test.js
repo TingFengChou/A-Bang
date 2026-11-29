@@ -26,6 +26,11 @@ test('問法：騎機車去、騎摩托車到＝指定騎機車；其他交通�
     assert.equal(it.intent, 'trip', q);
     assert.equal(it.mode, 'scooter', q);
   }
+  // 2026-11-29 驗證：「單車去」「機車去」開頭也是行程
+  for (const [q, m] of [['機車去台北101', 'scooter'], ['單車去台北101', 'bike'], ['ubike去台北101', 'bike']]) {
+    const it = parseIntent(q, { history: [] });
+    assert.deepEqual([it.intent, it.mode], ['trip', m], q);
+  }
   assert.equal(modeOf('開車去台北101'), 'drive');
   assert.equal(modeOf('騎 YouBike 去'), 'bike');
   assert.equal(parseIntent('附近哪裡可以停機車', { history: [] }).intent, 'parking', '停機車是找停車場');

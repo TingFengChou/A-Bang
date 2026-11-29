@@ -52,6 +52,11 @@ test('問法：停車場、車位、好不好停車＝找停車場（不是 YouB
   assert.equal(p('開車去台北101').intent, 'trip');
   for (const q of ['附近哪裡可以停機車', '機車停車格在哪', '台北101附近機車格', '機車停車位']) assert.deepEqual(parkingOf(q, []), { intent: 'parking', vehicle: 'motor' }, q);
   assert.deepEqual(parkingOf('附近停車場', []), { intent: 'parking' }, '沒說機車＝汽車');
+  // 2026-11-29 驗證：沒有「停車場」三個字的說法
+  for (const q of ['西門町停車', '國父紀念館怎麼停車', '101附近哪裡好停', '西門町好停嗎', '西門町停哪裡', '停車']) assert.equal(p(q).intent, 'parking', q);
+  assert.equal(p('開車到101停哪裡').intent, 'trip', '開車去 X 停哪裡：行程（開車方案列目的地停車場）');
+  for (const q of ['台北101停哪', '台北車站停哪']) assert.equal(p(q).intent, 'parking', q);
+  for (const q of ['307停哪些站', '307公車停哪裡', '紅30停哪', '高鐵停哪些站', '自強號停哪站', '機場捷運停哪幾站']) assert.notEqual(p(q).intent, 'parking', `${q}：問停靠站，不是停車`);
   // 判斷層說 YouBike（分類器會把「停車場還有空位嗎」當成 YouBike）：程式先認停車場
   assert.equal(parseIntent('附近停車場還有空位嗎', { history: [], intent: 'youbike' }).intent, 'parking');
 });

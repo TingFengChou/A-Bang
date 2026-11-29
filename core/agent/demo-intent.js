@@ -109,10 +109,13 @@ const LIFE_WORDS = [
   ['aqi', /空氣品質|空品|空氣(?:好|差|不好|怎樣|如何)|AQI|PM\s*2\.?5|空汙|空污|霧霾|要不要戴口罩/i],
 ];
 /** 找停車場（2026-11-29）：停車場、車位、停車格、好不好停車；YouBike 的「空位」不算（有單車字就是 YouBike）；「開車去 X」是行程 */
-const PARKING_WORD = /停車場|停車位|停車格|(?:好|有|哪裡|哪邊|附近|可以|方便|能)停(?:機)?車|停車(?:方便|容易|好停)|車位|機車格/;
+const PARKING_WORD = /停車場|停車位|停車格|(?:好|有|哪裡|哪邊|附近|可以|方便|能|怎麼|要)停(?:機)?車|停車(?:方便|容易|好停)|車位|機車格|(?:哪裡|哪邊|好不)好停|好停(?:嗎|嗎？|\?|？)|(?:^|[一-龥A-Za-z0-9])停(?:機)?車\s*(?:(?:呢|咧)\s*)?[？?]?$/; // 「西門町停車」「國父紀念館怎麼停車」「101附近哪裡好停」（2026-11-29 驗證）
+const PARK_WHERE = /停哪(?:裡|邊)?/;
+const STOP_ASK = /公車|客運|捷運|高鐵|台鐵|臺鐵|火車|列車|自強|區間|莒光|普悠瑪|太魯閣|班車|[線站號]|[紅藍綠棕橘小幹]?\d{1,4}[區副]?\s*停/;
 const MOTOR_WORD = /機車|摩托車|速克達|scooter/i;
 export function parkingOf(s, places = []) {
-  if (!PARKING_WORD.test(s) || /youbike|ubike|微笑單車|單車|腳踏車/i.test(s)) return null;
+  const where = PARK_WHERE.test(s) && !STOP_ASK.test(places.reduce((t, p) => t.split(String(p).replace(/臺/g, '台')).join(''), s.replace(/臺/g, '台'))); // 「西門町停哪裡」是停車；「307停哪些站」「高鐵停哪站」是問停靠站
+  if (!(PARKING_WORD.test(s) || where) || /youbike|ubike|微笑單車|單車|腳踏車/i.test(s)) return null;
   if (places.length && /去|到|往/.test(s) && !/附近|旁邊|周邊|那邊|那裡/.test(s)) return null; // 「開車去台北101」：行程（開車方案裡就有停車場）
   return { intent: 'parking', ...(MOTOR_WORD.test(s) && { vehicle: 'motor' }) }; // 機車停車位（2026-11-29「機車停車位也要有」）
 }
@@ -1038,7 +1041,7 @@ function parseIntentRaw(text, ctx) {
   if (/迷路|找不到路|不知道(?:我)?(?:人)?在哪(?:裡)?|這是哪裡/.test(s) && !places.length) return { ...base, intent: 'nearby_bus', lost: true }; // 「我迷路了」：用手機的位置找最近的站牌（PM 第三輪 #5）
   // 行程：只說目的地（「去台北101」「想省錢，去松山機場」，甚至只打地名）→ 起點用現在位置（needsLocation）
   const timeGo = TIME_GO.test(s) && !WEATHER_WORD.test(s) && !OUTING.test(s); // 「明天去台北101」：時間詞後面接去（PM 第二輪）；「明天去台北101會下雨嗎」仍是問天氣
-  const tripSaid = places.length && (timeGo || (places.length >= 2 && /[一-龥A-Za-z0-9]\s*(?:到|→|至)\s*[一-龥A-Za-z0-9]/.test(s)) || /從.+(到|去)|出發\s*(?:去|到|往)|怎麼去|怎麼走|怎麼坐|怎麼搭|(?:坐|搭)什麼|要到|前到|想去|要去|帶我去|(?:改|換)(?:成)?(?:去|到)|去.+怎麼|(?:^|[，,、\s])(?:去|到|往)\s*\S|(?:末班|最後一班)車?\s*(?:回|去|到|往)\s*\S|(?:[點半]|\d分)\s*(?:到|去)\s*[^\s，,。了]|(?:坐|搭|騎|用|開車|走路|推|帶|叫).{0,8}(?:去|到|往)|(?:公車|捷運|火車|客運)\s*(?:回|去)(?!到|覆|頭)|(?:高鐵|台鐵|臺鐵|火車|客運|自強號?|區間車|莒光號?|普悠瑪號?|太魯閣號)\s*(?:到|去|往)\s*\S|(?:^|[，,、\s]|要|想|早上|晚上|下午|現在|下班|放學|等等|明天)回(?!到|覆|頭|饋|去|來|應)\s*\S/.test(s));
+  const tripSaid = places.length && (timeGo || (places.length >= 2 && /[一-龥A-Za-z0-9]\s*(?:到|→|至)\s*[一-龥A-Za-z0-9]/.test(s)) || /從.+(到|去)|出發\s*(?:去|到|往)|怎麼去|怎麼走|怎麼坐|怎麼搭|(?:坐|搭)什麼|要到|前到|想去|要去|帶我去|(?:改|換)(?:成)?(?:去|到)|去.+怎麼|(?:^|[，,、\s])(?:去|到|往)\s*\S|(?:末班|最後一班)車?\s*(?:回|去|到|往)\s*\S|(?:[點半]|\d分)\s*(?:到|去)\s*[^\s，,。了]|(?:坐|搭|騎|用|開車|走路|推|帶|叫).{0,8}(?:去|到|往)|(?:公車|捷運|火車|客運|單車|腳踏車|機車|摩托車|youbike|ubike)\s*(?:回|去)(?!到|覆|頭)|(?:高鐵|台鐵|臺鐵|火車|客運|自強號?|區間車|莒光號?|普悠瑪號?|太魯閣號)\s*(?:到|去|往)\s*\S|(?:^|[，,、\s]|要|想|早上|晚上|下午|現在|下班|放學|等等|明天)回(?!到|覆|頭|饋|去|來|應)\s*\S/.test(s));
   if (places.length && (tripSaid || onlyPlace(s, places))) {
     const [from, to] = places.length >= 2 ? orderFromTo(s, places) : [FROM_TEXT.exec(s)?.[1] ?? null, places[0]]; // 明講的起點優先
     const amb = places.length === 1 && !from ? ambigOf(s, to) : null; // 「去中山」：同名的地點不只一個（PM Q-4～Q-6）
