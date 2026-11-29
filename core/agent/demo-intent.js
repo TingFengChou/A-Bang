@@ -108,6 +108,13 @@ const LIFE_WORDS = [
   ['garbage', /垃圾車|倒垃圾|收垃圾/],
   ['aqi', /空氣品質|空品|空氣(?:好|差|不好|怎樣|如何)|AQI|PM\s*2\.?5|空汙|空污|霧霾|要不要戴口罩/i],
 ];
+/** 找停車場（2026-11-29）：停車場、車位、停車格、好不好停車；YouBike 的「空位」不算（有單車字就是 YouBike）；「開車去 X」是行程 */
+const PARKING_WORD = /停車場|停車位|停車格|(?:好|有|哪裡|哪邊|附近|可以|方便|能)停車|停車(?:方便|容易|好停)|車位/;
+export function parkingOf(s, places = []) {
+  if (!PARKING_WORD.test(s) || /youbike|ubike|微笑單車|單車|腳踏車|機車/i.test(s)) return null;
+  if (places.length && /去|到|往/.test(s) && !/附近|旁邊|周邊|那邊|那裡/.test(s)) return null; // 「開車去台北101」：行程（開車方案裡就有停車場）
+  return { intent: 'parking' };
+}
 /** 找有看診的診所（與藥局同一個意圖、clinic 旗標）：要有診所、看醫生、看病或科別；問怎麼去某家醫院或診所是行程 */
 const CLINIC_WORD = /診所|看醫生|看病|看診|門診|小兒科|兒科|耳鼻喉|牙醫|看牙|中醫|皮膚科|眼科|婦產科|家醫科|骨科|復健科|身心科/;
 const CLINIC_TRIP = /怎麼(?:去|走|到|坐|搭|過去)|(?:去|到|往)(?!附近|看|找)[^，。？?！!\s]{1,10}(?:醫院|診所|看病|看醫生|看診|回診)|要搭|幾號公車|中醫大|醫院(?!.{0,4}(?:有開|看診))/;
@@ -657,7 +664,7 @@ function followsBus(history = []) {
 }
 /** 要阿幫代替按、付、訂（只給官方連結，ADR-0011） */
 const ACT_FOR_ME = /(?:直接|幫我|替我|[你您]來|[你您]去)\s*(?:按(?!照|時|順序|電梯|讚|鈕|最|一下讚)|叫好|下單|付(?:款|錢)|刷卡|訂(?:好|票)|買票)|代(?:付|訂|叫)|錢.{0,4}幫我付|幫我付.{0,6}錢|(?:錢|車資).{0,6}(?:轉給|付給)|刷卡買/;
-const LIFE_LABEL = { pharmacy: '藥局', weather: '天氣', aqi: '空氣品質', garbage: '垃圾車', youbike: 'YouBike', nearby_bus: '公車站' };
+const LIFE_LABEL = { pharmacy: '藥局', weather: '天氣', aqi: '空氣品質', garbage: '垃圾車', youbike: 'YouBike', parking: '停車場', nearby_bus: '公車站' };
 /** 前一句問的生活服務（換地點接著問用） */
 function followsLife(history = []) {
   const i = history.findLastIndex((x) => x.role === 'user');
@@ -690,7 +697,7 @@ function followsStock(history = []) {
 
 /**
  * 解析一句話；ctx.history（之前的訊息）用來接追問。
- * @returns {{ intent: 'trip'|'bus_route'|'youbike'|'nearby_bus'|'metro'|'rail'|'weather'|'aqi'|'quake'|'pharmacy'|'garbage'|'fuel'|'invoice'|'stock'|'unknown',
+ * @returns {{ intent: 'trip'|'bus_route'|'youbike'|'parking'|'nearby_bus'|'metro'|'rail'|'weather'|'aqi'|'quake'|'pharmacy'|'garbage'|'fuel'|'invoice'|'stock'|'unknown',
  *            places: string[], states: string[], arriveBy: string|null, tomorrow: boolean, route?: string, system?: 'THSR'|'TRA', from?: string, to?: string,
  *            station?: string, number?: string, county?: string, area?: string, query?: string, advice?: boolean }}
  */
@@ -820,6 +827,8 @@ function parseIntentRaw(text, ctx) {
   if (isEnglish(s) && !places.length && SHARE_ASK_EN.test(s)) return { ...base, intent: 'share', lang: 'en' };
   if (isEnglish(s)) return { ...englishIntent(s, places, history), lang: 'en' };
   // 判斷層（judge.js）已決定意圖：照那個意圖抽參數；抽不出必要參數時回 null，呼叫端改用規則自己的判斷
+  const pk = parkingOf(s, places); // 停車場先於判斷層（分類器會把「停車場還有空位嗎」當成 YouBike）
+  if (pk) return { ...base, ...pk };
   if (ctx?.intent) return slotsFor(ctx.intent, s, base);
 
   // 接著上一輪（先於其他判斷：「改騎 YouBike」「改坐高鐵」也是改行程）改條件（「改坐公車」「那叫車呢」「我趕時間」）：沿用上一輪的起訖點與狀態重算
@@ -1238,6 +1247,7 @@ export function looksScamPaste(s0, places = null) {
 /** 以座標查「附近」的意圖：工具與點名 */
 export const NEARBY = {
   youbike: ['youbike_nearby', '@YouBike 附近還有車嗎'],
+  parking: ['parking_nearby', '@停車場 附近還有車位嗎'],
   nearby_bus: ['bus_nearby_stations', '@公車 附近有哪些站牌'],
   weather: ['weather_now', '@天氣 看一下現在的天氣'],
   weatherTomorrow: ['weather_tomorrow', '@天氣 看一下明天的預報'],
@@ -1287,7 +1297,7 @@ const THERE = /那裡|那邊|那兒|那附近|目的地/;
 const LASTING_STATES = new Set(['mobility', 'elder', 'kids', 'luggage']);
 const OTHER_PERSON = /朋友|同學|同事|(?<![其吉])[他她]|別人|自己一個人|一個人去|不帶|幫.{0,3}(?:家人|爸|媽)/;
 /** 可以用常用地點當位置的附近查詢 */
-const SAVED_NEARBY = new Set(['garbage', 'pharmacy', 'weather', 'aqi', 'youbike', 'nearby_bus', 'outing']);
+const SAVED_NEARBY = new Set(['garbage', 'pharmacy', 'weather', 'aqi', 'youbike', 'parking', 'nearby_bus', 'outing']);
 export const SAVED_WORDS = { 家: /回家|到家|去家|家裡|我家|回去家|從家|家出發/, 公司: /公司|上班|下班/, 學校: /學校|上學|上課|放學/ };
 /** 地點後面接這些＝說的是別的地方（「從我家巷口」「回家的路」「公司樓下」） */
 const NB = '(?!巷|口|附近|旁|對面|樓|門口|那|這|前面|後面|隔壁|的|鄉|族|具|人)';

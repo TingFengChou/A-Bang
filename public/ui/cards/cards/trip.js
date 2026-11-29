@@ -225,6 +225,27 @@ export function optName(o, t, locale) {
   return t(k) === k ? n : t(k);
 }
 
+/** 自己開車：目的地附近停車場（剩幾位、滿了、收費、開過去）；備案只放一行（選之前就看得到停車狀況） */
+function parkingBlock(o, { host, t }, best) {
+  if (o.role !== 'drive') return null;
+  const lots = o.parking || [];
+  if (!lots.length) return h('p', { class: 'ab-park-none' }, t(o.parkingNoData ? 'trip.parkNone' : 'trip.parkUnknownArea'));
+  const state = (l) => (l.full ? 'full' : l.available == null ? 'unknown' : 'ok');
+  const chip = (l) => h('span', { class: `ab-chip ${state(l) === 'ok' ? 'ok' : state(l) === 'full' ? 'bad' : ''}`.trim() }, state(l) === 'ok' ? t('trip.parkLeft', { n: l.available }) : state(l) === 'full' ? t('trip.parkFull') : t('trip.parkUnknown'));
+  const allFull = lots.every((l) => l.full);
+  if (!best) {
+    const l = lots.find((x) => x.picked) || lots[0];
+    return h('div', { class: 'ab-park-line' }, h('span', {}, t('trip.parkAlt', { name: l.name })), chip(l));
+  }
+  return h('section', { class: 'ab-park', 'aria-label': t('trip.parkTitle') },
+    h('div', { class: 'ab-park-head' }, h('b', {}, t('trip.parkTitle')), allFull && h('span', { class: 'ab-chip bad' }, t('trip.parkAllFull'))),
+    h('ul', { class: 'ab-park-list' }, lots.map((l) => h('li', { class: state(l) === 'full' ? 'off' : '' },
+      h('div', { class: 'ab-row' }, h('span', { class: 'ab-name' }, l.name), l.picked && h('span', { class: 'ab-badge' }, t('trip.parkPicked')), h('span', { class: 'ab-dist' }, t('common.meters', { n: l.distanceM }))),
+      h('div', { class: 'ab-chips' }, chip(l), l.hourly && h('span', { class: 'ab-chip' }, t('trip.parkHourly', { n: l.hourly }))),
+      l.fare && !l.hourly && h('div', { class: 'ab-sub' }, l.fare),
+      !l.picked && state(l) !== 'full' && l.nav && h('div', { class: 'ab-actions' }, navButton(host, l.nav))))));
+}
+
 function optionBlock(o, ctx, best) {
   let dev = null; // 加到行事曆、分享（併進行程那一列）
   const { host, t } = ctx;
@@ -251,6 +272,7 @@ function optionBlock(o, ctx, best) {
     o.bike && h('div', { class: 'ab-bike-ends' },
       h('span', { class: `ab-chip${o.bike.rent.tight ? ' warn' : ' ok'}` }, t('trip.bikeRent', { name: o.bike.rent.name, n: o.bike.rent.count })),
       h('span', { class: `ab-chip${o.bike.ret.tight ? ' warn' : ' ok'}` }, t('trip.bikeReturn', { name: o.bike.ret.name, n: o.bike.ret.count }))),
+    parkingBlock(o, ctx, best),
     o.bike && (o.bike.rent.tight || o.bike.ret.tight) && h('ul', { class: 'ab-bike-warn' }, o.notes.filter((n) => /可能/.test(n) && !/變動/.test(n) && !zhOnly(n, ctx.locale)).map((n) => h('li', {}, n))),
     best && (dev = deviceBlock(o, ctx), chose(h('div', { class: 'ab-actions' },
       navButton(host, o.legs[0]?.nav),

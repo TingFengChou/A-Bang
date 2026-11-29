@@ -60,6 +60,7 @@ export const SERVICES = {
     args: (f) => { prefs.set('pharmacy:area', f.area.value.trim()); return { ...(f.area.value.trim() && { area: f.area.value.trim() }), ...(f.query.value.trim() && { query: f.query.value.trim() }) }; },
   },
   garbage: { title: '垃圾車', tool: 'garbage_truck_nearby', where: true, auto: true, args: (_f, p) => ({ lat: p.lat, lon: p.lon }) },
+  parking: { title: '停車場', tool: 'parking_nearby', where: true, auto: true, args: (_f, p) => ({ lat: p.lat, lon: p.lon }) },
   fuel: { title: '油價', tool: 'fuel_price', auto: true, args: () => ({}) },
   // 卡片下方是「我的發票」（本機保存，開獎後自動對獎）
   invoice: { title: '發票對獎', tool: 'invoice_lottery', auto: true, args: () => ({}), after: renderWallet },
@@ -92,7 +93,7 @@ function tintHero(id, d) {
 /** 浮動阿幫：在各服務頁可以問什麼（都是阿幫聽得懂的說法） */
 const ASK = {
   weather: ['明天會下雨嗎？', '出門要帶什麼？'], aqi: ['現在空氣品質好嗎？'], quake: ['最近有地震嗎？'], pharmacy: ['附近的藥局有開嗎？'],
-  garbage: ['垃圾車幾點來？'], fuel: ['這週油價多少？'], invoice: ['這期發票號碼是多少？'], stock: ['台積電收盤多少？'], metro: ['捷運台北車站下一班？'],
+  garbage: ['垃圾車幾點來？'], parking: ['附近停車場還有空位嗎？'], fuel: ['這週油價多少？'], invoice: ['這期發票號碼是多少？'], stock: ['台積電收盤多少？'], metro: ['捷運台北車站下一班？'],
 };
 
 export default {

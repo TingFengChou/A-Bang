@@ -45,6 +45,7 @@
 | `bus_nearby_stations` | transit | L1 | `nearby` | ✅（含 `nav`） |
 | `bus_station_eta` | transit | L1 | `bus-station` | ✅ ⚠️ |
 | `youbike_nearby` | transit | L1 | `youbike` | ✅（含 `nav`） |
+| `parking_nearby` | transit | L1 | `parking` | ✅（2026-11-29；含開車 `nav`） |
 | `thsr_timetable` | transit | L1 | `timetable` | ✅ |
 | `tra_timetable` | transit | L1 | `timetable` | ✅ |
 | `rail_stations` | transit | L1 | — | ✅ |
@@ -115,6 +116,10 @@
 ### ✅ `youbike_nearby`
 
 輸入 `lat`, `lon`, `radius?`（預設 500）；輸出 `{ lat, lon, radius, stations: [{ uid, name, type, address, lat, lon, distance, capacity, rent, general, electric, returnSlots, inService, updatedAt, nav? }] }`（M4-01 起為物件，卡片 `youbike`）；TDX `/advanced/v2/Bike/Station/NearBy`（1h）＋ `/advanced/v2/Bike/Availability/NearBy`（30s），以 `StationUID` 合併。speak：「最近有車的是捷運台北車站M8（120 公尺），還有 12 台。」
+
+### ✅ `parking_nearby`（2026-11-29）
+
+輸入 `lat`, `lon`；輸出 `{ lat, lon, radius: 600, lots: [{ id, name, lat, lon, distanceM, available（null＝不知道）, total?, full, fare?, address?, nav }], noData?, demo? }`（卡片 `parking`）。600 公尺內最多 5 個，有空位的在前、知道沒空位的放後面；`nav` 是開車導航。資料同開車方案（`core/services/parking.js`：台北市、新北市用市府開放資料＋空位，其他縣市 TDX；`DATA_SOURCES.md` 停車場）。speak：「最近還有空位的是台北101停車場（127 公尺），剩 408 位；計時：小型車…」；都滿了、沒有即時空位、這一帶沒有資料各有一句。問法：「附近停車場還有空位嗎」「台北101附近好停車嗎」「哪裡可以停車」（意圖 `parking`，程式先於判斷層認，分類器會把它當成 YouBike）；「開車去 X」仍是行程。
 
 ## 5. 軌道與捷運
 
@@ -306,7 +311,7 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 - 輸出 `night: { text, textEn, closed: ['bus','metro'], late: [...], estimated?, fallback? }`：深夜的一句（`trip-considered.js nightOf`），例「現在 00:10，公車和捷運都收班了（捷運約 06:00 首班），先比走路、YouBike、叫車」；出發時間不是現在時說「00:10 出發，…」。`speak`、示範回答、英文回答都以這句開頭，模型模式漏講時 `mustSay` 補在最前面；工具文字多「深夜（回答第一句先說）」「沒列入：…」兩行。網頁 agent 這一輪的「現在」（示範時鐘）由 `execTools` 帶進 `plan_trip`（`svc.now`）。
 - 審查修正（PR #110）：營運判斷看**走到捷運站的時刻**（出發＋走到站分鐘：23:55 出發走到站已過 24:00＝收班；05:55 出發 06:02 到站可搭）；首班前 1 小時內（05:00～05:59）說「捷運還沒發車（約 06:00 首班）」（`notYet: true`，英文 hasn't started yet）。起訖 10 公里內都沒有捷運站（`METRO_NA_M`）＝這一帶沒有捷運，kind `na`、不列入 `missing`。站牌狀態只有 3（末班已過）算收班；4（今日未營運）說「今天沒有營運」，不觸發深夜一句。`directTrips` 內部 `routeEta` 429 記下（`metrics.markLimited`），沒有可用路線時公車原因照實說「TDX 額度用完，公車資料這次查不到」。只有一種方式＋深夜：`night` 不說「先比…」、`single` 不再列已由 `night` 說的收班；`night.body`／`bodyEn` 是不帶時間的版本（回答已說「明天 00:10 出發：」或出發時間是程式合成的）。`departAt` 只給 HH:mm 且比現在早超過 1 小時（`DEPART_PAST_MIN`）＝明天（火車、客運也查隔天）。明天＋抵達時間合成的出發時間不早於 06:00（抵達時間在 07:00 前才更早）。
 6.7 TDX 額度用完時示範資料不參加排名（2026-11-22，真實資料健檢 t02／t04／x03／z11）：`withTdxFallback` 遇 429 改用示範資料時，`metrics.markFallback` 記下方法的完整名稱（`bus.directTrips`、`intercity.trips`、`rail.thsrTimetable`、`rail.traStations`、`metro.stations`、`bike.nearby`、`traffic.status`）。真實模式下，來自示範資料的方案**不列入**：`skipped` 加 `limitSkip(role)`＝`{ role, why: 'TDX 額度用完，這次查不到客運班次（稍後再問一次）', whyEn, fallback: 'tdx-limit' }`（公車到站、客運班次、高鐵班次、台鐵班次、捷運車站、YouBike 車輛與空位），卡片「沒列入」、決策圖、工具文字「沒列入：…」都看得到；沒有方案就沒有 `follow`，回答不會問假班次的到站提醒。只有票價是示範的：鐵路照列、票價改依距離保守估（見下表）。路況是示範的：不加「塞車中」、不加客運延誤與叫車時間、`traffic` 為 null，`considered` 的路況一行「TDX 額度用完，這次查不到國道路況」（`available: false`）。輸出 `limited: { roles, noTransit, text, textEn }`：一句照實說哪些方式沒列入；大眾運輸因此一個都沒有時（`noTransit`）說「大眾運輸都沒列入（不推示範的班次）；先比走路、叫車（叫車的時間與車資是估算），約 1 分鐘後再問一次就查得到」。`limited` 另有 `short`／`shortEn`（工具發言用的短句）與 `suggest`（「過一分鐘再問一次」，多種方式時也給；只有一種方式時 `single` 把額度用完的方式合成一句）。用到的地方：工具文字（模型看得到「TDX 額度用完（回答要照實說，不可提示範班次）：…」）、中英 `speak`、示範中英回答、行程卡片（最上面橘底一行）、「接下來可以」。`plan_trip` 標 `fallbackSafe`（`core/tools/define.js`）：示範資料的方案已排除，額度用完時工具結果 `mode` 照真實、`speak` 不再加「這次先用示範資料」、卡片不掛示範徽章（`fallback: 'tdx-limit'` 照記）；其他工具真的顯示示範資料時照舊標示範。
-6.9 自己開車（2026-11-22）：`prefs.car`（手機設定「我有車」，由程式帶）或 `prefs.mode: 'drive'`（「開車去」；「叫車」仍是 ridehail）才列 `role: 'drive'`。時間＝車程（同叫車的 `carMinutes`：市區 22 km/h，長程前 50 km 55、之後 95 km/h）＋國道塞車延誤＋找車位與走過去；花費＝油錢（道路公里 × 2.6 元）＋停車 1 小時約 40 元（⚠️ 估算，`est` 時間與花費）。有目的地 600 公尺內停車場資料時開到有空位的那一個，`parking` 列最多 3 個（名稱、距離、剩幾位、收費說明），走過去照距離算；查不到照實說。台北市、新北市的停車場座標用市府開放資料（TDX 沒有），其他縣市用 TDX（`DATA_SOURCES.md` 停車場）。
+6.9 自己開車（2026-11-22）：`prefs.car`（手機設定「我有車」，由程式帶）或 `prefs.mode: 'drive'`（「開車去」；「叫車」仍是 ridehail）才列 `role: 'drive'`。時間＝車程（同叫車的 `carMinutes`：市區 22 km/h，長程前 50 km 55、之後 95 km/h）＋國道塞車延誤＋找車位與走過去；花費＝油錢（道路公里 × 2.6 元）＋停車 1 小時：開到的停車場收費說明讀得出每小時價格就照它（`hourlyFare`，2026-11-29；101 一帶 90～100 元），讀不出來才估 40 元（⚠️ 估算，`est` 時間與花費）。方案多 `parking`（最多 3 個：剩幾位、`full`、`hourly`、開車 `nav`、`picked`＝開到的那一個）與 `parkingNoData`，行程卡選自己開車時列「目的地附近停車場」。有目的地 600 公尺內停車場資料時開到有空位的那一個，`parking` 列最多 3 個（名稱、距離、剩幾位、收費說明），走過去照距離算；查不到照實說。台北市、新北市的停車場座標用市府開放資料（TDX 沒有），其他縣市用 TDX（`DATA_SOURCES.md` 停車場）。
 
 6.10 交通健檢（2026-11-23）：
 - 台鐵、高鐵車站座標用車站清單的（TDX `StationPosition`；示範資料也有座標），內建地標只當備援：地標沒收的鶯歌、樹林、新烏日、新左營都用得到（台中車站 → 高鐵台中站列「台鐵 臺中 → 新烏日」；三峽從鶯歌上車，不繞到桃園）。

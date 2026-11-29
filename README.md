@@ -135,7 +135,7 @@ claude mcp add abang -e TDX_CLIENT_ID=… -e TDX_CLIENT_SECRET=… -- node /絕�
 | `gov_official_link` | 政府官方入口（L2，只開政府網域 https） | ✅ |
 | `drama_picks`／`drama_search`／`drama_series` | 等車看短劇（MyDrama 公開片庫；沒有設定時用虛構示範片庫） | 🧩 待合作方確認 |
 
-共 41 個 tools，完整規格：[`docs/MCP_TOOLS.md`](docs/MCP_TOOLS.md)。所有 tools 唯讀（`readOnlyHint`）；結果附 `structuredContent: { card, mode, speak, data }`。
+共 42 個 tools，完整規格：[`docs/MCP_TOOLS.md`](docs/MCP_TOOLS.md)。所有 tools 唯讀（`readOnlyHint`）；結果附 `structuredContent: { card, mode, speak, data }`。
 
 ## HTTP API
 

@@ -12,6 +12,7 @@ import { linkedSystems, stationKey } from '../metro-route.js';
 import { currentFallback, fellBack } from '../metrics.js';
 import { railDepMin } from '../rail-journeys.js';
 import { traTrips } from './rail-trips.js';
+import { hourlyFare } from './parking.js';
 import { consideredOf, missingModes, singleNote, nightOf, limitedOf, AIR_MAX_M, BAD_AIR_AQI, RAIN_SOON_POP } from './trip-considered.js';
 
 export { AIR_MAX_M, BAD_AIR_AQI, RAIN_SOON_POP };
@@ -831,7 +832,9 @@ async function driveOption(svc, from, to, straight, traffic) {
   const lot = lots.find((l) => l.available !== 0 && !l.full) || null;
   const drive = carMinutes(km) + (traffic?.delayMin || 0);
   const fuel = Math.max(5, Math.round((km * EST.driveFuelTwdPerKm) / 5) * 5);
-  const park = EST.driveParkTwdPerHour;
+  const hourly = hourlyFare(lot?.fare); // 停車費照那個停車場公告的每小時價格（2026-11-29：原本一律估 40 元，101 一帶實際 90～100 元）
+  const park = hourly ?? EST.driveParkTwdPerHour;
+  const allFull = lots.length > 0 && !lot;
   const walk = lot ? walkMinutes(lot.distanceM) : EST.driveParkWalkMin;
   const find = lot?.available != null ? 2 : EST.driveParkFindMin; // 知道有空位：直接開進去
   return {
@@ -846,11 +849,13 @@ async function driveOption(svc, from, to, straight, traffic) {
       leg('walk', to, to, find + walk, [`找車位、停好走過去約 ${find + walk} 分（估算）`, `About ${find + walk} min to park and walk (est.)`]),
     ],
     notes: [
-      `油錢約 ${fuel} 元（道路約 ${Math.round(km)} 公里）＋停車約 ${park} 元（停 1 小時估）`,
-      ...(lot ? [`停車場：${lot.name}（離目的地約 ${lot.distanceM} 公尺${lot.available != null ? `，剩 ${lot.available} 位` : ''}${lot.fare ? `；${lot.fare}` : ''}）`] : pk?.noData ? ['這一帶查不到停車場資料'] : []),
+      `油錢約 ${fuel} 元（道路約 ${Math.round(km)} 公里）＋停車約 ${park} 元（${hourly ? `「${lot.name}」每小時 ${hourly} 元，停 1 小時` : '停 1 小時估'}）`,
+      ...(lot ? [`停車場：${lot.name}（離目的地約 ${lot.distanceM} 公尺${lot.available != null ? `，剩 ${lot.available} 位` : ''}${lot.fare ? `；${lot.fare}` : ''}）`] : allFull ? ['目的地附近的停車場現在都滿了，到了要另外找車位'] : pk?.noData ? ['這一帶查不到停車場資料'] : []),
       '開車時間、油錢、停車費都是估算（以實際路況與停車場公告為準）',
     ],
-    ...(lots.length && { parking: lots.slice(0, 3).map((l) => ({ name: l.name, distanceM: l.distanceM, ...(l.available != null && { available: l.available }), ...(l.fare && { fare: l.fare }), lat: l.lat, lon: l.lon })) }),
+    // 卡片「目的地附近停車場」：剩幾位、滿了、收費、每個都能直接導航開過去（2026-11-29 Austin：選自行開車時這資訊更重要）
+    ...(lots.length && { parking: lots.slice(0, 3).map((l) => ({ name: l.name, distanceM: l.distanceM, ...(l.available != null && { available: l.available }), ...((l.full || l.available === 0) && { full: true }), ...(l.fare && { fare: l.fare }), ...(hourlyFare(l.fare) && { hourly: hourlyFare(l.fare) }), lat: l.lat, lon: l.lon, nav: navLinks(l.lat, l.lon, 'driving'), ...(l === lot && { picked: true }) })) }),
+    ...(!lots.length && pk?.noData && { parkingNoData: true }),
     estimated: true, est: { minutes: true, cost: true },
   };
 }

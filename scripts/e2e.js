@@ -1998,7 +1998,7 @@ test('服務：五組總覽（含附近、公車、去政府辦事）、點了�
     assert.match(await page.getAttribute('.svc[data-app="passport"]', 'href'), /^#\/agent\?q=/, '政府辦事：點了直接問阿幫');
     assert.match(await page.textContent('.svc[href="#/nearby"]'), /附近.*身邊有哪些公車站/);
     assert.match(await page.textContent('.svc[href="#/agent/antifraud"]'), /貼上來/);
-    assert.equal(await page.locator('.svc').count(), 20, '15 個資料服務＋去政府辦事 5 個');
+    assert.equal(await page.locator('.svc').count(), 21, '16 個資料服務（含停車場）＋去政府辦事 5 個');
     await shot(page, 'phone-services');
     await page.click('.svc[href="#/bus"]');
     await page.waitForSelector('#pagehero .ph-bus');
@@ -3612,6 +3612,29 @@ const ONLY_PLAN_TRIP = async (route) => {
   });
   return route.fulfill({ response: res, body: `${lines.join('\n')}\n` });
 };
+
+test('停車場：服務頁列附近停車場（剩幾位、收費、導航）；問阿幫「附近停車場還有空位嗎」不是 YouBike', async () => {
+  await withPage(DEVICES.phone, '#/s/parking', async (page) => {
+    await page.waitForSelector('.ab-card[data-card="parking"] .ab-item');
+    assert.match(await page.textContent('.ab-card[data-card="parking"]'), /示範停車場 A[\s\S]*剩 42 位[\s\S]*30 元／小時/);
+    assert.match(await page.textContent('.ab-card[data-card="parking"] .ab-item.off'), /已滿/, '滿的變灰');
+    await shot(page, 'phone-parking');
+    await page.goto(`${base}/#/agent?q=${encodeURIComponent('附近停車場還有空位嗎')}`);
+    await page.waitForSelector('.ab-card[data-card="parking"]', { timeout: 20000 });
+    assert.equal(await page.locator('.ab-card[data-card="youbike"]').count(), 0);
+  });
+});
+
+test('開車去：行程卡列目的地附近停車場（開到哪一個、剩幾位、每小時多少、其他的能導航）', async () => {
+  await withPage(DEVICES.phone, `#/agent?q=${encodeURIComponent('開車去台北101')}`, async (page) => {
+    await page.waitForSelector('.ab-card[data-card="trip"] .ab-park', { timeout: 20000 });
+    const park = await page.textContent('.ab-card[data-card="trip"] .ab-park');
+    assert.match(park, /目的地附近停車場[\s\S]*示範停車場 A[\s\S]*開到這裡[\s\S]*剩 42 位[\s\S]*每小時 30 元/);
+    assert.match(park, /示範停車場 B[\s\S]*已滿/);
+    await page.locator('.ab-card[data-card="trip"] .ab-park').scrollIntoViewIfNeeded();
+    await shot(page, 'phone-drive-parking');
+  });
+});
 
 test('問阿幫：同一段行程重算後第一名換人，決策圖上面說哪裡變了（第二名的到站時間從不明變成查到）', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {

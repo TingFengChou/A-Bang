@@ -22,7 +22,7 @@ test('我有車才列「自己開車」；指定開車也列；時間含找車�
   assert.equal(d.est.cost, true);
   assert.ok(d.minutes > EST.driveParkFindMin + EST.driveParkWalkMin);
   assert.ok(d.cost >= EST.driveParkTwdPerHour + 5, '油錢＋停車');
-  assert.match(d.notes[0], /^油錢約 \d+ 元（道路約 \d+ 公里）＋停車約 40 元/);
+  assert.match(d.notes[0], /^油錢約 \d+ 元（道路約 \d+ 公里）＋停車約 30 元（「示範停車場 A」每小時 30 元，停 1 小時）/, '停車費照開到的那個停車場每小時的價格（2026-11-29；原本一律估 40 元）');
   assert.equal(d.legs[0].nav.google.includes('travelmode=driving'), true, '導航用開車');
   const said = await planTrip(svc, { from: MAIN, to: T101, prefs: { mode: 'drive' }, now: NOW });
   assert.ok(said.options.some((o) => o.role === 'drive'), '說開車去：也列');

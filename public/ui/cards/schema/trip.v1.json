@@ -121,6 +121,8 @@
         "longWait": { "type": "object", "description": "高鐵／台鐵／客運要等超過 60 分才有車（深夜等首班）：min＝真正要等幾分、extra＝比 waitMin 多等的分鐘、first＝那班幾點開；決策照抵達時間比（core/decide.js effMinutes）", "properties": { "min": { "type": "integer" }, "extra": { "type": "integer" }, "first": { "type": "string" } } },
         "transfers": { "type": "integer", "description": "轉乘次數（跨系統捷運：每一段的轉乘也算）" },
         "notes": { "type": "array", "items": { "type": "string" } },
+        "parking": { "type": "array", "description": "自己開車：目的地附近的停車場（最多 3 個）；picked＝開車路線開到的那一個（第一個還有空位的）", "items": { "type": "object", "required": ["name", "distanceM", "lat", "lon"], "properties": { "name": { "type": "string" }, "distanceM": { "type": "integer", "minimum": 0 }, "available": { "type": "integer", "minimum": 0 }, "full": { "type": "boolean" }, "fare": { "type": "string" }, "hourly": { "type": "integer", "minimum": 1 }, "lat": { "type": "number" }, "lon": { "type": "number" }, "nav": { "type": ["object", "null"] }, "picked": { "type": "boolean" } } } },
+        "parkingNoData": { "type": "boolean", "description": "自己開車：目的地附近查不到停車場資料" },
         "train": { "type": "object" },
         "legs": {
           "type": "array",

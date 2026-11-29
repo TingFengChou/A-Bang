@@ -25,6 +25,7 @@ export const icons = {
   mask: s('<path d="M4 9c3-1.5 13-1.5 16 0v4c0 3-4 5-8 5s-8-2-8-5z"/><path d="M8 11.5h8M8.5 14.5h7"/><path d="M4 10l-2-1M20 10l2-1"/>'),
   thermo: s('<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>'),
   air: s('<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7"/>'),
+  parking: s('<rect x="4" y="3" width="16" height="18" rx="3.5"/><path d="M10 17V7h3.4a3 3 0 0 1 0 6H10"/>'),
   pharmacy: s('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/>'),
   play: s('<rect x="3" y="4" width="18" height="16" rx="4"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/>'),
   chart: s('<path d="M3 20h18"/><path d="M4 16l5-5 4 3 7-8"/><path d="M15 6h5v5"/>'),
