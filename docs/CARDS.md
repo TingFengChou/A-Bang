@@ -104,7 +104,7 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 
 ### `parking`（`parking_nearby`，2026-11-29）
 
-`{ lat, lon, radius, vehicle?: 'car'|'motor', lots: [{ id, name, distanceM, available, total?, full, fare?, nav }], noData? }`；`vehicle: 'motor'` 時標題「附近機車停車」、數字與收費是機車格、最下面說路邊機車格不在資料裡；每個停車場一列：名稱、距離、「剩 N 位／已滿／空位不明」、共幾位、收費說明、開車導航；已滿的變灰；最下面一行「剩餘車位約每分鐘更新，以現場為準」。每 60 秒刷新。`trip` 卡片的自己開車方案另有「目的地附近停車場」區塊（`option.parking`：開到哪一個、剩幾位、每小時多少、其他的可導航；備案只一行「停車：X」＋剩幾位）。
+`{ lat, lon, radius, vehicle?: 'car'|'motor', lots: [{ id, name, distanceM, available, total?, full, fare?, nav }], noData? }`；`vehicle: 'motor'` 時標題「附近機車停車」、數字與收費是機車格、最下面說路邊機車格不在資料裡；每個停車場一列：名稱、距離、「剩 N 位／已滿／空位不明」、共幾位、收費說明、開車導航；已滿的變灰；最下面一行「剩餘車位約每分鐘更新，以現場為準」。每 60 秒刷新。`trip` 卡片的自己開車、騎機車方案另有「目的地附近停車場／機車停車」區塊（`option.parking`：開到哪一個、剩幾位、每小時多少、其他的可導航；備案只一行「停車：X」＋剩幾位）。
 
 ### `metro-route`（`metro_route`）
 

@@ -3642,6 +3642,22 @@ test('開車去：行程卡列目的地附近停車場（開到哪一個、剩�
   });
 });
 
+test('騎機車去：行程卡推騎機車、列目的地附近機車格；設定頁有「我有機車」', async () => {
+  await withPage(DEVICES.phone, `#/agent?q=${encodeURIComponent('騎機車去台北101')}`, async (page) => {
+    await page.waitForSelector('.ab-card[data-card="trip"] .ab-park', { timeout: 20000 });
+    assert.match(await page.textContent('.ab-card[data-card="trip"] .ab-option.best'), /騎機車/);
+    const park = await page.textContent('.ab-card[data-card="trip"] .ab-park');
+    assert.match(park, /目的地附近機車停車[\s\S]*示範停車場 A[\s\S]*開到這裡[\s\S]*剩 65 位/);
+    assert.match(park, /示範機車停車場 C[\s\S]*已滿/);
+    await page.locator('.ab-card[data-card="trip"] .ab-park').scrollIntoViewIfNeeded();
+    await shot(page, 'phone-scooter-trip');
+    await page.goto(`${base}/#/settings`);
+    await page.waitForSelector('#my-scooter');
+    await page.check('#my-scooter');
+    assert.equal(await page.evaluate(() => localStorage.getItem('abang.scooter')), '1');
+  });
+});
+
 test('問阿幫：同一段行程重算後第一名換人，決策圖上面說哪裡變了（第二名的到站時間從不明變成查到）', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     let seen = 0, moved = null; // 一輪可能有兩個請求（先要定位）：用第幾個決策算輪

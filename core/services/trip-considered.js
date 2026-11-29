@@ -89,7 +89,7 @@ export function consideredOf({ weather, aqi, traffic, demo = {}, today = true })
 export const effectLabel = (c, en = false) => (!c.available ? (en ? 'N/A' : '查不到') : c.effect === 'none' ? (en ? 'No effect' : '不影響') : c.effect === 'score' ? (en ? 'Delay risk' : '→ 延誤風險') : `→ ${en ? c.effect : STATES[c.effect]?.label || c.effect}`);
 
 // ───────── 只有一種方式時：說明其他方式為什麼不在 ─────────
-const MODE_NAME = { walk: '走路', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車' };
+const MODE_NAME = { walk: '走路', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };
 const MODE_ORDER = Object.keys(MODE_NAME);
 
 /**
@@ -104,7 +104,7 @@ export function missingModes({ straight, roles, skipped = [], limits }) {
   for (const role of MODE_ORDER) {
     const r = roles[role];
     if (r && r.id) continue; // 有方案
-    if (role === 'drive') continue; // 自己開車：只有設了「我有車」或說開車才比，沒列不算缺
+    if (role === 'drive' || role === 'scooter') continue; // 自己開車、騎機車：只有設了「我有車／我有機車」或說了才比，沒列不算缺
     if (role === 'intercity') continue; // 客運：多數起訖本來就沒有客運資料，沒有方案就不列、不說原因（產品負責人 2026-11-22）
     const sk = skipped.find((s) => s.role === role);
     if (sk) { const { role: _r, ...rest } = sk; out.push({ role, kind: 'skipped', ...rest }); continue; }
