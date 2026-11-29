@@ -2846,6 +2846,7 @@ function fakeVision(readings) {
     isPluginAvailable: (n) => n === 'AbangVision' || n === 'AbangSystem' || n === 'AbangVoice',
     addListener: (plugin, ev, fn) => { if (plugin === 'AbangVision' && ev === 'stage') listeners.push(fn); return { remove() {} }; },
     nativePromise: (plugin, method, opts) => {
+      if (plugin === 'AbangSystem' && method === 'appearance') return Promise.resolve({ dark: false }); // 深色模式（ADR-0024）：手機淺色，不記
       if (plugin === 'AbangSystem') { calls.push(`${plugin}.${method}`); return Promise.resolve(); }
       if (plugin === 'AbangVoice') return method === 'available' ? Promise.resolve({ engine: 'android-ondevice', lang: opts?.lang, permission: 'prompt', osVersion: '16', available: true, onDevice: true }) : Promise.resolve({});
       if (plugin !== 'AbangVision') return Promise.reject(new Error('not in test'));
