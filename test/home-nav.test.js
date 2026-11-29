@@ -20,8 +20,11 @@ test('頁面矩陣（ADR-0023 §3）：沒有分頁列；總覽頁輸入列、�
   assert.equal(dockAsks('/me'), false);
 });
 
-test('服務總覽：四組（防詐單獨一組），每個服務都有一句說明', () => {
-  assert.deepEqual(groups.map((g) => g.id), ['transit', 'life', 'gov', 'safe']);
+test('服務總覽：五組（防詐單獨一組、去政府辦事一組），每個服務都有一句說明', () => {
+  assert.deepEqual(groups.map((g) => g.id), ['transit', 'life', 'civic', 'gov', 'safe']);
+  const civic = miniApps.filter((a) => a.group === 'civic');
+  assert.deepEqual(civic.map((a) => a.id), ['govoffice', 'govdocs', 'passport', 'clinic', 'govlinks'], '政府辦事的五個功能都有入口（原本只能在問阿幫裡問到）');
+  for (const a of civic) assert.match(a.route, /^#\/agent\?q=%/, `${a.id}：點了直接問阿幫一句`);
   assert.equal(miniApps.find((a) => a.id === 'antifraud').group, 'safe');
   for (const a of miniApps) { assert.ok(groups.some((g) => g.id === a.group), a.id); assert.ok(descOf(a.id).length >= 4, a.id); }
   assert.ok(miniApps.some((a) => a.route === '#/nearby') && miniApps.some((a) => a.route === '#/bus'), '原本分頁列的附近、公車在服務裡');

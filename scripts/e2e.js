@@ -1987,17 +1987,18 @@ test('設定與隱私：我的進入、狀態、隱私權政策', async () => {
 });
 
 // 首頁與導覽重新設計（2026-11-21，阿幫為中心）：服務總覽、提醒頁取消、我的、舊網址仍可用、「現在」摘要降級
-test('服務：四組總覽（含附近、公車）、點了進服務頁、子頁有返回與問阿幫浮動鍵', async () => {
+test('服務：五組總覽（含附近、公車、去政府辦事）、點了進服務頁、子頁有返回與問阿幫浮動鍵', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.click('.hs-all'); // 首頁「全部服務 ›」
     await page.waitForSelector('.svc-list .svc');
     assert.equal(await page.textContent('#title'), '服務');
     assert.equal(await page.locator('#shell-dock').isVisible(), true, '總覽頁：底部輸入列');
     assert.equal(await page.locator('#back').isVisible(), true, '沒有分頁列了：總覽頁也有返回');
-    assert.deepEqual(await page.locator('#main section h2').allTextContents(), ['防詐', '交通', '生活', '消費與政府']);
+    assert.deepEqual(await page.locator('#main section h2').allTextContents(), ['防詐', '交通', '生活', '去政府辦事', '消費與政府']);
+    assert.match(await page.getAttribute('.svc[data-app="passport"]', 'href'), /^#\/agent\?q=/, '政府辦事：點了直接問阿幫');
     assert.match(await page.textContent('.svc[href="#/nearby"]'), /附近.*身邊有哪些公車站/);
     assert.match(await page.textContent('.svc[href="#/agent/antifraud"]'), /貼上來/);
-    assert.equal(await page.locator('.svc').count(), 15);
+    assert.equal(await page.locator('.svc').count(), 20, '15 個資料服務＋去政府辦事 5 個');
     await shot(page, 'phone-services');
     await page.click('.svc[href="#/bus"]');
     await page.waitForSelector('#pagehero .ph-bus');
