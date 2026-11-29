@@ -10,10 +10,10 @@
 }
 /* 深色模式（ADR-0024）：App 裡跟著 <html data-theme="dark">；卡片外的宿主（Claude 等 MCP Apps）維持淺色 */
 [data-theme="dark"] .ab-card, [data-theme="dark"] .ab-confirm, [data-theme="dark"] .ab-linkbox {
-  --ab-bg: #13211e; --ab-text: #e4f3ef; --ab-muted: #9db3ad; --ab-line: #263a35;
-  --ab-brand: #5eead4; --ab-brand-soft: #123631; --ab-ok: #4ade80; --ab-ok-soft: #0f2e1c;
-  --ab-warn: #fbbf24; --ab-warn-soft: #33260b; --ab-bad: #f87171; --ab-bad-soft: #3a1616; --ab-off: #93a6a1;
-  --ab-brand-ink: #04211d; --ab-ok-ink: #04210f; --ab-surface: #1a2d29; --ab-subtle: #1b2b27; --ab-best: #10302b; --ab-warn-text: #fcd34d;
+  --ab-bg: #161618; --ab-text: #f4f4f5; --ab-muted: #a3a3ab; --ab-line: #2c2c30;
+  --ab-brand: #ccfbf1; --ab-brand-soft: #222326; --ab-ok: #86efac; --ab-ok-soft: #1a221c;
+  --ab-warn: #fbbf24; --ab-warn-soft: #2a2417; --ab-bad: #fca5a5; --ab-bad-soft: #2a1b1b; --ab-off: #a1a1aa;
+  --ab-brand-ink: #0b0b0c; --ab-ok-ink: #0b0b0c; --ab-surface: #1f1f22; --ab-subtle: #222326; --ab-best: #1c1d20; --ab-warn-text: #fcd34d;
   color-scheme: dark;
 }
 .ab-card {
@@ -251,7 +251,7 @@ html.lite-motion .ab-rail-bus, html.lite-motion .ab-rail-fill { transition: none
 .ab-aqi .ab-gauge .ab-aqi-num { color: inherit; }
 
 /* 天氣氛圍：卡片上方一條情境畫面（下雨＝雨絲＋雲、可能下雨＝雲、白天＝太陽、晚上＝月亮與星星） */
-[data-theme="dark"] .ab-scene { background: linear-gradient(180deg, #16323c, #0f2228); } /* 深色模式：天空暗一點（雲、公車照舊） */
+[data-theme="dark"] .ab-scene { background: linear-gradient(180deg, #1b2230, #111318); } /* 深色模式：天空暗一點（雲、公車照舊） */
 .ab-scene { position: relative; height: 56px; margin: -4px 0 6px; border-radius: 12px; overflow: hidden; background: linear-gradient(180deg, #dff1fb, #f3fafd); }
 .ab-scene.rain { background: linear-gradient(180deg, #8fa3b3, #c9d5de); }
 .ab-scene.cloud { background: linear-gradient(180deg, #c7d3dc, #e9eef2); }

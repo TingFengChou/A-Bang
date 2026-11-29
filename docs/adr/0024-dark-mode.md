@@ -14,7 +14,7 @@
 
 1. **偏好三選一，存在手機**：跟著手機（預設）／一律淺色／一律深色（`public/js/theme.js`，`abang.theme`；設定頁「顯示 → 外觀」）。結果寫在 `<html data-theme="dark|light">`。
 2. **畫面畫出來前就決定**：`index.html` 在樣式表前同步載入 `public/js/theme-boot.js`（不閃白）；手機切換深淺色時即時跟著換（`matchMedia` change）。
-3. **配色取自深色圖示**：近黑的深青底 `#0b1513`、卡片 `#13211e`；`--brand` 在深色是亮的薄荷青 `#5eead4`（多半當文字、圖示、框線用），品牌色底上的字用 `--brand-ink`（深色字）；強調色是琥珀 `#fbbf24`（`--warn`）。所有文字顏色在頁面底與卡片底的對比 ≥ 4.5（`test/a11y.test.js` 檢查）。
+3. **配色取自深色圖示**（`public/brand/icon-fg.svg`：Λ 是 `#CCFBF1` 到白的漸層、軌道是 28% 的淡薄荷細線、核心琥珀 `#FBBF24`、底是黑的）：純黑底 `#000000`、卡片中性深灰 `#161618`、框線 `#2c2c30`；`--brand` 是 Λ 的淡薄荷 `#ccfbf1`（多半當文字、圖示、框線用），品牌色底上的字用 `--brand-ink`（深色字）；強調色是核心的琥珀 `#fbbf24`（`--warn`）。第一版用深青綠底，Austin：「現在顏色還是很綠」→ 改成中性黑灰、綠只留在「正常、有空位」的標示。所有文字顏色在頁面底與卡片底的對比 ≥ 4.5（`test/a11y.test.js` 檢查）。
 4. **同一套色彩變數**：`app.css` 的 `:root[data-theme="dark"]`、卡片 `cards.css` 的 `[data-theme="dark"] .ab-card`；寫死的淺色改成變數（`--ab-surface`、`--ab-subtle`、`--warn-text`、`--teal-ink`、`--ask-*`…）。卡片放在 Claude 等 MCP Apps 宿主裡時沒有 `data-theme`，維持淺色。
 5. **原生殼跟著系統**：iOS 拿掉 `UIUserInterfaceStyle = Light`；Android 主題改 `Theme.AppCompat.DayNight`（WebView 的 `prefers-color-scheme` 才會跟著手機）；狀態列圖示在深色模式用淺色（`SystemBars`，`capacitor.config.json` 預設 `DEFAULT`）。
 6. **分批**：第一批是色彩變數、外觀設定、原生殼、各頁與卡片寫死的淺色；首頁白天的天空、阿幫的腦袋頁的細節、啟動畫面的深色版本之後再補。

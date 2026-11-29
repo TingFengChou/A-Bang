@@ -9,16 +9,16 @@
   --teal-ink: #0b4f49; /* 標題用的深青綠 */ --ask-bg: #f1edfb; --ask-line: #d9cff5; --ask-ink: #4a2f9e; --ask-head: #5b3fb0; --ask-fill: #6d4fc2; /* 阿幫問您（紫） */
   --nav-h: 70px; color-scheme: light;
 }
-/* 深色模式（ADR-0024，2026-11-29 Austin：照 iPhone 深色模式的 App 圖示——近黑的深青底、薄荷白 Λ、琥珀核心）：
+/* 深色模式（ADR-0024，2026-11-29 Austin：照 iPhone 深色模式的 App 圖示——純黑底、接近白的淡薄荷 Λ、琥珀核心；「還是很綠」→ 底色中性黑灰、不帶綠）：
    跟著手機設定（設定頁可選一律淺色／深色），<html data-theme> 由 theme-boot.js、theme.js 決定。
-   --brand 在深色是亮的薄荷青（多半當文字、圖示、框線用）；品牌色底上的字用 --brand-ink（深色字）。文字對比 ≥ 4.5 */
+   --brand 在深色是淡薄荷（Λ 的顏色，多半當文字、圖示、框線用）；品牌色底上的字用 --brand-ink（深色字）。文字對比 ≥ 4.5 */
 :root[data-theme="dark"] {
-  --bg: #0b1513; --card: #13211e; --text: #e4f3ef; --muted: #9db3ad; --line: #263a35;
-  --brand: #5eead4; --brand-soft: #123631; --brand-ink: #04211d;
-  --ok: #4ade80; --ok-soft: #0f2e1c; --ok-ink: #04210f; --warn: #fbbf24; --warn-soft: #33260b; --warn-text: #fcd34d;
-  --teal-ink: #99f6e4; --ask-bg: #211a36; --ask-line: #3d3168; --ask-ink: #cdbffd; --ask-head: #b9a8f7; --ask-fill: #7c5fe0;
-  --bad: #f87171; --bad-soft: #3a1616; --off: #93a6a1; --off-soft: #1b2925;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 2px 10px rgba(0, 0, 0, .35);
+  --bg: #000000; --card: #161618; --text: #f4f4f5; --muted: #a3a3ab; --line: #2c2c30;
+  --brand: #ccfbf1; --brand-soft: #222326; --brand-ink: #0b0b0c;
+  --ok: #86efac; --ok-soft: #1a221c; --ok-ink: #0b0b0c; --warn: #fbbf24; --warn-soft: #2a2417; --warn-text: #fcd34d;
+  --teal-ink: #f0fdfa; --ask-bg: #1e1c26; --ask-line: #36324a; --ask-ink: #d6ccfd; --ask-head: #c4b5fd; --ask-fill: #7c5fe0;
+  --bad: #fca5a5; --bad-soft: #2a1b1b; --off: #a1a1aa; --off-soft: #222326;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .6), 0 2px 10px rgba(0, 0, 0, .4);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }

@@ -5,7 +5,7 @@ export const THEME_KEY = 'abang.theme';
 export const THEME_PREFS = ['system', 'light', 'dark'];
 export const THEME_LABEL = { system: '跟著手機', light: '一律淺色', dark: '一律深色' };
 /** 頁面背景色（網頁版的 theme-color、原生的狀態列底色）：要跟 app.css 的 --bg 一樣 */
-export const THEME_BG = { light: '#f4f6f5', dark: '#0b1513' };
+export const THEME_BG = { light: '#f4f6f5', dark: '#000000' };
 
 /** 偏好＋手機現在是不是深色 → 這次用哪個 */
 export const resolveTheme = (pref, systemDark) => (pref === 'dark' || (pref !== 'light' && !!systemDark) ? 'dark' : 'light');

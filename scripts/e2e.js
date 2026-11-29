@@ -2089,7 +2089,7 @@ test('深色模式（ADR-0024）：跟著手機的深色設定；設定頁可以
     await page.reload();
     await page.waitForSelector('.theme-seg');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '手機深色 → 深色');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(11, 21, 19)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)', '純黑底（照 iPhone 深色圖示）');
     await shot(page, 'dark-settings');
     await page.click('[data-theme-pref="light"]');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light', '一律淺色');
