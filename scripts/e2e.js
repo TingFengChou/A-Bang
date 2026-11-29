@@ -1302,6 +1302,22 @@ test('下車提醒：選下車站、進行中、取消', async () => {
 });
 
 // S12g 公車頁英文：觀光客從英文對話「Open bus page」來（lang=en）：阿幫自己寫的字全英文，站名、路線名照原文；提醒也用英文
+test('公車頁：您常坐的（記得的上車站直接看到站）、您附近的站牌（最近一站的下幾班、標出常坐路線）', async () => {
+  await withPage(DEVICES.phone, '#/bus', async (page) => {
+    await page.waitForSelector('.bus-picks .eta');
+    const first = page.locator('.bus-picks a').first();
+    assert.match(await first.textContent(), /307[\s\S]*查過 3 次[\s\S]*敦化市場/);
+    assert.match(await first.getAttribute('href'), /#\/bus\/Taipei\/307\?stop=/, '點進去直接是那一站');
+    await page.waitForSelector('#near .bus-near-top');
+    assert.match(await page.textContent('#near .bus-near-top'), /走路約 \d+ 分/);
+    assert.equal(await page.locator('#near-go').count(), 0, '已經允許定位：不用再按');
+    await page.fill('[name=q]', '30');
+    await page.click('#f .btn');
+    await page.waitForSelector('#res .card.list a');
+    assert.equal(await page.locator('#picks').isVisible(), false, '搜尋時收起建議');
+  }, { init: () => { try { localStorage.setItem('pref:bus:recent', JSON.stringify([{ city: 'Taipei', route: '307', stop: '敦化市場', dir: 0, n: 3 }])); } catch { /* 無痕 */ } } });
+});
+
 test('公車頁英文：標題、到站、提醒、下車提醒都是英文', async () => {
   await withPage(DEVICES.phone, '#/bus/Taipei/307?stop=%E6%95%A6%E5%8C%96%E5%B8%82%E5%A0%B4&dir=0&lang=en', async (page) => {
     await page.waitForSelector('.bus-focus .alight select');
@@ -1480,8 +1496,8 @@ test('小巧思第二批：捷運路線色、YouBike 比例條、最近查過的
     await page.goto(`${base}/#/bus/Taipei/307`);
     await page.waitForSelector('.timeline');
     await page.goto(`${base}/#/bus`);
-    await page.waitForSelector('.chips.recent a.chip');
-    assert.match(await page.textContent('.chips.recent'), /307\s*臺北/);
+    await page.waitForSelector('.bus-picks a'); // 最近查過的路線排進「您常坐的」（2026-11-29）
+    assert.match(await page.textContent('.bus-picks'), /307\s*最近查過・臺北/);
     await shot(page, 'phone-bus-recent');
   });
 });
@@ -2804,6 +2820,8 @@ test('阿幫會看：防詐頁拍可疑訊息 → 看的動畫 → 阿幫看到�
     assert.equal(await page.textContent('#vs-title'), '拍可疑訊息');
     assert.deepEqual(await page.locator('.vs-choice').allTextContents(), ['拍可疑訊息', '選截圖']);
     assert.match(await page.textContent('.vs-lock'), /不上傳、不保存/);
+    const lockBox = await page.locator('.vs-lock svg').boundingBox();
+    assert.ok(lockBox.width <= 20 && lockBox.height <= 20, `鎖頭圖示是小圖（iPhone 跑版：撐滿視窗）${JSON.stringify(lockBox)}`);
     await page.click('.vs-choice[data-source="photos"]');
     // 看的時候：核心脈動、掃描線在動（讀屏念「阿幫在看…」）
     await page.waitForSelector('.vs-look[data-stage="look"]');
@@ -2850,6 +2868,8 @@ test('阿幫會看：輸入列相機＋麥克風 375px 不擠；生活頁讀到�
     assert.ok(row.input >= 120 && row.cam >= 44 && row.mic >= 44, `輸入框還夠寬、兩個鍵 44px：${JSON.stringify(row)}`);
     await page.click('.chat-form .chat-cam');
     assert.deepEqual(await page.locator('.vs-choice').allTextContents(), ['拍照', '選截圖或照片']);
+    assert.deepEqual(await page.locator('.vs-kinds b').allTextContents(), ['可疑簡訊', '站牌路牌', '發票'], '先說拍什麼有用');
+    assert.match(await page.getAttribute('.vs-choice[data-source="camera"]', 'class'), /vs-main/, '拍照是主要按鈕');
     await page.click('.vs-choice[data-source="camera"]');
     await page.waitForSelector('.vs-ask');
     assert.equal(await page.textContent('.vs-ask'), '這看起來像一則訊息。要幫您檢查這則訊息是不是詐騙嗎？');
