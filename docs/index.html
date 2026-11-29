@@ -1037,7 +1037,7 @@ git push -u origin main</code></pre>
   };
   const INFO = {
     agent: ['Claude／AI agent', '遠端 /mcp 或本機 stdio', ['由 Claude 決定呼叫哪些 tools','結果附 structuredContent（card、speak、data）','支援 MCP Apps 的 client 顯示互動卡片（M4）']],
-    pwa: ['民眾網頁 agent', 'public/ · M5', ['免帳號，一句話問交通','小幫手討論串＋決策圖＋結論卡片（UX.md）','淺色、手機優先、可導航／訂票／叫車']],
+    pwa: ['民眾網頁 agent', 'public/ · M5', ['免帳號，一句話問交通','小幫手討論串＋決策圖＋結論卡片（UX.md）','淺色為主、跟著手機深色模式、手機優先、可導航／訂票／叫車']],
     app: ['iOS／Android／LINE', '下一階段（ADR-0008）', ['呼叫同一個 /api/v1/agent','卡片依資料契約渲染（WebView 或原生）','裝置端工具：定位、提醒、通知（client_tool_call）']],
     mcp: ['MCP 出口', 'mcp/create-server.js', ['由 registry 註冊，所有 tools 唯讀','stdio、Streamable HTTP（stateless）；/mcp/:pack 依工具包過濾','M4：ui://abang/cards.html 互動卡片資源']],
     http: ['HTTP 伺服器', 'server/http.js', ['/api/v1/agent（M5，NDJSON）、/api/v1/tools、/mcp','每 IP 限流、64 KB body 上限、CORS','不放商業邏輯']],
