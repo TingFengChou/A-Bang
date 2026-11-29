@@ -63,7 +63,7 @@ Austin 明講的要求（違反時要先問他）：
 | 8 | 散步建議 | 符合 `core/health-nudge.js` 規則（ADR-0018） | 看散步地點 |
 | 9 | 明日提醒 | 20:00 以後、明天下雨或垃圾車 | 設定提醒 |
 | 10 | 設定住家 | 看過引導但還沒設住家（排在散步、明日提醒之後；首頁的「設定住家」空格也在邀請） | 三步設定 |
-| 11 | 一般 | 其他 | 依時段的「您可能想問」第一題 |
+| 11 | 一般（有事問阿幫） | 其他 | 不放按鈕（底部輸入列就在下面）；卡片裡 4 個短選項（兩欄、每格 44px），這時輸入列上方的「您可能想問」不列（不重複）：您常問、最近問過的排前面（`core/ask-log.js`，只在手機），不夠用時段補（2026-11-29 Austin「總是猜不到我想要問的」：原本只猜一題） |
 
 - 「班次異常」不是獨立情境，是今日通勤／今日返家的**狀態**（§9）。
 - 「其他建議」＝ 其他也成立的情境（一般除外），最多 5 個，同一個面板；點了就換成那一張（`prefer`）。
@@ -84,7 +84,7 @@ Austin 明講的要求（違反時要先問他）：
  *           Leg＝{mode:'bus', route, stop?}｜{mode:'metro', line, name, station?}
  * @property {{weather?, aqi?, quake?:{alert,area,mag}, typhoon?:{off}, tomorrow?:{pop}, garbage?:{soon,time}}} env
  * @property {{bus?:[{route, mins, next?, headway?}], metro?:[{line, name?, mins}]}} transit   沒查到就不放，不是 mins: 0
- * @property {{onboarded:boolean, trip?:{href}, walk?:{kind,text,spot?}, last?:{q,at}, antifraud?:boolean}} user
+ * @property {{onboarded:boolean, trip?:{href}, walk?:{kind,text,spot?}, last?:{q,at}, asks?:[{q, why:'often'|'recent'}], antifraud?:boolean}} user   asks＝core/ask-log.js askPicks()
  *           walk＝手機上 core/health-nudge.js nudgeFor() 的結果（健康資料不離開手機，ADR-0018）
  * @property {{offline:boolean, demo:boolean, quotaOut:boolean}} source
  */
@@ -132,6 +132,7 @@ Austin 明講的要求（違反時要先問他）：
 來源依序合併、去重，最多 5 個：
 
 1. 接續上次（上次問的問題，24 小時內；只有文字，按了才送）。
+1b. 您常問、最近問過的（2026-11-29：`core/ask-log.js`，只記 4～24 字的短問句，不記電話、號碼、網址、接著上一句的短回話；問過兩次以上的排前面，再來是 14 天內問過的；最多記 20 句、只在這支手機，「阿幫記得的東西」與設定頁可以清掉）。卡片是「有事問阿幫」時，問題都在卡片裡，輸入列上方的這一列不顯示（2026-11-29 Austin「跟最下面有點重複」）。
 2. 這次建議的追問（例：通勤 → 「今天需要帶傘嗎？」「文湖線有延誤嗎？」）。
 3. 現在的資料觸發（下雨機率 ≥ 50%、空品橘色以上、垃圾車 1 小時內）。
 4. 時段預設題（沿用 `core/agent` 的 `homeAsks`）。

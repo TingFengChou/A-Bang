@@ -39,7 +39,7 @@ export function clearCommute(store = globalThis.localStorage) {
  * @param {{ now: number, nowData?: any, places?: object, commute?: any, override?: 'fixed'|'here'|null, transit?: object,
  *   trip?: { href: string }|null, walk?: object|null, last?: { q: string, at: number }|null, onboarded?: boolean, demo?: boolean, quotaOut?: boolean }} o
  */
-export function snapshotOf({ now, nowData = null, places = {}, commute = null, override = null, transit = {}, trip = null, walk = null, last = null, onboarded = true, demo = false, quotaOut = false }) {
+export function snapshotOf({ now, nowData = null, places = {}, commute = null, override = null, transit = {}, trip = null, walk = null, last = null, asks = [], onboarded = true, demo = false, quotaOut = false }) {
   const pos = nowData?.pos;
   const area = nowData?.area || null;
   const P = {};
@@ -52,7 +52,7 @@ export function snapshotOf({ now, nowData = null, places = {}, commute = null, o
     commute,
     env: { weather: nowData?.weather || null, aqi: nowData?.aqi || null },
     transit,
-    user: { onboarded, trip, walk, last },
+    user: { onboarded, trip, walk, last, asks },
     source: { offline: !!nowData?.offline, demo, quotaOut },
   };
 }
