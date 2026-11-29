@@ -63,6 +63,7 @@ export function demoSteps(it, now = Date.now()) {
         ...(it.alsoWeather ? [(r) => { const p = point(r, 0) || it.fromPoint || null; return p ? { note: '@天氣 順便看一下天氣', calls: [{ name: 'weather_now', args: ll(p) }] } : null; }] : []),
       ];
     case 'youbike':
+    case 'parking':
     case 'nearby_bus':
     case 'weather':
     case 'aqi':

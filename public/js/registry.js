@@ -9,6 +9,7 @@ export const miniApps = [
   { id: 'thsr', source: 'transit', group: 'transit', name: '高鐵', icon: 'hsr', route: '#/rail/thsr' },
   { id: 'tra', source: 'transit', group: 'transit', name: '台鐵', icon: 'train', route: '#/rail/tra' },
   { id: 'metro', source: 'transit', group: 'transit', name: '捷運', icon: 'metro', route: '#/s/metro' },
+  { id: 'parking', source: 'transit', group: 'transit', name: '停車場', icon: 'parking', route: '#/s/parking' }, // 2026-11-29：附近停車場還剩幾個車位
   // 生活（後續階段）
   { id: 'weather', source: 'weather', group: 'life', name: '天氣', icon: 'sun', route: '#/s/weather' },
   { id: 'aqi', source: 'aqi', group: 'life', name: '空氣品質', icon: 'air', route: '#/s/aqi' },
@@ -48,12 +49,12 @@ export const descOf = (id) => DESC[id] || HERO[id]?.[0] || '';
 
 // 格子與頁首的代表色（立體代幣）：交通依方式、生活與政府服務依主題
 export const TILE_COLOR = { nearby: '#1d4ed8', bus: '#0f766e', bike: '#d97706', thsr: '#c2410c', tra: '#1e3a8a', metro: '#0e7490', weather: '#0284c7', aqi: '#0d9488', quake: '#b45309',
-  pharmacy: '#15803d', garbage: '#475569', antifraud: '#b91c1c', fuel: '#9a3412', invoice: '#7c3aed', stock: '#be123c',
+  parking: '#1e40af', pharmacy: '#15803d', garbage: '#475569', antifraud: '#b91c1c', fuel: '#9a3412', invoice: '#7c3aed', stock: '#be123c',
   govoffice: '#1d4ed8', govdocs: '#0f766e', passport: '#7c2d12', clinic: '#be185d', govlinks: '#334155' };
 
 /** 點進格子後的頁首（page-hero.js）：一句「在這裡可以做什麼」（不重複卡片標題）＋資料來源 */
 /** 內容多的頁面用精簡頁首（圖示小、只有一行），資料早點出現 */
-export const HERO_COMPACT = new Set(['nearby', 'bike', 'thsr', 'tra', 'pharmacy', 'garbage']);
+export const HERO_COMPACT = new Set(['nearby', 'bike', 'thsr', 'tra', 'pharmacy', 'garbage', 'parking']);
 export const HERO = {
   nearby: ['身邊有哪些公車站', '交通部 TDX'],
   bus: ['查路線，看公車到哪了', '交通部 TDX'],
@@ -66,6 +67,7 @@ export const HERO = {
   quake: ['剛剛是不是地震了', '中央氣象署'],
   pharmacy: ['附近哪家藥局開著', '衛福部健保署'],
   garbage: ['垃圾車幾點到您家附近', '各縣市環保局'],
+  parking: ['附近停車場還剩幾個車位、怎麼收費', '交通部 TDX、台北市、新北市'],
   fuel: ['這週加一公升多少錢', '台灣中油'],
   invoice: ['這期發票有沒有中獎', '財政部'],
   stock: ['查個股，看今天收多少', '證交所、櫃買中心'],

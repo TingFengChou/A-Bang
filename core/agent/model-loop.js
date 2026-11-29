@@ -57,12 +57,12 @@ export function asModelError(e) {
 export const isModelError = (e) => e?.fromModel === true;
 /** 拒絕定位時先用預設起點，模型要照這句說明 */
 export const NO_LOCATION_NOTE = `［內部備註］沒拿到使用者的位置，起點先用「${DEFAULT_FROM}」；回答時先說「沒拿到您的位置，先從${DEFAULT_FROM}算」，並請他說從哪出發就重算。`;
-const NEARBY_TOOL = { weather: 'weather_now', aqi: 'aqi_nearby', youbike: 'youbike_nearby', nearby_bus: 'bus_nearby_stations', garbage: 'garbage_truck_nearby', pharmacy: 'pharmacy_search' };
+const NEARBY_TOOL = { weather: 'weather_now', aqi: 'aqi_nearby', youbike: 'youbike_nearby', parking: 'parking_nearby', nearby_bus: 'bus_nearby_stations', garbage: 'garbage_truck_nearby', pharmacy: 'pharmacy_search' };
 /** 捷運沒說站：用現在位置找最近的站（metro_live_board 的 near） */
 const METRO_NEAR = 'metro_live_board';
 /** 由程式先查的工具（見 runModel）：起訖點已知的行程、有現在位置時的附近類與捷運最近站 */
 /** 說了地點時，先找地點再查的工具（與示範模式相同） */
-const PLACE_TOOL = { weather: 'weather_now', aqi: 'aqi_nearby', garbage: 'garbage_truck_nearby', youbike: 'youbike_nearby', nearby_bus: 'bus_nearby_stations', pharmacy: 'pharmacy_search' };
+const PLACE_TOOL = { weather: 'weather_now', aqi: 'aqi_nearby', garbage: 'garbage_truck_nearby', youbike: 'youbike_nearby', parking: 'parking_nearby', nearby_bus: 'bus_nearby_stations', pharmacy: 'pharmacy_search' };
 export function prefetchCalls(it, j, here, placePt = null) {
   if (it.clinic) return prefetchCalls({ ...it, clinic: false }, j, here, placePt).map((c) => (c.name === 'pharmacy_search' ? { name: 'clinic_search', args: { ...c.args, ...(it.dept && { dept: it.dept }), ...(it.when && { dayOffset: it.when.dayOffset, ...(it.when.period && { period: it.when.period }) }) } } : c)); // 找診所：與藥局同一套，換成診所工具
   const at = here && { lat: here.lat, lon: here.lon };
@@ -222,6 +222,7 @@ export const INTENT_TOOLS = {
   gov: ['gov_service_info', 'gov_office_nearby', 'passport_waiting', 'gov_official_link'],
   bus_route: ['bus_route_eta', 'bus_search_routes', 'bus_station_eta', 'bus_nearby_stations', 'find_place'],
   youbike: ['youbike_nearby', 'find_place'],
+  parking: ['parking_nearby', 'find_place'],
   nearby_bus: ['bus_nearby_stations', 'bus_station_eta', 'find_place'],
   metro: ['metro_live_board', 'metro_route', 'metro_stations', 'find_place'],
   rail: ['thsr_timetable', 'tra_timetable', 'rail_stations', 'rail_fare', 'rail_booking_link'],

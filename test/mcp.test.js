@@ -7,7 +7,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 let BASE; // PORT=0 讓伺服器自己挑，從啟動訊息讀實際的 port（固定區間的隨機 port 可能和同時跑的測試撞到）
-const EXPECTED = ['aqi_nearby', 'bus_nearby_stations', 'bus_route_eta', 'bus_search_routes', 'bus_station_eta', 'clinic_search', 'drama_picks', 'drama_search', 'drama_series', 'earthquake_recent', 'find_place', 'fuel_price', 'garbage_truck_nearby', 'gov_office_nearby', 'gov_official_link', 'gov_service_info', 'intercity_bus', 'invoice_check_batch', 'invoice_lottery', 'metro_live_board', 'metro_route', 'metro_stations', 'outing_advice', 'passport_waiting', 'pharmacy_search', 'plan_trip', 'rail_booking_link', 'rail_fare', 'rail_stations', 'ridehail_link', 'scam_check_message', 'scam_lookup_url', 'scam_myth_search', 'sms_sender_check', 'stock_quote', 'thsr_timetable', 'tra_timetable', 'traffic_status', 'weather_now', 'weather_tomorrow', 'youbike_nearby'];
+const EXPECTED = ['aqi_nearby', 'bus_nearby_stations', 'bus_route_eta', 'bus_search_routes', 'bus_station_eta', 'clinic_search', 'drama_picks', 'drama_search', 'drama_series', 'earthquake_recent', 'find_place', 'fuel_price', 'garbage_truck_nearby', 'gov_office_nearby', 'gov_official_link', 'gov_service_info', 'intercity_bus', 'invoice_check_batch', 'invoice_lottery', 'metro_live_board', 'metro_route', 'metro_stations', 'outing_advice', 'parking_nearby', 'passport_waiting', 'pharmacy_search', 'plan_trip', 'rail_booking_link', 'rail_fare', 'rail_stations', 'ridehail_link', 'scam_check_message', 'scam_lookup_url', 'scam_myth_search', 'sms_sender_check', 'stock_quote', 'thsr_timetable', 'tra_timetable', 'traffic_status', 'weather_now', 'weather_tomorrow', 'youbike_nearby'];
 const ARGS = { from: '台北', to: '左營', date: '2026-12-01' };
 let http;
 let out = ''; // 伺服器 stdout（結構化 log）
@@ -59,7 +59,7 @@ test('遠端 HTTP /mcp 與 /mcp/transit', async () => {
   const names = await viaHttp(async (c) => (await c.listTools()).tools.map((t) => t.name).sort());
   assert.deepEqual(names, EXPECTED);
   const packNames = await viaHttp(async (c) => (await c.listTools()).tools.length, '/mcp/transit');
-  assert.equal(packNames, 17);
+  assert.equal(packNames, 18);
   const res = await fetch(BASE + '/mcp/nope', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 404);
   const get = await fetch(BASE + '/mcp');
@@ -112,7 +112,7 @@ test('API 文件：openapi.json、Swagger UI 頁面與資源，只開放白名�
 
 test('REST：tools 清單、參數錯誤、方法錯誤', async () => {
   const list = await (await fetch(BASE + '/api/v1/tools')).json();
-  assert.equal(list.data.length, 41);
+  assert.equal(list.data.length, 42);
   assert.ok(list.data.every((t) => t.pack && t.tier && t.inputSchema));
   const bad = await fetch(BASE + '/api/v1/tools/youbike_nearby', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lat: 'x' }) });
   assert.equal(bad.status, 400);

@@ -102,6 +102,10 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 
 `{ lat, lon, stations: [{ uid, name, type, distance, rent, electric, returnSlots, inService, updatedAt, nav }] }`；可切換「借車／還車」排序；每 30 秒刷新。
 
+### `parking`（`parking_nearby`，2026-11-29）
+
+`{ lat, lon, radius, lots: [{ id, name, distanceM, available, total?, full, fare?, nav }], noData? }`；每個停車場一列：名稱、距離、「剩 N 位／已滿／空位不明」、共幾位、收費說明、開車導航；已滿的變灰；最下面一行「剩餘車位約每分鐘更新，以現場為準」。每 60 秒刷新。`trip` 卡片的自己開車方案另有「目的地附近停車場」區塊（`option.parking`：開到哪一個、剩幾位、每小時多少、其他的可導航；備案只一行「停車：X」＋剩幾位）。
+
 ### `metro-route`（`metro_route`）
 
 `{ from, fromEn?, to, toEn?, system, minutes, transfers, fare（null＝查不到）, fares?, fareNote?, note, noteEn?, nav, next?: { etaMin, destination, scheduled? } | { headway: { min, max } }, legs: [{ system, lineId, line, lineEn?, color?, from, fromId, to, toId, stops, minutes, next, toward?, towardEn?, loop? }] }`（`additionalProperties: false`）。標題「{from} → {to} 怎麼坐」；上方三個小標籤（約 N 分、轉乘 N 次／不用轉乘、單程票 N 元）；每一段一列：線名色條＋「往 {終點}」（環狀線「下一站 {站}」）＋「N 站」，下方「上車站 → 下車站」，第一段加「下一班約 N 分」（時刻表加註、台中捷運說班距）；兩段之間一列「在 {站} 轉乘」（換系統加「（換系統）」）；最下面灰字照實說時間是依站數估算、不含等車，跨系統票價分段相加。不自動刷新。捷運到站頁填了「要去哪一站」時顯示這張卡片。

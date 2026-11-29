@@ -11,6 +11,7 @@ const TOOL_TOPIC = {
   metro_live_board: 'transit', metro_stations: 'transit',
   thsr_timetable: 'transit', tra_timetable: 'transit', rail_stations: 'transit', rail_fare: 'transit',
   youbike_nearby: 'transit',
+  parking_nearby: 'transit',
   weather_now: 'weather', weather_tomorrow: 'weather', outing_advice: 'weather', aqi_nearby: 'weather',
   earthquake_recent: 'quake', pharmacy_search: 'pharmacy', clinic_search: 'pharmacy', garbage_truck_nearby: 'garbage', fuel_price: 'fuel',
   invoice_lottery: 'invoice', invoice_check_batch: 'invoice', stock_quote: 'stock',
@@ -96,6 +97,10 @@ function one(r, ctx) {
     case 'youbike_nearby': {
       const s = (d.stations || []).find((x) => x.inService && x.rent > 0);
       return { title: T.bike, detail: s ? `${paren(s.name).replace(/^YouBike\d?\.?\d?_?/, '')} ${T.bikes(s.rent)}` : T.noBikes, short: 'YouBike' };
+    }
+    case 'parking_nearby': {
+      const l = (d.lots || []).find((x) => Number.isFinite(x.available) && x.available > 0) || d.lots?.[0];
+      return { title: en ? 'Parking' : '停車場', detail: l ? `${clip(l.name, 10)} ${Number.isFinite(l.available) ? (en ? `${l.available} left` : `剩 ${l.available} 位`) : ''}`.trim() : '—', short: en ? 'Parking' : '停車場' };
     }
     case 'metro_live_board': {
       const t = (d.trains || []).find((x) => x.etaMin != null);

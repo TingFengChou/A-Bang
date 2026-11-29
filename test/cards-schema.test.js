@@ -16,6 +16,7 @@ const CASES = [
   ['bus_station_eta', { city: 'Taipei', stationId: 'M1000' }],
   ['bus_nearby_stations', P],
   ['youbike_nearby', P],
+  ['parking_nearby', P],
   ['metro_live_board', { system: 'TRTC', station: '台北車站' }],
   ['metro_route', { from: '鶯歌車站', to: '松山' }],
   ['metro_route', { from: '台北車站', to: '內湖' }],

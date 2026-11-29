@@ -321,6 +321,16 @@ html.lite-motion :is(.ab-scene-body, .ab-scene-person, .ab-scene-halo) { animati
 
 /* YouBike 兩端：借車站有車、還車站有空位；很緊時黃色警告與備用站 */
 .ab-bike-ends { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+/* 自己開車：目的地附近停車場（2026-11-29） */
+.ab-park { margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--ab-brand-soft); border: 1px solid var(--ab-line); }
+.ab-park-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.ab-park-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ab-park-list li { padding-top: 8px; border-top: 1px solid var(--ab-line); }
+.ab-park-list li:first-child { padding-top: 0; border-top: 0; }
+.ab-park-list li.off { opacity: .6; }
+.ab-park-list .ab-chips { margin-top: 4px; }
+.ab-park-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 14px; color: var(--ab-muted); }
+.ab-park-none { margin: 8px 0 0; font-size: 14px; color: var(--ab-muted); }
 .ab-chip.ok { background: var(--ab-ok-soft); color: var(--ab-ok); }
 .ab-chip.warn { background: var(--ab-warn-soft); color: var(--ab-warn); }
 .ab-bike-warn { list-style: none; margin: 4px 0; padding: 6px 10px; border-radius: 10px; background: var(--ab-warn-soft); color: var(--ab-warn); font-size: 13px; }

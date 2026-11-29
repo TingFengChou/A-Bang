@@ -22,6 +22,7 @@
     "bus_nearby_stations",
     "bus_station_eta",
     "youbike_nearby",
+    "parking_nearby",
     "metro_live_board",
     "thsr_timetable",
     "tra_timetable",

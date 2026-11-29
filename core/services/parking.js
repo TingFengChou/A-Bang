@@ -30,6 +30,16 @@ export function normAvail(list) {
   }
   return out;
 }
+/**
+ * 收費說明裡的每小時價格（小型車；有平日／假日時取第一個）：「計時：小型車週一至週五100元/時」→ 100、「每小時30元」→ 30；讀不出來回 null。
+ * 開車方案的停車費用它（2026-11-29：原本一律估 40 元，101 實際 90～100 元）。
+ */
+export function hourlyFare(fare) {
+  const s = String(fare || '').replace(/\s+/g, '');
+  const m = /(\d{2,4})元[/／]?(?:每)?(?:小)?時/.exec(s) || /每(?:小)?時(\d{2,4})元/.exec(s) || /(\d{2,4})元[/／]1?小?時/.exec(s);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 && n <= 1000 ? n : null;
+}
 const noRoom = (l) => (l.available === 0 || l.full === true ? 1 : 0);
 /** 依距離排序、有空位的優先（知道沒空位的放後面） */
 export function rankLots(lots, to) {

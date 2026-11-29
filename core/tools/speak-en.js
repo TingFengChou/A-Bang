@@ -89,6 +89,11 @@ export const SPEAK_EN = {
     const n = (x) => (x == null ? 'no data' : plural(x, 'person', 'people'));
     return o ? `${o.shortEn || o.short}: ${n(o.general?.waiting)} waiting for walk-in applications, ${n(o.online?.waiting)} for online bookings, ${n(o.pickup?.waiting)} for pickup.` : 'Passport office queue numbers are unavailable right now.';
   },
+  parking_nearby: (d) => {
+    if (!d.lots.length) return d.noData ? 'No parking data here (some cities don\'t publish it); try a map app for street parking.' : `No parking lots within ${d.radius} m.`;
+    const l = d.lots.find((x) => Number.isFinite(x.available) && x.available > 0);
+    return l ? `Nearest lot with space: ${l.name} (${km(l.distanceM)}), ${plural(l.available, 'space')} left.` : d.lots.every((x) => x.available === 0 || x.full) ? `Nearby lots are full; the closest is ${d.lots[0].name} (${km(d.lots[0].distanceM)}).` : `Closest lot: ${d.lots[0].name} (${km(d.lots[0].distanceM)}); no live space data.`;
+  },
   youbike_nearby: (d) => { const s = d.stations.find((x) => x.inService && x.rent > 0); return s ? `Nearest station with bikes: ${s.name} (${km(s.distance)}), ${plural(s.rent, 'bike')}.` : 'No bikes at nearby stations right now.'; },
   bus_nearby_stations: (d) => (d.stations.length ? `${plural(d.stations.length, 'bus stop')} nearby; nearest is ${d.stations[0].name} (${km(d.stations[0].distance)}).` : 'No bus stops nearby.'),
   bus_station_eta: (d) => { const f = d.arrivals.find((r) => r.etaSec != null); return f ? `Soonest is ${f.routeName}, in ${mins(f.etaSec)} min.` : 'No buses due at this stop right now.'; },

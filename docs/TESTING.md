@@ -101,7 +101,7 @@ await page.screenshot({ path: 'test/screenshots/agent-trip-rain.png', fullPage: 
 
 | 類別 | 結果 |
 |---|---|
-| 工具（41 個，`listTools()`） | 每個都有單元測試提到 |
+| 工具（42 個，`listTools()`） | 每個都有單元測試提到 |
 | 卡片（`public/ui/cards/cards/`） | 除了 `bus-station` 都有單元測試；`bus-station` 由 e2e（MCP Apps、站牌頁）涵蓋 |
 | 頁面 | 首頁建議卡（`test/home-suggest.test.js`、`test/home-data.test.js` 規則與資料；e2e 各情境）、生活服務 9 個（`#/s/:id`，從全部服務進入）、附近、公車、問阿幫、防詐、設定、我的、提醒、腦袋都有 e2e；**台鐵頁 `#/rail/tra` 原本沒有、高鐵頁只測返回鍵** → 新增「時刻表頁」e2e（預設起訖、班次、交換、同站） |
 | 只能手動或實機驗的 | 原生外掛的真實行為（語音辨識、相機讀字、Health Connect、通知、下車提醒常駐服務、Gemini Nano／Apple Intelligence）→ `smoke:android`、`smoke:ios` 與 PLAN.md V4、V5 手動清單 |
