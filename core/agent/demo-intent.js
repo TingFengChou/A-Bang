@@ -76,7 +76,9 @@ export const withoutRailNames = (s) => String(s || '').replace(RAIL_IN_NAME, (m)
 const STOP_IN_NAME = /(?<=[一-龥]{2})捷運站|捷運(?=(?:(?![到去往從坐搭在要轉換])[一-龥]){2,8}站)|(?<=[一-龥]{2})公車(?:總)?站/g;
 const withoutStopNames = (s) => String(s || '').replace(STOP_IN_NAME, (m) => (/站$/.test(m) ? '站' : ''));
 /** 問班次的說法（沒說起站時才用最近車站） */
-const RAIL_ASK = /下一班|幾點|班次|時刻|末班|首班|還有車|有車嗎|幾班/;
+const RAIL_ASK = /下一班|幾點|班次|時刻|末班|首班|還有車|有車嗎|幾班|最晚一班|最後一班|最晚的班/;
+/** 問末班（2026-11-30 走查「台北到台中高鐵最晚一班幾點」模型把到站時間說成出發）：直接答末班幾點出發、幾點到 */
+const LAST_TRAIN = /末班|最晚一班|最後一班|最晚的班|最晚的車|最後的班/;
 /** 不是站名的「起站」（「下一班高鐵到台中」「我要坐高鐵去左營」） */
 const NOT_STATION = /[我要坐搭想你您在]|下一班|一班|最近|現在|明天|今天|後天|早上|晚上|下午|票價|價|來得及|趕得上|來不及/;
 /** 不是車站的目的地（「火車回家幾點」） */
@@ -1059,7 +1061,7 @@ function parseIntentRaw(text, ctx) {
     // 有起站，或問班次（下一班、幾點、末班…）但沒說起站 → 句中有別的地名（「我在板橋，高鐵到台中幾點」）找那裡最近的站，否則用現在位置（「坐火車去花蓮」沒問班次是行程）
     if (r && (r.from || RAIL_ASK.test(s))) {
       const near = !r.from && places.find((p) => !normPlace(p).includes(normPlace(r.to)) && !normPlace(r.to).includes(normPlace(p).replace(/^高鐵|站$/g, '')));
-      return { ...base, intent: 'rail', system, from: r.from, to: r.to, ...(near && { near }), ...(/訂|買票|購票/.test(s) && { book: true }) };
+      return { ...base, intent: 'rail', system, from: r.from, to: r.to, ...(near && { near }), ...(/訂|買票|購票/.test(s) && { book: true }), ...(LAST_TRAIN.test(s) && { lastTrain: true }) };
     }
     // 沒說去哪（「高鐵下一班」「台鐵票價」）：問要去哪一站；高鐵下一班先查最近站兩個方向（PM Q-19、Q-24）
     if (!r && !places.length && (RAIL_FARE.test(s) || RAIL_ASK.test(s)) && !/末班|首班/.test(s)) return { ...base, intent: 'rail', system, from: null, to: null, ...(RAIL_FARE.test(s) ? { fare: true } : { anyTo: true }) };

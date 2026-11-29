@@ -261,7 +261,8 @@ function railSpeakBody(d, now) {
   const up = upcomingTrains(d, now);
   if (!up) return `${d.date} 共 ${d.trains.length} 班，最早 ${d.trains[0].depart} 出發${type(d.trains[0])}、${d.trains[0].arrive} 到${d.to}。`;
   if (!up.length) return `今天的班次都開走了（末班 ${d.trains.at(-1).depart}），可以改查明天。`;
-  return `今天還有 ${up.length} 班，下一班 ${up[0].depart} 出發${type(up[0])}、${up[0].arrive} 到${d.to}。`;
+  const last = d.trains.at(-1);
+  return `今天還有 ${up.length} 班，下一班 ${up[0].depart} 出發${type(up[0])}、${up[0].arrive} 到${d.to}${up.length > 1 ? `；末班 ${last.depart} 出發、${last.arrive} 到` : ''}。`; // 末班也講（地端模型曾把末班的到站時間說成出發）
 }
 
 /** 給模型的文字：今天只列還沒開出的班次，並寫明現在時間與下一班，避免把第一班當成下一班 */
