@@ -4,6 +4,7 @@ import { ROUTE_NO, SAID_BUS_ROUTE } from './patterns.js';
 import { findGovLinks } from '../services/govlinks.js';
 import { deptOf } from '../services/clinic.js';
 import { whenOf } from '../when.js';
+import { nextHoliday, twDate } from '../holidays.js';
 import { LANDMARKS, normPlace, TOWN_ITEMS } from '../services/places.js';
 import { nowTW, distanceM } from '../util.js';
 import { destToken, lookupToken, isAirportName, railStationAnswer } from './clarify.js';
@@ -164,6 +165,29 @@ export function rawDestOf(s, places = []) {
   if (!d || NOT_RAW.test(d[1]) || /機場|火車頭|車頭/.test(d[1]) || places.length > 1 || (places.length && !isTown(places[0]))) return null;
   if (normPlace(d[1]) === normPlace(places[0] || '') || TOWN_ITEMS.some((t) => t.keys.includes(normPlace(d[1])))) return null; // 說的就是那一區
   return { from: null, to: d[1] };
+}
+/** 那一天上不上班（2026-11-29 走查「下禮拜一放假嗎」）：放假、上班日、補班、國定假日、連假；日子用 whenOf、「12月25日」、節日名稱。
+ * 戶政有沒有開（GOV_OFFICE）、颱風假（沒有資料）不算 */
+const WORKDAY_ASK = /放假|放不放假|上不上班|要不要上班|要上班|上班日|補班|國定假日|連假|是假日|休假日|放幾天/;
+const WORKDAY_Q = /嗎|呢|[？?]|幾天|哪幾天|哪天|是不是|有沒有|會不會|要不要|放不放|上不上/; // 一定要是問句：「我要上班了」「明天放假要去哪玩」不算
+const FESTIVAL = [[/元旦|開國紀念日/, '開國紀念日'], [/除夕/, '除夕'], [/春節|過年|農曆新年/, '春節'], [/228|二二八|和平紀念日/, '和平紀念日'], [/兒童節/, '兒童節'], [/清明/, '清明節'], [/勞動節|五一/, '勞動節'], [/端午/, '端午節'], [/中秋/, '中秋節'], [/國慶|雙十/, '國慶日'], [/光復節/, '光復'], [/教師節/, '教師節'], [/行憲紀念日|聖誕節/, '行憲紀念日']];
+export function workdayAskOf(s, now = Date.now()) {
+  if (!WORKDAY_ASK.test(s) || !WORKDAY_Q.test(s) || /颱風|停班|停課|戶政|公司|學校|老闆/.test(s)) return null;
+  const md = /(\d{1,2})\s*[月/]\s*(\d{1,2})\s*[日號]?/.exec(s);
+  if (md) {
+    const t = new Date(now + 8 * 3600e3);
+    let y = t.getUTCFullYear();
+    const m = +md[1], d = +md[2];
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const pad = (n) => String(n).padStart(2, '0');
+    if (`${y}-${pad(m)}-${pad(d)}` < t.toISOString().slice(0, 10)) y += 1; // 已經過了的日子：明年
+    return { intent: 'workday', date: `${y}-${pad(m)}-${pad(d)}`, ...(/幾天|連假|連休/.test(s) && { span: true }) };
+  }
+  const fest = FESTIVAL.find(([re]) => re.test(s));
+  const span = /幾天|連假|連休/.test(s) || undefined;
+  if (fest) { const h = nextHoliday(fest[1], twDate(now)); return h ? { intent: 'workday', date: h.date, festival: fest[1], span: true } : { intent: 'workday', festival: fest[1], noDate: true }; } // 「元旦放假嗎」：內建國定假日清單找下一個
+  const w = whenOf(s, now);
+  return { intent: 'workday', dayOffset: w?.dayOffset ?? 0, ...(span && { span }) };
 }
 /** 找有看診的診所（與藥局同一個意圖、clinic 旗標）：要有診所、看醫生、看病或科別；問怎麼去某家醫院或診所是行程 */
 const CLINIC_WORD = /診所|看醫生|看病|看診|門診|小兒科|兒科|耳鼻喉|牙醫|看牙|中醫|皮膚科|眼科|婦產科|家醫科|骨科|復健科|身心科/;
@@ -868,6 +892,8 @@ function parseIntentRaw(text, ctx) {
   // 常用地點（S1）：「回家」「去公司」「從公司回家」——座標存在手機、只有提到時才送來
   // 戶政今天有上班嗎（M16-04b）：「上班」不是去公司，先於常用地點判斷
   if (GOV_OFFICE.test(s) && !/怎麼去|怎麼走/.test(s) && !GOV_DOCS_Q.test(s)) return { ...base, places: [], intent: 'gov', govOffice: true, ...(whenOf(s)?.dayOffset && { when: whenOf(s) }) };
+  const wd0 = !isEnglish(s) ? workdayAskOf(s, parseNow ?? Date.now()) : null; // 「明天要上班嗎」是問那天上不上班，不是去公司
+  if (wd0) return { ...base, ...wd0 };
   const saved = savedTrip(s, places, ctx?.saved);
   if (saved) return { ...base, ...saved };
   // 英文（觀光客，S12）：只有英文字母沒有中文時用英文規則，回答也用英文（it.lang = 'en'）

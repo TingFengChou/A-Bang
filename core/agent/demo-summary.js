@@ -128,6 +128,7 @@ export function demoSummary(it, results, suggestions = []) {
   }
   if (it.intent === 'rail' && it.fare && !it.from) return it.lang === 'en' ? 'Which station are you starting from? Tell me and I\'ll look up the fare.' : `您要從哪一站出發？告訴我起站，我幫您查到${it.to}的票價。`;
   if (it.intent === 'rail' && it.anyTo) return railAnySummary(it, results);
+  if (it.intent === 'workday' && it.noDate && !it.lang) return `內建的國定假日清單裡還沒有下一個「${it.festival}」的日期（新年度的辦公日曆公布後才有）；可以直接說日期，例如「明年 1 月 1 日放假嗎」。`;
   if (it.intent === 'stations' && !it.lang) { const t = stationsSummary(it, results); if (t) return t; }
   if (it.intent === 'bus_route' && it.askStop && !it.lang) { // 沒定位又沒說站：不列全線，請他說在哪一站等（PM Q-16）
     const d = results.bus_route_eta?.at(-1)?.data;

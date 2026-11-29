@@ -4,7 +4,8 @@
 //   - 戶政機關通訊（戶政司 ODRP051，data.gov.tw 7437）：電話（以名稱對應）
 //   - 中華民國政府行政機關辦公日曆表（人事行政總處，data.gov.tw 14718）：哪天上班、哪天放假；下載網址每年不同，從 data.gov.tw 的資料集資訊找當年的
 // 營業時間各所不同（午休、夜間延時、週六服務），資料沒有結構化的時間：只說「今天是不是上班日」，不說「現在有開」。
-import { distanceM } from '../util.js';
+import { distanceM, UserError } from '../util.js';
+import { twDate, holidayName } from '../holidays.js';
 import { officeClosing } from '../closing.js';
 import { csvObjects } from '../csv.js';
 import { navLinks, walkMinutes } from '../nav.js';
@@ -103,6 +104,31 @@ export function createGovOfficeServices(fx) {
   return {
     /** 預設地區的選單：縣市＋區（各區戶政事務所的座標當代表點；T-HOMEAREA） */
     async areas() { return { areas: areasOf(await fx.offices()), source: '內政部（戶政事務所據點）' }; },
+    /**
+     * 某一天上不上班（2026-11-29 走查「下禮拜一放假嗎」模型沒查資料就回答）：辦公日曆有就照日曆（國定假日、補假、補班）；
+     * 沒有（新年度還沒公布、下載失敗）就照內建國定假日清單與週末推，並標示。
+     * @param {{ now?: number, dayOffset?: number, date?: string, span?: boolean }} a date：YYYY-MM-DD（台灣日期），有給就用它；span：放假的話算連假
+     */
+    async workday({ now = Date.now(), dayOffset = 0, date = null, span = false } = {}) {
+      const at = date ? Date.parse(`${date}T12:00:00+08:00`) : now + dayOffset * 864e5;
+      if (!Number.isFinite(at)) throw new UserError('日期看不懂，請用「12月25日」或「明天」這種說法');
+      const cal = await fx.calendar(taipeiDay(at).year).catch(() => FAILED);
+      const failed = cal === FAILED;
+      const w = workdayOf(failed ? null : cal, at);
+      const offset = Math.round((Date.parse(`${twDate(at)}T12:00:00+08:00`) - Date.parse(`${twDate(now)}T12:00:00+08:00`)) / 864e5);
+      const base = { ...w, ymd: twDate(at), dayOffset: offset, ...(failed && { calendarFailed: true }) };
+      if (w.known) return base;
+      const name = holidayName(twDate(at)); // 日曆沒有這一天：內建國定假日清單（沒有補班資料）
+      const one = name ? { ...base, workday: false, note: name, builtin: true } : base;
+      if (!span || one.workday) return one;
+      // 連假（「中秋節放幾天」）：前後連著放假的日子（週末、國定假日、補假）；最多看前後 10 天
+      const offOn = (t) => { const x = workdayOf(failed ? null : cal, t); if (x.known) return !x.workday; return !!holidayName(twDate(t)) || !x.workday; };
+      let from = at, to = at;
+      for (let i = 0; i < 10 && offOn(from - 864e5); i++) from -= 864e5;
+      for (let i = 0; i < 10 && offOn(to + 864e5); i++) to += 864e5;
+      const days = Math.round((to - from) / 864e5) + 1;
+      return days > 1 ? { ...one, span: { from: taipeiDay(from).label, to: taipeiDay(to).label, days } } : one;
+    },
     /** @param {{ lat: number, lon: number, limit?: number, now?: number, dayOffset?: number }} a dayOffset：問的是幾天後（「禮拜六有開嗎」） */
     async nearbyOffices({ lat, lon, limit = 3, now = Date.now(), dayOffset = 0 }) {
       const at = now + dayOffset * 864e5;

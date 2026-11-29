@@ -119,4 +119,31 @@ export const govOfficialLink = defineTool({
   },
 });
 
-export default [govServiceInfo, govOfficeNearby, passportWait, govOfficialLink];
+/** 某一天上不上班的一句話（「12/7（一）是上班日」「1/1（五）放假（開國紀念日）」） */
+export function workdaySay(t, nowYear = new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) {
+  const rel = t.dayOffset === 0 ? '今天 ' : t.dayOffset === 1 ? '明天 ' : t.dayOffset === 2 ? '後天 ' : String(t.ymd || '').slice(0, 4) && +String(t.ymd).slice(0, 4) !== nowYear ? `${String(t.ymd).slice(0, 4)} 年 ` : ''; // 不是今年的日子寫出年份
+  const base = t.workday ? (t.note ? `${rel}${t.date}要上班（${t.note}）` : `${rel}${t.date}是上班日`) : `${rel}${t.date}放假${t.note ? `（${t.note}）` : t.dow === 0 || t.dow === 6 ? '（週末）' : ''}`;
+  const span = t.span ? `，連假 ${t.span.from}～${t.span.to} 共 ${t.span.days} 天` : '';
+  if (t.known) return `${base}${span}。`;
+  if (t.builtin) return `${base}${span}。（照內建的國定假日清單；補班要以人事行政總處公告為準）`;
+  return `${base}${span}。${t.calendarFailed ? '（辦公日曆這次連不上，照週末推的；補班或連假可能不準）' : '（那一年的辦公日曆還沒公布，照週末推的；補班或連假可能不準）'}`;
+}
+
+export const workdayCheck = defineTool({
+  name: 'workday_check',
+  title: '那一天上不上班（辦公日曆）',
+  description: '查某一天是不是行政機關上班日：國定假日、補假、補班（人事行政總處辦公日曆；那一年的日曆還沒公布或下載失敗時，照內建國定假日清單與週末推，並標示）。給 dayOffset（今天 0、明天 1…）或 date（YYYY-MM-DD，台灣日期）。公司行號、學校、颱風假要看各自公告。',
+  pack: PACK, tier: 'L1', source: '人事行政總處辦公日曆', demoNote: '【示範資料：用的是 115 年辦公日曆的真實片段】',
+  input: {
+    dayOffset: z.number().int().min(0).max(400).optional().describe('幾天後（今天 0、明天 1、「下禮拜一」算好天數）'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('指定日期 YYYY-MM-DD（台灣日期；有給就不看 dayOffset）'),
+    span: z.boolean().optional().describe('放假的話，算前後連著放的連假（「中秋放幾天」）'),
+  },
+  speak: (d) => workdaySay(d),
+  async run(svc, a) {
+    const data = await svc.govOffice.workday(a);
+    return { data, text: `${workdaySay(data)}這是行政機關的辦公日曆；公司行號、學校、颱風停班停課要看各自公告。` };
+  },
+});
+
+export default [govServiceInfo, govOfficeNearby, passportWait, govOfficialLink, workdayCheck];

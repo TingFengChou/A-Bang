@@ -133,9 +133,10 @@ claude mcp add abang -e TDX_CLIENT_ID=… -e TDX_CLIENT_SECRET=… -- node /絕�
 | `clinic_search` | 現在有看診的診所（健保署，依地區、時段、科別） | ✅ |
 | `gov_service_info`／`gov_office_nearby`／`passport_waiting` | 去政府辦事要帶什麼、最近的戶政事務所與辦公日曆、護照現場等待人數 | ✅ |
 | `gov_official_link` | 政府官方入口（L2，只開政府網域 https） | ✅ |
+| `workday_check` | 那一天上不上班：國定假日、補假、補班、連假幾天（人事行政總處辦公日曆） | ✅ |
 | `drama_picks`／`drama_search`／`drama_series` | 等車看短劇（MyDrama 公開片庫；沒有設定時用虛構示範片庫） | 🧩 待合作方確認 |
 
-共 42 個 tools，完整規格：[`docs/MCP_TOOLS.md`](docs/MCP_TOOLS.md)。所有 tools 唯讀（`readOnlyHint`）；結果附 `structuredContent: { card, mode, speak, data }`。
+共 43 個 tools，完整規格：[`docs/MCP_TOOLS.md`](docs/MCP_TOOLS.md)。所有 tools 唯讀（`readOnlyHint`）；結果附 `structuredContent: { card, mode, speak, data }`。
 
 ## HTTP API
 
