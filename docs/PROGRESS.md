@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-29 首頁「有事問阿幫」：先排您常問、最近問過的
+- 做了：Austin：「有事問阿幫這區塊雖然大，但是總是猜不到我想要問的」。原本這張保底卡只用時段猜一題當大按鈕。改成：主按鈕「輸入或說出您想問的」，按了游標到底部輸入列（旁邊就是麥克風、相機）；卡片裡 4 個短選項（兩欄），您常問的（星號）、最近問過的（時鐘）排前面，不夠用時段補；輸入列上方的「您可能想問」也先排您常問的，卡片裡列過的不重複。新增 `core/ask-log.js`（純函式，前端以 /core/ask-log.js 共用）：只記 4～24 字的短問句，不記電話、發票號碼、網址、貼上的長訊息、接著上一句的短回話；問過兩次以上的排前面、再來 14 天內問過的；最多 20 句。`public/js/ask-log.js` 存在手機（`abang.askLog`），問阿幫送出時記（回答阿幫的提問、追問不記）。「阿幫記得的東西」列「您問過的問題」可以清掉，設定頁的本機資料清單也列了
+- 測試：npm test 1713 項全過（新增 `test/ask-log.test.js` 5 項）；e2e 170 項全過（新增「有事問阿幫」：常問排第一、主按鈕到輸入框、點選項次數加一；截圖 `home-general-asks`）；test:clock 5 個時段全過
+- 文件：HOME_REDESIGN.md（§3 第 11 條、§4 `user.asks`、§7）、PROGRESS.md
+- App Functions 結合：「問阿幫」的 Siri／捷徑之後可以帶「您常問的」當建議片語（App Intents 的 suggested phrases、Android 的 App Shortcuts 動態捷徑）；問句只在手機，不上傳
+- 下一個：H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-29 V 驗證 F12：捷運站、地標沒收的地點、問多遠
 - 做了：Austin 在 Pixel 問「捷運土城站到土城醫院多遠」，阿幫請他給更完整的地名。原因有四：找地點只查內建地標（沒有捷運站、只有 18 家大醫院）；規則不認得這兩個地名；「土城醫院怎麼去」被當成去土城區；問多遠只回時間。`core/services/places.js`：地標找不到（或明講捷運）時查捷運站（`metroStationName`、各系統 `metro.stations`）；再找不到（或地標只對到一部分）用完全同名的公車站牌當概略位置（`transit.bus.stationsNamed`，只查預熱過的站牌清單，不多打 TDX；mock 回空），`resolvePoint` 標「（站牌位置）」。`core/agent/demo-intent.js`：`rawODOf`「A到B多遠／要多久／怎麼去」原字當起訖（兩個都是認得的地標時照舊）；`rawDestOf`（`parseIntent` 最後）規則聽不懂或只認出一個區時，「X怎麼去」的 X 原字當目的地。`core/agent/run.js`：`withDistance` 問多遠而回答沒說距離時第一句補直線距離；`withApproxNote` 站牌估的位置照實說（示範、模型模式都套用）
 - 測試：npm test 1708 項全過（新增 `test/place-fallback.test.js` 4 項）；test:clock、e2e 169 項全過；本機伺服器地端模型模式（真實資料）：捷運土城站→土城醫院，走路 10 分、YouBike 5 分

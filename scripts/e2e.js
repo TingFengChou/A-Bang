@@ -2083,6 +2083,31 @@ test('舊網址都還能用（#/nearby、#/bus、#/favs、#/settings、#/privacy
   });
 });
 
+test('首頁「有事問阿幫」：4 個短選項先排您常問、最近問過的；主按鈕直接打字；送出的問題記下來、阿幫記得的東西清得掉（2026-11-29）', async () => {
+  await withPage(DEVICES.phone, '#/', async (page) => {
+    await page.clock.setFixedTime(new Date('2026-11-30T14:00:00+08:00')); // 週一下午：沒有通勤、返家、明天的建議
+    await page.evaluate((now) => {
+      localStorage.setItem('abang.places', JSON.stringify({ 家: { name: '家', lat: 25.033, lon: 121.543 } }));
+      localStorage.setItem('abang.askLog', JSON.stringify([{ q: '307 還要多久', n: 5, at: now - 3600e3 }, { q: '附近有看診的診所嗎', n: 1, at: now - 86400e3 }]));
+    }, Date.parse('2026-11-30T14:00:00+08:00'));
+    await page.reload();
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.equal(await page.textContent('#hs-ttl'), '有事問阿幫');
+    const quick = page.locator('.hs-quick .hs-qk');
+    assert.equal(await quick.count(), 4);
+    assert.match(await quick.nth(0).textContent(), /^307 還要多久（您常問的）$/);
+    assert.match(await quick.nth(1).textContent(), /^附近有看診的診所嗎（您最近問過）$/);
+    assert.equal(await page.locator('#hs-asks .hs-chip', { hasText: '附近有看診的診所嗎' }).count(), 0, '輸入列上方不重複列');
+    await shot(page, 'home-general-asks');
+    await page.click('.hs-cta[data-act="ask"]');
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('form')?.id), 'q', '主按鈕：游標到輸入框');
+    await quick.nth(0).click();
+    await page.waitForSelector('.msg.user');
+    const log = await page.evaluate(() => JSON.parse(localStorage.getItem('abang.askLog')));
+    assert.deepEqual([log[0].q, log[0].n], ['307 還要多久', 6], '點選項送出：次數加一');
+  });
+});
+
 test('首頁建議卡：日期與上班日、為何顯示此建議（理由＋這次用到的資訊）、阿幫記得的東西可以一項一項忘掉（ADR-0023）', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.evaluate(() => {
@@ -2095,8 +2120,8 @@ test('首頁建議卡：日期與上班日、為何顯示此建議（理由＋�
     assert.match(await page.textContent('#hs-dateS'), /^週[日一二三四五六]・(上班日|補班日|週末|放假)/);
     assert.match(await page.textContent('.hs-eye'), /^現在的建議・/);
     assert.ok(await page.locator('#hs-ttl').textContent());
-    const cta = await page.getAttribute('.hs-cta', 'href');
-    assert.ok(cta.startsWith('#/'), cta);
+    const cta = (await page.getAttribute('.hs-cta', 'href')) || (await page.getAttribute('.hs-cta', 'data-act'));
+    assert.ok(cta.startsWith('#/') || ['ask', 'sethome'].includes(cta), cta); // 有事問阿幫：主按鈕直接打字（data-act=ask）
     await shot(page, 'home-card');
     // 為何顯示此建議：理由與這次用到的資訊；住家、公司只存在手機
     await page.click('#hs-why-btn');

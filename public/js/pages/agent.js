@@ -1,5 +1,6 @@
 // 網頁 agent 頁（M5-08，UX.md §3–§4、§8、§10）：對話、小幫手討論串、@點名、建議問題；由真實 NDJSON 事件驅動。
 // 卡片用 public/ui/cards（renderCard＋web host）。不加假延遲：只在討論串兩則訊息之間保留最短 300ms 避免閃爍（UX.md §4）。
+import { recordAsk } from '../ask-log.js';
 import { API_BASE, IN_APP } from '../base.js';
 import { t as cardT } from '../../ui/cards/i18n/zh-TW.js';
 import { runAgent, browserLocation, locationGranted, recentFix } from '../agent/client.js';
@@ -461,6 +462,7 @@ export default {
       if (dynamic) pruneAfterSend(chips, q); // 先拿掉跟這句相同的建議、綁上一輪的動作（答完再換新的）
       pageRow.hidden = true;
       history.push({ role: 'user', content: q });
+      if (!pendingAsk && !follow && agentId === 'life') recordAsk(q); // 您問過的問題（首頁短選項用；只在手機，core/ask-log.js 只記短問句）
       const turn = el('div', 'turn');
       const round = el('div', 'round', el('div', `msg user${spoken ? ' spoken' : ''}`, q), turn); // 一輪＝提問＋回答（用說的：泡泡上一個小麥克風）
       log.append(round);

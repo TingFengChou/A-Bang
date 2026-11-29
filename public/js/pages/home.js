@@ -20,6 +20,7 @@ import { homeNudge } from '../health.js';
 import { renderMoveCard } from '../health-ui.js';
 import { twClock } from '../../../core/suggest.js';
 import { homeSuggest, homeAsks, placeName } from '../../../core/home-suggest.js';
+import { myAskPicks } from '../ask-log.js';
 import { loadPlaces, savePlace } from '../saved-places.js';
 import { officeArea } from '../home-now.js';
 import { todayPlan } from '../today.js';
@@ -35,7 +36,7 @@ import { loadCommute, snapshotOf, lastAsk, tilePlan, loadTransit, svcOrder, caps
 const WEEK = '日一二三四五六';
 /** 捷運路線色（路線列的小標籤；公車一律藍） */
 const LINE_COLOR = { BR: '#9A6B1F', R: '#E3002C', G: '#008659', O: '#F8B61C', BL: '#0070BD', Y: '#C9A800', K: '#C3B091', V: '#A4CE4E' };
-const ASK_ICON = { clock: 'clock', bus: 'bus', metro: 'metro', umbrella: 'umbrella', air: 'air', garbage: 'trash', walk: 'walk', clinic: 'pharmacy', pharmacy: 'pharmacy', bike: 'bike', shield: 'shield' };
+const ASK_ICON = { clock: 'clock', bus: 'bus', metro: 'metro', umbrella: 'umbrella', air: 'air', garbage: 'trash', walk: 'walk', clinic: 'pharmacy', pharmacy: 'pharmacy', bike: 'bike', shield: 'shield', star: 'star' };
 const platform = () => globalThis.Capacitor?.getPlatform?.() || 'web';
 const reduced = () => document.documentElement.classList.contains('lite-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const askHref = (q) => `#/agent?q=${encodeURIComponent(q)}`;
@@ -137,7 +138,7 @@ export default {
       const snap = snapshotOf({
         now: Date.now(), nowData: ui.nowData, places: loadPlaces(), commute: loadCommute(), override: ui.override, transit: ui.transit.transit,
         trip: trip ? { href: trip.href } : null, walk: ui.walk?.kind === 'go' ? { kind: 'go', text: ui.walk.text, spot: ui.walk.spot ? { name: ui.walk.spot.name } : null } : null,
-        last: lastAsk(chat), onboarded: onboarded(), demo: isDemo('transit'), quotaOut: ui.transit.quotaOut,
+        last: lastAsk(chat), asks: myAskPicks(), onboarded: onboarded(), demo: isDemo('transit'), quotaOut: ui.transit.quotaOut,
       });
       const d = homeSuggest({ ...snap, prefer: ui.prefer });
       return { d, asks: homeAsks(snap, d) };
@@ -158,7 +159,7 @@ export default {
       const slot = $('#hs-move');
       if (slot) renderMoveCard(slot, ui.walk?.kind === 'go' ? ui.walk : null, moveOpts);
       renderMoveCard($('#hs-cheer'), ui.walk?.kind === 'cheer' ? ui.walk : null, moveOpts);
-      paintAsks($('#hs-asks'), asks);
+      paintAsks($('#hs-asks'), d.quick?.length ? asks.filter((a) => !d.quick.some((x) => x.q === a.q)) : asks); // 卡片裡已經列的不重複
       paintPanel($('#hs-panel'), d, asks);
       paintLive($('#hs-live'), d, ui.transit);
       paintWx($('#hs-wx'), ui.nowData);
@@ -191,7 +192,10 @@ export default {
       pulse(root);
     };
     const setPanel = (on) => { $('#hs-panel').hidden = !on; $('#hs-scrim').hidden = !on; root.classList.toggle('askOn', on); $('#hs-other')?.setAttribute('aria-expanded', String(on)); if (on) $('#hs-panel').querySelector('button, a')?.focus(); };
-    main.addEventListener('click', (e) => { if (e.target.closest('[data-act="sethome"]')) openSetHome($('#hs-home'), { callTool: (n, a) => host.callTool(n, a), toast }); });
+    main.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act="sethome"]')) openSetHome($('#hs-home'), { callTool: (n, a) => host.callTool(n, a), toast });
+      if (e.target.closest('[data-act="ask"]')) { const inp = $('#q input'); inp?.focus(); inp?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } // 有事問阿幫：直接打字（旁邊就是麥克風、相機）
+    });
     $('#hs-scrim').addEventListener('click', () => setPanel(false));
     $('#hs-panel').addEventListener('click', (e) => {
       if (e.target.closest('#hs-panelX')) { setPanel(false); $('#hs-other')?.focus(); return; }
@@ -321,7 +325,8 @@ export function cardHtml(d, { demo = false } = {}) {
   return `<div class="hs-eye ci"><span class="l">現在的建議${eye}${demo ? '<span class="tag demo" title="目前是示範資料，不是即時資料">示範</span>' : ''}</span><button type="button" class="hs-lnk" id="hs-why-btn" aria-haspopup="dialog">為何顯示此建議${icons.chev}</button></div>
     <div class="hs-trow ci"><h2 class="hs-ttl" id="hs-ttl">${esc(d.title)}</h2>${tag}${stat}</div>
     ${route}${read}
-    ${d.kind === 'walk' ? '' : d.cta?.action === 'sethome' ? `<button type="button" class="hs-cta ci" data-act="sethome" aria-haspopup="dialog">${esc(d.cta.label)}${icons.chev}<span class="shine" aria-hidden="true"></span></button>` : `<a class="hs-cta ci" href="${esc(ctaHref(d))}">${esc(d.cta?.label || '問阿幫')}${icons.chev}<span class="shine" aria-hidden="true"></span></a>`}
+    ${d.quick?.length ? `<div class="hs-quick ci" role="group" aria-label="${d.quick.some((a) => a.mine) ? '您常問、最近問過的' : '您可能想問'}">${d.quick.map((a) => `<a class="hs-qk${a.mine ? ' mine' : ''}" href="${esc(a.href)}">${icons[ASK_ICON[a.icon]] || icons.chev}<span>${esc(a.q)}</span>${a.mine ? `<em class="sr-only">（${a.mine === 'often' ? '您常問的' : '您最近問過'}）</em>` : ''}</a>`).join('')}</div>` : ''}
+    ${d.kind === 'walk' ? '' : d.cta?.action === 'ask' ? `<button type="button" class="hs-cta ci" data-act="ask" aria-controls="q">${esc(d.cta.label)}${icons.chev}<span class="shine" aria-hidden="true"></span></button>` : d.cta?.action === 'sethome' ? `<button type="button" class="hs-cta ci" data-act="sethome" aria-haspopup="dialog">${esc(d.cta.label)}${icons.chev}<span class="shine" aria-hidden="true"></span></button>` : `<a class="hs-cta ci" href="${esc(ctaHref(d))}">${esc(d.cta?.label || '問阿幫')}${icons.chev}<span class="shine" aria-hidden="true"></span></a>`}
     ${steps.length && d.kind !== 'walk' ? `<div class="hs-steps ci" id="hs-steps"><button type="button" class="hs-sum" id="hs-sum" aria-expanded="false" aria-controls="hs-stepsL"><b>按下後：</b><span>${esc(steps.map((s) => s.replace(/，.*$/, '')).join(' → '))}</span>${icons.down}</button><div class="hs-more"><div><ol id="hs-stepsL">${steps.map((s, i) => `<li><i>${i + 1}</i>${esc(s)}</li>`).join('')}</ol></div></div></div>` : ''}
     <div class="hs-foot ci">${d.cta?.alt ? `<a class="hs-lnk" href="${esc(ctaHref(d))}">${esc(d.cta.alt.label)}${icons.chev}</a>` : '<span></span>'}<button type="button" class="hs-lnk" id="hs-other" aria-expanded="false" aria-controls="hs-panel">其他建議${icons.chev}</button></div>`;
 }

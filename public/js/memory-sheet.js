@@ -1,6 +1,6 @@
 // 「阿幫記得你」（2026-11-28 Claude 與 Antigravity 第十三輪）：首頁「今天」卡最下面的「依據」點開的抽屜。
 // 一眼看到阿幫記得什麼、一鍵忘掉（透明＋一鍵刪除是主動助手的底線）。全部只在這支手機；不上傳。
-// 內容：常用地點、固定通勤方式、預設地區、交通習慣（同意優先的方式、說過的狀況、記了幾次）、上次的對話、提醒。
+// 內容：常用地點、固定通勤方式、預設地區、交通習慣（同意優先的方式、說過的狀況、記了幾次）、您問過的問題、上次的對話、提醒。
 // 刪除只動那一項；改完送 abang:memory 事件，首頁的今天卡重算。
 import { esc } from './ui.js';
 import { loadPlaces, savePlace, SAVED_KEYS } from './saved-places.js';
@@ -9,12 +9,13 @@ import { habitSummary, habitName, USUAL_LABEL, revokeHabit, revokeUsual, clearHa
 import { loadChat, clearChat } from './chat-store.js';
 import { listReminders } from './reminders.js';
 import { loadCommute, clearCommute } from './home-data.js';
+import { loadAskLog, clearAskLog } from './ask-log.js';
 
 /**
  * 抽屜要列的項目（純函式：給 node:test 測）。
  * @returns {Array<{ id: string, group: string, title: string, sub: string, forget?: string }>}  forget：按鈕上的字（沒有就不能從這裡刪）
  */
-export function memoryRows({ places = {}, area = null, habits = null, chat = null, reminders = 0, commute = null } = {}) {
+export function memoryRows({ places = {}, area = null, habits = null, chat = null, reminders = 0, commute = null, asks = 0 } = {}) {
   const rows = [];
   for (const k of SAVED_KEYS) if (places[k]) rows.push({ id: `place:${k}`, group: '常用地點', title: k, sub: places[k].name && places[k].name !== k ? places[k].name : '座標只在這支手機', forget: '忘掉' });
   if (commute) { // 固定通勤方式（首頁改版 H4，ADR-0023）：上班日早上「今日通勤」、傍晚「今日返家」用它
@@ -27,12 +28,13 @@ export function memoryRows({ places = {}, area = null, habits = null, chat = nul
     for (const k of habits.usual || []) rows.push({ id: `usual:${k}`, group: '交通習慣', title: USUAL_LABEL[k] || k, sub: '您說過的狀況（每次會再問）', forget: '忘掉' });
     if (habits.total) rows.push({ id: 'picks', group: '交通習慣', title: `記了 ${habits.total} 次選擇`, sub: '只有交通方式和時間，沒有地點', forget: '全部清掉' });
   }
+  if (asks) rows.push({ id: 'asks', group: '您問過的問題', title: `記了 ${asks} 句`, sub: '首頁「有事問阿幫」先排您常問的；只有文字', forget: '清掉' });
   if (chat?.length) rows.push({ id: 'chat', group: '對話', title: `上次的對話（${chat.length} 則）`, sub: '只有文字，12 小時後自動清掉', forget: '清掉' });
   if (reminders) rows.push({ id: 'reminders', group: '提醒', title: `${reminders} 個出門提醒`, sub: '在「提醒」頁管理' });
   return rows;
 }
 
-const read = () => ({ places: loadPlaces(), area: homeArea(), habits: habitSummary(), chat: loadChat()?.messages || null, reminders: listReminders().length, commute: loadCommute() });
+const read = () => ({ places: loadPlaces(), area: homeArea(), habits: habitSummary(), chat: loadChat()?.messages || null, reminders: listReminders().length, commute: loadCommute(), asks: loadAskLog().length });
 
 /** 忘掉一項 */
 function forget(id) {
@@ -42,6 +44,7 @@ function forget(id) {
   else if (id.startsWith('usual:')) revokeUsual(id.slice(6));
   else if (id === 'picks') clearHabits();
   else if (id === 'chat') clearChat();
+  else if (id === 'asks') clearAskLog();
   else if (id === 'commute') { clearCommute(); return; } // clearCommute 自己送 abang:memory
   dispatchEvent(new CustomEvent('abang:memory', { detail: { id } }));
 }

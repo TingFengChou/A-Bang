@@ -48,7 +48,7 @@ export function snapshot(s = {}) {
     commute: validCommute(s.commute) ? s.commute : null,
     env: s.env && typeof s.env === 'object' ? s.env : {},
     transit: s.transit && typeof s.transit === 'object' ? s.transit : {},
-    user: { onboarded: s.user?.onboarded !== false, trip: s.user?.trip || null, walk: s.user?.walk || null, last: s.user?.last || null, antifraud: !!s.user?.antifraud },
+    user: { onboarded: s.user?.onboarded !== false, trip: s.user?.trip || null, walk: s.user?.walk || null, last: s.user?.last || null, antifraud: !!s.user?.antifraud, asks: Array.isArray(s.user?.asks) ? s.user.asks.filter((x) => x && typeof x.q === 'string').slice(0, 4) : [] },
     source: { offline: !!s.source?.offline, demo: !!s.source?.demo, quotaOut: !!s.source?.quotaOut },
   };
 }
@@ -226,9 +226,11 @@ function tomorrowRule(c) {
   if (g && g.soon) return { title: '垃圾車', status: 'ok', cta: { label: '設定垃圾車提醒', action: 'remind', href: '#/s/garbage' }, reasons: [`垃圾車 ${g.time || ''}`.trim()] };
   return null;
 }
+/** 有事問阿幫（2026-11-29 Austin：只猜一句總是猜不中）：主按鈕是直接打字或說話；下面 4 個短選項先排您常問、最近問過的，不夠才用時段猜 */
 function generalRule(c) {
-  const first = homeAsks(c.s, null)[0];
-  return { title: '有事問阿幫', status: 'ok', cta: { label: first?.q || '想查什麼？', href: first?.href || '#/agent' }, reasons: [c.kind.label, partLabel(c.min)] };
+  const quick = homeAsks(c.s, null).filter((a) => !a.resume).slice(0, 4);
+  const mine = quick.some((a) => a.mine);
+  return { title: '有事問阿幫', status: 'ok', quick, cta: { label: '輸入或說出您想問的', action: 'ask', href: '#/agent' }, reasons: [mine ? '依您常問、最近問過的問題排' : '依現在的時段猜（問過幾次後會先排您常問的）', partLabel(c.min)] };
 }
 
 /**
@@ -296,9 +298,11 @@ function signalsOf(s, pick, nowText) {
 export function homeAsks(raw, decision = null) {
   const s = snapshot(raw);
   const out = [];
-  const add = (q, icon, extra = {}) => { if (q && !out.some((x) => x.q === q)) out.push({ q, icon, href: ask(q), ...extra }); };
+  const same = (a, b) => String(a).replace(/[\s？?。！!]+$/u, '') === String(b).replace(/[\s？?。！!]+$/u, ''); // 「…診所嗎」與「…診所嗎？」算同一句
+  const add = (q, icon, extra = {}) => { if (q && !out.some((x) => same(x.q, q))) out.push({ q, icon, href: ask(q), ...extra }); };
   const last = s.user.last;
   if (last?.q && Number.isFinite(Number(last.at)) && Number.isFinite(s.now) && s.now - Number(last.at) < 24 * 3600e3) out.push({ q: `接續上次：${String(last.q).slice(0, 14)}`, icon: 'clock', href: ask(String(last.q)), resume: true });
+  for (const p of s.user.asks) if (!(last?.q && String(last.q).trim() === p.q && out[0]?.resume)) add(p.q, p.why === 'often' ? 'star' : 'clock', { mine: p.why }); // 您常問、最近問過的（只在手機，core/ask-log.js）
   const k = decision?.kind;
   const line = decision?.legs?.find((l) => l.mode === 'metro');
   const bus = decision?.legs?.find((l) => l.mode === 'bus');
@@ -318,5 +322,7 @@ export function homeAsks(raw, decision = null) {
   else { add('晚上會下雨嗎？', 'umbrella'); add('附近有營業中的藥局嗎？', 'pharmacy'); }
   if (s.user.antifraud) add('這則簡訊是詐騙嗎？', 'shield');
   add('附近有哪些公車站？', 'bus');
+  add('附近 YouBike 還有車嗎？', 'bike'); // 補滿：有事問阿幫的卡片固定 4 格
+  add('今天會下雨嗎？', 'umbrella');
   return out.slice(0, 5);
 }
