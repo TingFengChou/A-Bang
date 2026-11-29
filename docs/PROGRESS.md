@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-30 深色模式掃描：沒有漏掉的淺色區塊；開關圓鈕
+- 做了：深色模式下逐頁（25 個網址）找「底色仍是淺色」的元素：除了刻意的淡薄荷按鈕（字是深色，對比足夠）沒有漏掉的淺色區塊。開關打開時底是淡薄荷、圓鈕是白色，對比偏低 → 深色模式下打開時圓鈕改深色
+- 測試：npm test、lint 全過；iOS 模擬器 `smoke:ios --build`（main，含 #291）全過
+- 文件：PROGRESS.md
+- App Functions 結合：無（純外觀）
+- 下一個：H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-30 D4 深色模式：Android 主畫面小工具、Android App 實際跟著手機深色
 - 做了：小工具「阿幫・今天」原本把淺色寫死在版面與底圖裡。顏色移到 `res/values/widget_colors.xml`（淺色，跟原本一樣）與 `res/values-night/widget_colors.xml`（深色：底 `#1D1D20`→`#121214`、框線 `#2C2C30`、字 `#F4F4F5`、淡薄荷 `#CCFBF1`、琥珀 `#FBBF24`），版面與三個底圖改用顏色資源；手機開深色模式時小工具自動跟著換
 - **實機發現**：Pixel 本來就開深色模式，但 App 還是淺色——Android WebView 的 `prefers-color-scheme` 不跟手機深色模式（DayNight 主題、`isLightTheme=false` 都試過）。改由原生外掛 `AbangSystem.appearance` 讀手機 `uiMode` 告訴網頁、手機切換時送 `appearance` 事件（`theme.js`），結果記在 `abang.sysDark` 給 `theme-boot.js` 下次開 App 第一個畫面用（不閃白）；`smoke:android` 加「外觀有沒有跟著手機」檢查（唯讀查手機 `cmd uimode night`，不改設定）

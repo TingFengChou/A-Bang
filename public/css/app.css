@@ -676,3 +676,5 @@ html.big-text body { zoom: 1.15; }
 .bus-next b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bus-mine { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 12px; font-weight: 700; }
 .more-link { display: block; margin: 8px 2px 0; color: var(--brand); font-size: 14px; font-weight: 600; text-decoration: none; }
+/* 深色模式（ADR-0024）：開關打開時底是淡薄荷，圓鈕改深色才看得出來 */
+[data-theme="dark"] .switch-row input.switch:checked::after { background: #0b0b0c; box-shadow: none; }
