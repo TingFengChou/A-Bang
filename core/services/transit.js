@@ -152,6 +152,30 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
      * 座標附近的公車站位：預熱過的縣市在本機算（不打 TDX），其他地方問 TDX NearBy（不存檔：座標是使用者位置）。
      * limit：最多幾個（近的優先）；直達公車要整個範圍的站牌（台北車站 500 公尺內超過 30 個，只取 30 個會漏掉遠一點站牌的路線）
      */
+    /**
+     * 同名的公車站牌（地標找不到時當概略位置：醫院、學校、區公所多半有同名站牌，2026-11-29 實機「土城醫院」）。
+     * 只查預熱過的縣市站牌清單（存檔，不為這個多打 TDX）；同一個地方的兩側站牌合成一筆（取中心），站牌多的在前。
+     * @returns {Promise<Array<{ name, city, lat, lon, stops }>>}
+     */
+    async stationsNamed({ name, city = null }) {
+      const n = normName(name);
+      if (!n || n.length < 3) return [];
+      const groups = [];
+      for (const c of cities) {
+        if (city && c !== city) continue;
+        const list = await storedOf('busStations', c);
+        if (!Array.isArray(list)) continue;
+        for (const s of list) {
+          if (normName(s.name) !== n || !Number.isFinite(s.lat)) continue;
+          const sc = cityFromUID(s.uid)?.city || c;
+          const g = groups.find((x) => x.city === sc && distanceM(x.lat, x.lon, s.lat, s.lon) < 400);
+          if (!g) { groups.push({ name: s.name, city: sc, lat: s.lat, lon: s.lon, stops: 1 }); continue; }
+          g.stops += 1; g.lat += (s.lat - g.lat) / g.stops; g.lon += (s.lon - g.lon) / g.stops;
+        }
+      }
+      return groups.sort((a, b) => b.stops - a.stops).map((g) => ({ ...g, lat: +g.lat.toFixed(6), lon: +g.lon.toFixed(6) }));
+    },
+
     async nearbyStations({ lat, lon, radius = 400, limit = 30 }) {
       [lat, lon] = assertLatLon(lat, lon);
       const r = Math.min(radius, 1000);

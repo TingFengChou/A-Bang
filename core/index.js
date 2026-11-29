@@ -12,6 +12,7 @@ import { markFallback } from './metrics.js';
 import { createTransitServices } from './services/transit.js';
 import { createMockTransitServices } from './services/transit-mock.js';
 import { createPlaceServices } from './services/places.js';
+import { METRO_SYSTEMS } from './services/metro.js';
 import { createMetroServices } from './services/metro.js';
 import { createMockMetroServices } from './services/metro-mock.js';
 import { createTrafficServices } from './services/traffic.js';
@@ -153,7 +154,7 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
     ...intercity, // intercity（依賴 traffic 算延誤）
     ...parking, // parking（自己開車時目的地附近的停車場）
     ...weather, // weather（中央氣象署，金鑰獨立）
-    places: createPlaceServices(), // 內建地標，live 與示範相同
+    places: createPlaceServices({ metro: metro.metro, metroSystems: Object.keys(METRO_SYSTEMS), bus: transit.bus }), // 內建地標，live 與示範相同；地標沒有的「X站」查捷運站
     ...booking, // booking：導訂票（⛔ 權限前 live 回「尚未開通」）
     ...createRidehailServices(), // ridehail：只產生官方連結，live 與示範相同（ADR-0011）
     ...life, // life：空品、地震、藥局、垃圾車、油價、發票（M10）

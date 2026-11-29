@@ -48,11 +48,35 @@ function score(item, q) {
   return best;
 }
 
-export function createPlaceServices() {
+/** 「土城站」「捷運土城站」「土城捷運站」「捷運土城」→ 站名「土城」；不是這種說法回 null */
+const STATION_Q = /^(?:捷運|mrt)(.{1,12}?)(?:捷運)?站?$|^(.{1,12}?)(?:捷運)?站$/;
+export const metroStationName = (q) => { const m = STATION_Q.exec(q); const n = m && (m[1] || m[2]); return n && !/車$/.test(n) ? n : null; }; // 「台北車站」「板橋車站」是火車站（地標）
+/** 捷運站當地點（2026-11-29 實機「捷運土城站到土城醫院多遠」：內建地標沒有捷運站，find_place、plan_trip 都找不到） */
+async function metroHits(metro, q, systems) {
+  const n = metroStationName(q);
+  if (!metro || !n) return [];
+  const hits = [];
+  for (const system of systems) {
+    let list;
+    try { list = await metro.stations({ system }); } catch { continue; } // 這個系統查不到就略過（TDX 額度、示範資料）
+    for (const st of list) {
+      if (normPlace(st.name) !== n || !Number.isFinite(st.lat)) continue;
+      const name = /站$/.test(st.name) ? `捷運${st.name}` : `捷運${st.name}站`;
+      if (hits.some((h) => h.name === name && distanceM(h.lat, h.lon, st.lat, st.lon) < 500)) continue; // 同一站在兩個系統（環狀線與北捷）只留一筆
+      hits.push({ name: /站$/.test(st.name) ? `捷運${st.name}` : `捷運${st.name}站`, lat: st.lat, lon: st.lon, city: cityNear(st), source: 'station', kind: 'station' });
+    }
+  }
+  return hits;
+}
+
+/**
+ * @param {{ metro?: { stations: Function }, metroSystems?: string[], bus?: { stationsNamed: Function } }} [deps] 有捷運服務時，地標找不到的「X站」「捷運X站」改查捷運站；再找不到用同名公車站牌（概略位置）
+ */
+export function createPlaceServices({ metro = null, metroSystems = [], bus = null } = {}) {
   return {
     /**
      * @param {{ query: string, city?: string, limit?: number }} p
-     * @returns {Promise<Array<{ name: string, lat: number, lon: number, city: string, source: 'landmark'|'station'|'geocode', kind: string }>>}
+     * @returns {Promise<Array<{ name: string, lat: number, lon: number, city: string, source: 'landmark'|'station'|'busstop'|'district', kind: string, approx?: boolean }>>}
      */
     async find({ query, city, limit = MAX_RESULTS }) {
       const q = normPlace(query);
@@ -65,10 +89,12 @@ export function createPlaceServices() {
       // 有「區、鄉、鎮」詞尾（「大安區」）：區名優先，不被大安站搶走（Antigravity 第十一輪）
       const towns0 = townHits(q).filter((x) => !c || x.city === c.city);
       if (towns0.length && /[區鄉鎮]$/.test(q)) return towns0.slice(0, Math.min(limit, MAX_RESULTS)).map(asTown);
-      const marks = ITEMS
+      const scored = ITEMS
         .filter((x) => !c || x.city === c.city)
         .map((x) => ({ x, s: score(x, q) }))
-        .filter((r) => r.s > 0)
+        .filter((r) => r.s > 0);
+      const weak = scored.length > 0 && scored.every((r) => r.s === 1); // 只有部分相符（「板橋高中」只對到「板橋」）
+      const marks = scored
         // 分數高優先；同分時車站優先（行程起訖最常用），再取名稱短的（較精準）
         .sort((a, b) => b.s - a.s || (b.x.kind === 'station') - (a.x.kind === 'station') || a.x.name.length - b.x.name.length)
         .slice(0, Math.min(limit, MAX_RESULTS))
@@ -76,7 +102,17 @@ export function createPlaceServices() {
           name: x.name, lat: x.lat, lon: x.lon, city: x.city,
           source: x.kind === 'station' ? 'station' : 'landmark', kind: x.kind,
         }));
-      return marks.length ? marks : towns0.slice(0, Math.min(limit, MAX_RESULTS)).map(asTown); // 地標找不到才用區（「去新莊」）
+      const n = Math.min(limit, MAX_RESULTS);
+      const saidMetro = /捷運|mrt/.test(q);
+      if (!marks.length || saidMetro) { // 地標找不到、或明講捷運：查捷運站（明講捷運時排在地標前面）
+        const st = (await metroHits(metro, q, metroSystems)).filter((x) => !c || x.city === c.city);
+        if (st.length) return [...st, ...marks.filter((m) => !st.some((x) => x.name === m.name))].slice(0, n);
+      }
+      if ((!marks.length || weak) && bus?.stationsNamed && q.length >= 3 && !towns0.length) { // 地標、捷運站都沒有（或地標只對到一部分）：完全同名的公車站牌當概略位置（「土城醫院」「板橋高中」）
+        const g = await bus.stationsNamed({ name: query.trim(), city: c?.city }).catch(() => []);
+        if (g.length) return [...g.map((x) => ({ name: x.name, lat: x.lat, lon: x.lon, city: x.city, source: 'busstop', kind: 'busstop', approx: true })), ...marks].slice(0, n);
+      }
+      return marks.length ? marks : towns0.slice(0, n).map(asTown); // 地標找不到才用區（「去新莊」）
     },
   };
 }
@@ -90,7 +126,7 @@ export async function resolvePoint(places, x) {
   if (typeof x === 'string') {
     const [p] = await places.find({ query: x });
     if (!p) throw new UserError(`找不到「${x}」，請改用座標或更完整的地名（例如「台中車站」）`);
-    return { name: p.approx ? `${p.name}（概略位置）` : p.name, lat: p.lat, lon: p.lon }; // 區的代表點是戶政事務所：照實說是概略位置（Antigravity 第十一輪）
+    return { name: p.kind === 'busstop' ? `${p.name}（站牌位置）` : p.approx ? `${p.name}（概略位置）` : p.name, lat: p.lat, lon: p.lon }; // 同名公車站牌估的位置標「站牌位置」（2026-11-29） // 區的代表點是戶政事務所：照實說是概略位置（Antigravity 第十一輪）
   }
   return { name: x.name || `${x.lat.toFixed(4)}, ${x.lon.toFixed(4)}`, lat: x.lat, lon: x.lon };
 }

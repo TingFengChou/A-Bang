@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-29 V 驗證 F12：捷運站、地標沒收的地點、問多遠
+- 做了：Austin 在 Pixel 問「捷運土城站到土城醫院多遠」，阿幫請他給更完整的地名。原因有四：找地點只查內建地標（沒有捷運站、只有 18 家大醫院）；規則不認得這兩個地名；「土城醫院怎麼去」被當成去土城區；問多遠只回時間。`core/services/places.js`：地標找不到（或明講捷運）時查捷運站（`metroStationName`、各系統 `metro.stations`）；再找不到（或地標只對到一部分）用完全同名的公車站牌當概略位置（`transit.bus.stationsNamed`，只查預熱過的站牌清單，不多打 TDX；mock 回空），`resolvePoint` 標「（站牌位置）」。`core/agent/demo-intent.js`：`rawODOf`「A到B多遠／要多久／怎麼去」原字當起訖（兩個都是認得的地標時照舊）；`rawDestOf`（`parseIntent` 最後）規則聽不懂或只認出一個區時，「X怎麼去」的 X 原字當目的地。`core/agent/run.js`：`withDistance` 問多遠而回答沒說距離時第一句補直線距離；`withApproxNote` 站牌估的位置照實說（示範、模型模式都套用）
+- 測試：npm test 1708 項全過（新增 `test/place-fallback.test.js` 4 項）；test:clock、e2e 169 項全過；本機伺服器地端模型模式（真實資料）：捷運土城站→土城醫院，走路 10 分、YouBike 5 分
+- 文件：MCP_TOOLS.md（find_place 的捷運站、同名公車站牌）、PLAN.md（F12）、PROGRESS.md
+- App Functions 結合：Siri／捷徑「問阿幫」說「捷運土城站到土城醫院多遠」走同一套；之後可以做「到某地多遠」的捷徑動作（起訖兩個參數）
+- 下一個：首頁「有事問阿幫」卡猜不中（Austin 2026-11-29 回饋，待決定）；H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-29 V 驗證 F11：問停靠站
 - 做了：「高鐵停哪些站」「板南線有哪些站」以前被當成去某地的行程、回「資料來源連不上」，「307停哪些站」回通用說明。`core/agent/demo-intent.js` `stopListOf`（新意圖 `stations`，先於停車與判斷層）：高鐵、台鐵、捷運某一線、機場捷運、「有停 X 嗎」；公車路線號碼交給 `bus_route`；「高鐵有停車場嗎」「台北101停哪」「開車到101停哪裡」不算。`demo-steps.js` 查 `rail_stations`／`metro_stations`，`demo-summary.js` `stationsSummary`：高鐵列 12 站（由北到南）、有停／沒有；台鐵說明每班停的站不一樣、請說起訖（不列兩百多站）；捷運照站序列整條線；示範資料查不到的站說是示範資料。`metro_stations` 加 `line`（依 StationOfLine 的行駛順序）。`life.json` 加 `rail_stations`、`metro_stations`；模型模式先查好清單（`prefetchCalls`、`INTENT_TOOLS.stations`）
 - 測試：npm test 1704 項全過（新增 `test/stations.test.js` 5 項；兩個白名單測試的範例工具換成 `bus_search_routes`）；test:clock、e2e 169 項全過；本機伺服器地端模型模式（真實資料）「板南線有哪些站」列 23 站
