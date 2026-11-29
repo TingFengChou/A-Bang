@@ -119,6 +119,27 @@ export function parkingOf(s, places = []) {
   if (places.length && /去|到|往/.test(s) && !/附近|旁邊|周邊|那邊|那裡/.test(s)) return null; // 「開車去台北101」：行程（開車方案裡就有停車場）
   return { intent: 'parking', ...(MOTOR_WORD.test(s) && { vehicle: 'motor' }) }; // 機車停車位（2026-11-29「機車停車位也要有」）
 }
+/** 問停靠站（2026-11-29 驗證）：「高鐵停哪些站」「板南線有哪些站」「307停哪些站」「高鐵有停新竹嗎」——
+ * 高鐵、捷運某一線列站名；台鐵每班停的站不一樣，說明後請他說起訖；公車路線交給 bus_route（卡片有全線站序） */
+const STOP_LIST = /(?:停|停靠|經過|會到|有)\s*(?:哪|那)\s*(?:些|幾|一)?\s*(?:個)?\s*站|停(?:哪|那)(?:裡|邊)?\s*(?:呢|咧)?\s*[？?]?$|停靠站|有(?:沒有)?停(?:靠)?\s*([一-龥]{2,8}?)\s*(?:嗎|嘛|沒|[？?]|$)/;
+/** 捷運路線名 → 台北捷運路線代碼（metro_stations 的 lines） */
+const METRO_LINE_CODE = [[/板南|藍線/, 'BL', '板南線'], [/淡水信義|淡水線|信義線|紅線/, 'R', '淡水信義線'], [/松山新店|松山線|新店線|綠線/, 'G', '松山新店線'], [/中和新蘆|新蘆|橘線/, 'O', '中和新蘆線'], [/文湖|棕線/, 'BR', '文湖線'], [/環狀|黃線/, 'Y', '環狀線']];
+export function stopListOf(s, places = []) {
+  const m = STOP_LIST.exec(s);
+  if (!m || /停(?:機)?車(?:場|位|格|費)|好停/.test(s)) return null; // 「高鐵有停車場嗎」是停車
+  const has = m[1] ? m[1].replace(/^(?:在|到)/, '').replace(/(?<!車)站$/, '') : null; // 「有停新竹嗎」
+  if (/高鐵/.test(s)) return { intent: 'stations', system: 'THSR', ...(has && { has }) };
+  if (/台鐵|臺鐵|火車|自強|區間|莒光|普悠瑪|太魯閣/.test(s)) return { intent: 'stations', system: 'TRA', ...(has && { has }) };
+  if (/機場捷運|機捷/.test(s)) return { intent: 'stations', metro: 'TYMC', line: 'A', label: '機場捷運', ...(has && { has }) };
+  const line = METRO_LINE_CODE.find(([re]) => re.test(s));
+  if (line) return { intent: 'stations', metro: 'TRTC', line: line[1], label: line[2], ...(has && { has }) };
+  if (places.length && /去|到|往/.test(s)) return null; // 「開車到101停哪裡」：行程
+  if (/開車|騎(?:機|摩托)?車|停車|機車/.test(s)) return null; // 問停車（parkingOf）
+  const bare = places.reduce((t, p) => t.split(String(p).replace(/臺/g, '台')).join(''), s.replace(/臺/g, '台')); // 地名裡的數字不是路線（「台北101停哪」）
+  const route = new RegExp(`(?:^|[^\\d])(${ROUTE_NO})(?!\\d)\\s*(?:號|路)?\\s*(?:公車)?\\s*(?:會|有)?\\s*(?:停|經過)`).exec(bare)?.[1];
+  if (route && !has) return { intent: 'bus_route', route }; // 公車路線卡片列全線站序
+  return null;
+}
 /** 找有看診的診所（與藥局同一個意圖、clinic 旗標）：要有診所、看醫生、看病或科別；問怎麼去某家醫院或診所是行程 */
 const CLINIC_WORD = /診所|看醫生|看病|看診|門診|小兒科|兒科|耳鼻喉|牙醫|看牙|中醫|皮膚科|眼科|婦產科|家醫科|骨科|復健科|身心科/;
 const CLINIC_TRIP = /怎麼(?:去|走|到|坐|搭|過去)|(?:去|到|往)(?!附近|看|找)[^，。？?！!\s]{1,10}(?:醫院|診所|看病|看醫生|看診|回診)|要搭|幾號公車|中醫大|醫院(?!.{0,4}(?:有開|看診))/;
@@ -831,6 +852,8 @@ function parseIntentRaw(text, ctx) {
   if (isEnglish(s) && !places.length && SHARE_ASK_EN.test(s)) return { ...base, intent: 'share', lang: 'en' };
   if (isEnglish(s)) return { ...englishIntent(s, places, history), lang: 'en' };
   // 判斷層（judge.js）已決定意圖：照那個意圖抽參數；抽不出必要參數時回 null，呼叫端改用規則自己的判斷
+  const sl = stopListOf(s, places); // 問停靠站先於停車與判斷層（「高鐵停哪些站」不是去高鐵站、也不是停車）
+  if (sl) return { ...base, ...sl };
   const pk = parkingOf(s, places); // 停車場先於判斷層（分類器會把「停車場還有空位嗎」當成 YouBike）
   if (pk) return { ...base, ...pk };
   if (ctx?.intent) return slotsFor(ctx.intent, s, base);

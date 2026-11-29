@@ -122,7 +122,7 @@ test('Claude：工具前的文字 → agent_note、工具事件與 decision、�
 
 test('Claude：工具錯誤與不在白名單 → tool_result ok=false，回填 is_error，模型再回答', async () => {
   reset([
-    { tools: [{ id: 'a', name: 'bus_route_eta', input: {} }, { id: 'b', name: 'metro_stations', input: { system: 'TRTC' } }] },
+    { tools: [{ id: 'a', name: 'bus_route_eta', input: {} }, { id: 'b', name: 'bus_search_routes', input: { keyword: '307' } }] },
     { text: '抱歉，需要您告訴我路線號碼。' },
   ]);
   const es = await run(claude(), '幫我查一下交通'); // 「公車到哪了」缺路線現在由程式先問（ADR-0016），不交給模型
@@ -131,7 +131,7 @@ test('Claude：工具錯誤與不在白名單 → tool_result ok=false，回填 
   assert.ok(!es.some((e) => e.type === 'agent_note'), '沒有前導文字就不送 agent_note');
   const back = state.reqs[1].messages.at(-1).content;
   assert.ok(back.every((b) => b.is_error === true));
-  assert.match(back[1].content, /不能使用 metro_stations/);
+  assert.match(back[1].content, /不能使用 bus_search_routes/);
   assert.equal(es.find((e) => e.type === 'text').delta, '抱歉，需要您告訴我路線號碼。');
 });
 

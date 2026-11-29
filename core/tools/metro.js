@@ -15,15 +15,29 @@ const system = z.enum(Object.keys(METRO_SYSTEMS)).describe(`捷運系統：${Obj
 export const metroStations = defineTool({
   name: 'metro_stations',
   title: '捷運車站清單',
-  description: '列出某捷運系統的車站代碼、名稱與座標；每站附導航連結 nav。站名可直接給 metro_live_board 使用。',
+  description: '列出某捷運系統的車站代碼、名稱與座標；每站附導航連結 nav。站名可直接給 metro_live_board 使用。給 line（路線代碼 BL、R 或路線名「板南線」）時只列那一條線，依行駛順序。',
   pack: PACK, tier: 'L1',
-  input: { system },
-  speak: (d, a) => `${METRO_SYSTEMS[a.system]}共有 ${d.length} 個車站。`,
+  input: { system, line: z.string().max(20).optional().describe('只列這一條線（代碼 BL／R／G／O／BR／Y 或路線名，例：板南線），依行駛順序') },
+  speak: (d, a) => (a.line && d.length ? `${lineLabel(a)}共 ${d.length} 站：${d.map((x) => x.name).join('、')}。` : `${METRO_SYSTEMS[a.system]}共有 ${d.length} 個車站。`),
   async run(svc, a) {
-    const data = withNav(await svc.metro.stations(a));
-    return { data, text: clip([`${METRO_SYSTEMS[a.system]}車站 ${data.length} 個：`, data.map((s) => `${s.name}(${s.id})`).join('、')]) };
+    const all = await svc.metro.stations(a);
+    if (!a.line) {
+      const data = withNav(all);
+      return { data, text: clip([`${METRO_SYSTEMS[a.system]}車站 ${data.length} 個：`, data.map((s) => `${s.name}(${s.id})`).join('、')]) };
+    }
+    // 問「板南線有哪些站」（2026-11-29 驗證）：照路線的站序（StationOfLine），座標從車站清單補
+    const lines = await svc.metro.lines({ system: a.system });
+    const want = normName(a.line).replace(/線$/, '');
+    const L = lines.find((l) => String(l.lineId).toUpperCase() === a.line.trim().toUpperCase() || normName(l.line || '').replace(/線$/, '') === want);
+    if (!L) throw new UserError(`${METRO_SYSTEMS[a.system]}沒有「${a.line}」這條線；可以說${lines.map((l) => l.line).filter(Boolean).join('、')}。`);
+    const byId = new Map(all.flatMap((st) => (st.ids || [st.id]).map((id) => [id, st])));
+    const data = L.stations.map((x) => byId.get(x.id) || all.find((st) => st.name === x.name) || { id: x.id, ids: [x.id], name: x.name }).map((x) => (x.lat != null ? withNav([x])[0] : x)); // 沒有座標的站不給導航
+    return { data, text: clip([`${L.line} ${data.length} 站（依行駛順序）：`, data.map((s) => s.name).join('、')]) };
   },
 });
+
+const LINE_NAMES = { BL: '板南線', R: '淡水信義線', G: '松山新店線', O: '中和新蘆線', BR: '文湖線', Y: '環狀線', A: '機場線' };
+const lineLabel = (a) => (['TRTC', 'TYMC'].includes(a.system) && LINE_NAMES[a.line.trim().toUpperCase()]) || (/線$/.test(a.line) ? a.line : `${a.line}線`); // 代碼只認台北、機場捷運（高雄捷運也有 R）
 
 export const metroLiveBoard = defineTool({
   name: 'metro_live_board',
