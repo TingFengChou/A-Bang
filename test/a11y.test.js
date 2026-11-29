@@ -44,13 +44,12 @@ function contrast(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-test('色彩對比：文字色在底色上 ≥ 4.5（一律淺色主題）', async () => {
+test('色彩對比：淺色主題的文字色在底色上 ≥ 4.5（深色另一項測）', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
   const blocks = [...css.matchAll(/(--bg:[^}]*)/g)].map((m) => Object.fromEntries([...m[1].matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/gi)].map((x) => [x[1], x[2]])));
-  assert.equal(blocks.length, 1, '只有淺色一組變數（不跟系統深色模式，卡片也是淺色）');
+  assert.equal(blocks.length, 2, '淺色、深色各一組變數（ADR-0024）');
   assert.match(css, /color-scheme: light;/);
-  assert.doesNotMatch(css, /prefers-color-scheme/, '不跟系統深色模式');
-  for (const v of blocks) {
+  for (const v of blocks.slice(0, 1)) {
     for (const fg of ['text', 'muted', 'off']) {
       for (const bg of ['bg', 'card']) assert.ok(contrast(v[fg], v[bg]) >= 4.5, `${fg} on ${bg}: ${contrast(v[fg], v[bg]).toFixed(2)}`);
     }
@@ -61,14 +60,23 @@ test('色彩對比：文字色在底色上 ≥ 4.5（一律淺色主題）', asy
   for (const fg of ['ab-text', 'ab-muted', 'ab-off', 'ab-brand', 'ab-ok', 'ab-warn', 'ab-bad']) assert.ok(contrast(cv[fg], cv['ab-bg']) >= 4.5, `${fg}: ${contrast(cv[fg], cv['ab-bg']).toFixed(2)}`);
 });
 
-test('一律淺色：卡片 CSS 沒有深色規則；App 原生設定固定淺色（iOS、Android、狀態列圖示）', async () => {
+test('深色模式（ADR-0024）：跟著手機（iOS、Android 主題不強制淺色）；深色的文字顏色對比 ≥ 4.5（頁面底、卡片底）；品牌色底上用深色字', async () => {
   const read = (p) => readFile(new URL(`../${p}`, import.meta.url), 'utf8');
-  assert.doesNotMatch(await read('public/ui/cards/cards.css'), /prefers-color-scheme:\s*dark/);
-  assert.doesNotMatch(await read('public/css/agent.css'), /prefers-color-scheme:\s*dark/);
-  assert.match(await read('ios/App/App/Info.plist'), /<key>UIUserInterfaceStyle<\/key>\s*<string>Light<\/string>/);
+  assert.doesNotMatch(await read('ios/App/App/Info.plist'), /<key>UIUserInterfaceStyle<\/key>\s*<string>Light<\/string>/, 'iOS 不強制淺色');
   const styles = await read('android/app/src/main/res/values/styles.xml');
-  assert.doesNotMatch(styles, /DayNight/, 'Android 主題不跟系統深色');
+  assert.match(styles, /AppTheme\.NoActionBar" parent="Theme\.AppCompat\.DayNight/, 'Android 主題跟著系統深色');
   assert.match(styles, /windowLightStatusBar">true/, '啟動畫面狀態列圖示深色');
-  assert.equal(JSON.parse(await read('capacitor.config.json')).plugins?.SystemBars?.style, 'LIGHT');
-  assert.match(await read('public/css/app.css'), /^input, select, textarea \{ font-size: max\(16px, 1em\); \}/m, '輸入框至少 16px（iOS 不自動放大）');
+  assert.equal(JSON.parse(await read('capacitor.config.json')).plugins?.SystemBars?.style, 'DEFAULT');
+  const tok = (css, sel) => { const blk = css.slice(css.indexOf(sel)); const body = blk.slice(0, blk.indexOf('}')); return Object.fromEntries([...body.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/gi)].map((x) => [x[1], x[2]])); };
+  const app = await read('public/css/app.css');
+  const d = tok(app, ':root[data-theme="dark"]');
+  for (const fg of ['text', 'muted', 'brand', 'ok', 'warn', 'bad', 'off', 'warn-text', 'teal-ink', 'ask-ink', 'ask-head']) for (const bg of ['bg', 'card']) assert.ok(contrast(d[fg], d[bg]) >= 4.5, `深色 ${fg} on ${bg}: ${contrast(d[fg], d[bg]).toFixed(2)}`);
+  assert.ok(contrast(d['brand-ink'], d.brand) >= 4.5, '品牌色底上的字');
+  assert.ok(contrast(d['ok-ink'], d.ok) >= 4.5, '綠色底上的字');
+  assert.ok(contrast(d['warn-text'], d['warn-soft']) >= 4.5, '黃底上的字');
+  const cards = await read('public/ui/cards/cards.css');
+  const cd = tok(cards, '[data-theme="dark"] .ab-card');
+  for (const fg of ['ab-text', 'ab-muted', 'ab-off', 'ab-brand', 'ab-ok', 'ab-warn', 'ab-bad', 'ab-warn-text']) assert.ok(contrast(cd[fg], cd['ab-bg']) >= 4.5, `深色卡片 ${fg}: ${contrast(cd[fg], cd['ab-bg']).toFixed(2)}`);
+  assert.ok(contrast(cd['ab-brand-ink'], cd['ab-brand']) >= 4.5);
+  assert.match(app, /^input, select, textarea \{ font-size: max\(16px, 1em\); \}/m, '輸入框至少 16px（iOS 不自動放大）');
 });

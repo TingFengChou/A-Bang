@@ -11,7 +11,7 @@
   },
   "plugins": {
     "SystemBars": {
-      "style": "LIGHT"
+      "style": "DEFAULT"
     },
     "LocalNotifications": {
       "smallIcon": "ic_stat_abang",

@@ -1,5 +1,6 @@
 // 設定與隱私（M11-04、ADR-0014 E8，2026-11-21）：#/settings 設定（裝置端 AI 開關、權限狀態、本機資料）、#/privacy 隱私權政策。
 // 上架必要：App Store／Google Play 都要求隱私權政策頁，且 App 內要能找到。內容以「實際怎麼做」寫，不寫做不到的保證。
+import { THEME_KEY, THEME_PREFS, THEME_LABEL, themePref, setThemePref, applyTheme } from '../theme.js';
 import { ASK_LOG_KEY } from '../ask-log.js';
 import { esc } from '../ui.js';
 import { edgeEnabled, edgeStatus, setEdgeEnabled, suggestEnabled, setSuggestEnabled, SUGGEST_KEY, EDGE_STATS_KEY, EDGE_ENGINE_NAME as ENGINE, EDGE_REASON as REASON, edgeCap } from '../edge-judge.js';
@@ -27,7 +28,7 @@ import { mountHealthSetting } from '../health-ui.js';
 const EDGE_KEY = 'abang.edgeAI';
 
 /** 本機資料：存在這支手機的瀏覽器儲存（不上傳） */
-const LOCAL = [['abang.places', '常用地點（家、公司、學校）'], ['favs', '收藏的公車站與路線'], ['invoices', '我的發票'], ['abang.arrivalWatch', '進行中的到站提醒'], ['abang.alightWatch', '進行中的下車提醒'], ['abang.reminders', '出門提醒'], ['pref:', '常用的縣市、藥局地區、股票、最近查過的公車路線等偏好（pref:*）'], [EDGE_KEY, '裝置端 AI 設定'], [SUGGEST_KEY, '「用手機上的 AI 猜我接下來想問什麼」設定'], [VOICE_KEY, '語音問阿幫的開關'], [VISION_KEY, '「讓阿幫看照片」設定'], [DRAMA_HINT_KEY, '等車推短劇的開關'], [CAR_KEY, '「我有車」設定'], [SCOOTER_KEY, '「我有機車」設定'], ['abang.homeArea', '預設地區（沒開定位時先用的縣市與區）'], ['abang.railCheck', '出門提醒響後要問趕不趕得上的班次（只有車次、上車站，不含您的位置）'], ['abang.checklist', '去政府辦事的出門前檢核表勾了哪幾項（只有項目編號，30 天沒動就清掉）'], [HEALTH_KEY, '「天氣好又動得少時建議去走走」的開關（步數不存在手機儲存，只在當下讀）'], [HEALTH_DAY_KEY, '今天提過散步建議、按過「今天不用」沒有（只有日期，不含步數）'], [EDGE_STATS_KEY, '今天在手機上判斷了幾次、上次花多久（只有數字）'], ['abang.edgeWrite', '「回答也在手機上寫」設定'], [WRITE_STATS_KEY, '在手機上寫了幾次回答、上次花多久、通過檢查的比例（只有數字）'], ['abang.onboarded', '看過使用說明（清除後下次會再顯示）'], ['abang.offline', '離線時顯示的上次資料（看過的路線、站牌、時刻表；不含座標）'], ['abang.chat', '問阿幫的對話（只有文字，最近 10 則，最後一次對話 12 小時後自動清掉）'], [ASK_LOG_KEY, '您問過的問題（首頁「有事問阿幫」的短選項用；最多 20 句短問句，只有文字，不記電話、號碼、網址）'], [BIG_TEXT_KEY, '大字模式的開關'], [HABITS_KEY, '常選的交通方式（只有方式與時間，最近 50 次；您同意的偏好、說過的狀況；24 小時內問過的題目只存雜湊；不含地點）']];
+const LOCAL = [['abang.places', '常用地點（家、公司、學校）'], ['favs', '收藏的公車站與路線'], ['invoices', '我的發票'], ['abang.arrivalWatch', '進行中的到站提醒'], ['abang.alightWatch', '進行中的下車提醒'], ['abang.reminders', '出門提醒'], ['pref:', '常用的縣市、藥局地區、股票、最近查過的公車路線等偏好（pref:*）'], [EDGE_KEY, '裝置端 AI 設定'], [SUGGEST_KEY, '「用手機上的 AI 猜我接下來想問什麼」設定'], [VOICE_KEY, '語音問阿幫的開關'], [VISION_KEY, '「讓阿幫看照片」設定'], [DRAMA_HINT_KEY, '等車推短劇的開關'], [CAR_KEY, '「我有車」設定'], [SCOOTER_KEY, '「我有機車」設定'], ['abang.homeArea', '預設地區（沒開定位時先用的縣市與區）'], ['abang.railCheck', '出門提醒響後要問趕不趕得上的班次（只有車次、上車站，不含您的位置）'], ['abang.checklist', '去政府辦事的出門前檢核表勾了哪幾項（只有項目編號，30 天沒動就清掉）'], [HEALTH_KEY, '「天氣好又動得少時建議去走走」的開關（步數不存在手機儲存，只在當下讀）'], [HEALTH_DAY_KEY, '今天提過散步建議、按過「今天不用」沒有（只有日期，不含步數）'], [EDGE_STATS_KEY, '今天在手機上判斷了幾次、上次花多久（只有數字）'], ['abang.edgeWrite', '「回答也在手機上寫」設定'], [WRITE_STATS_KEY, '在手機上寫了幾次回答、上次花多久、通過檢查的比例（只有數字）'], ['abang.onboarded', '看過使用說明（清除後下次會再顯示）'], ['abang.offline', '離線時顯示的上次資料（看過的路線、站牌、時刻表；不含座標）'], ['abang.chat', '問阿幫的對話（只有文字，最近 10 則，最後一次對話 12 小時後自動清掉）'], [ASK_LOG_KEY, '您問過的問題（首頁「有事問阿幫」的短選項用；最多 20 句短問句，只有文字，不記電話、號碼、網址）'], [BIG_TEXT_KEY, '大字模式的開關'], [THEME_KEY, '外觀（跟著手機／一律淺色／一律深色）'], [HABITS_KEY, '常選的交通方式（只有方式與時間，最近 50 次；您同意的偏好、說過的狀況；24 小時內問過的題目只存雜湊；不含地點）']];
 
 /** 權限狀態文字：已允許／已拒絕（到手機設定開）／還沒問過 */
 const PERM_SAY = { granted: '已允許', denied: '已拒絕', prompt: '還沒問過', rationale: '拒絕過一次（下次用到會再問）', off: '手機定位服務關閉' };
@@ -92,6 +93,9 @@ export const settings = {
         <label class="switch-row"><span><b>大字模式</b><small>整個畫面放大，字和按鈕都比較大</small></span>
           <input type="checkbox" id="big-text" class="switch" role="switch" aria-describedby="big-text-note" ${bigTextOn() ? 'checked' : ''}></label>
         <p class="note" id="big-text-note">給看小字吃力的人：字、按鈕、卡片一起放大，版面跟著重排。只存在這支手機。</p>
+        <p class="set-lbl" id="theme-lbl"><b>外觀</b></p>
+        <div class="seg theme-seg" role="radiogroup" aria-labelledby="theme-lbl">${THEME_PREFS.map((p) => `<button type="button" role="radio" data-theme-pref="${p}" class="${themePref() === p ? 'on' : ''}" aria-checked="${themePref() === p}">${esc(THEME_LABEL[p])}</button>`).join('')}</div>
+        <p class="note">深色是 App 圖示在 iPhone 深色模式的配色。「跟著手機」：手機開深色模式就深色。只存在這支手機。</p>
       </section>
       <section class="card settings">
         <h2>裝置端 AI</h2>
@@ -391,6 +395,13 @@ export const settings = {
       setHasScooter(scooterBox.checked);
       toast(scooterBox.checked ? '規劃行程時會比較騎機車' : '已關掉，不再比較騎機車');
     });
+    main.querySelector('.theme-seg').addEventListener('click', (e) => { // 外觀（ADR-0024）
+      const b = e.target.closest('[data-theme-pref]');
+      if (!b) return;
+      setThemePref(b.dataset.themePref);
+      for (const x of main.querySelectorAll('[data-theme-pref]')) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }
+      toast(`外觀：${THEME_LABEL[b.dataset.themePref]}`);
+    });
     const bigBox = main.querySelector('#big-text');
     bigBox.addEventListener('change', () => { setBigTextOn(bigBox.checked); toast(bigBox.checked ? '已打開大字模式' : '已關掉大字模式'); });
     const dramaBox = main.querySelector('#drama-hint');
@@ -441,6 +452,7 @@ export const settings = {
           else localStorage.removeItem(k);
         }
       } catch { /* 無痕模式 */ }
+      applyTheme(); // 外觀回到「跟著手機」
       cancelNotify(NOTIFY_ID.arrival); cancelNotify(NOTIFY_ID.leave); cancelNotify(NOTIFY_ID.alight); cancelNotify(NOTIFY_ID.invoice); cancelAllReminders(); // 已排好的提醒一起取消（含發票開獎日）
       stopAlight(); createWebHost().unwatchArrival(); // 進行中的到站、下車提醒（Android 常駐服務、iOS 即時動態）也一起停，不然下一次更新又存回來（審查 2026-11-23）
       dispatchEvent(new CustomEvent('abang:clear-local')); // 開著的問阿幫對話也清掉（abang-dock.js）

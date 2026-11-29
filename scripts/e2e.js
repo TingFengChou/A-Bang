@@ -318,12 +318,12 @@ for (const [dname, device] of Object.entries(DEVICES)) {
     });
   });
 
-  test(`${dname}：系統深色模式下仍是淺色（外框與卡片一致）`, async () => {
+  test(`${dname}：系統深色模式下整個是深色（外框與卡片一致，ADR-0024）`, async () => {
     await withPage({ ...device, colorScheme: 'dark' }, '#/s/weather', async (page) => {
       await page.waitForSelector('.ab-card');
       const [bg, card] = await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.ab-card')).backgroundColor]);
-      const light = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number); return (r + g + b) / 3 > 200; };
-      assert.ok(light(bg) && light(card), `${bg} / ${card}`);
+      const dark = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number); return (r + g + b) / 3 < 60; };
+      assert.ok(dark(bg) && dark(card), `${bg} / ${card}`);
     });
   });
 
@@ -2080,6 +2080,32 @@ test('舊網址都還能用（#/nearby、#/bus、#/favs、#/settings、#/privacy
       await page.waitForSelector(sel);
       assert.equal(await page.locator('#back').isVisible(), true, h);
     }
+  });
+});
+
+test('深色模式（ADR-0024）：跟著手機的深色設定；設定頁可以改一律淺色、一律深色；卡片也跟著換（2026-11-29）', async () => {
+  await withPage(DEVICES.phone, '#/settings', async (page) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.reload();
+    await page.waitForSelector('.theme-seg');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '手機深色 → 深色');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)', '純黑底（照 iPhone 深色圖示）');
+    await shot(page, 'dark-settings');
+    await page.click('[data-theme-pref="light"]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light', '一律淺色');
+    assert.equal(await page.getAttribute('[data-theme-pref="light"]', 'aria-checked'), 'true');
+    await page.click('[data-theme-pref="system"]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '回到跟著手機');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await page.click('[data-theme-pref="dark"]');
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '一律深色：重開也是深色（畫面畫出來前就決定）');
+    await page.goto(page.url().replace(/#.*$/, '#/agent?q=' + encodeURIComponent('台北車站到台北101怎麼去')));
+    await page.waitForSelector('[data-card="trip"] .ab-option.best');
+    const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-card="trip"] .ab-option.best')).backgroundColor);
+    assert.notEqual(bg, 'rgb(251, 254, 253)', '建議方案不是白底');
+    await shot(page, 'dark-agent');
   });
 });
 

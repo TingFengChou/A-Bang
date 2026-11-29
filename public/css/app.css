@@ -4,7 +4,22 @@
   --ok: #15803d; --ok-soft: #e6f4ea; --warn: #b45309; --warn-soft: #fdf1e3;
   --bad: #b91c1c; --bad-soft: #fde8e8; --off: #5d6966; --off-soft: #eef1f0;
   --radius: 14px; --shadow: 0 1px 2px rgba(16, 40, 34, .06), 0 2px 8px rgba(16, 40, 34, .05);
-  --nav-h: 70px; color-scheme: light; /* 一律淺色（2026-11-20 Austin：深色模式時外框變深、卡片白底混在一起；UX 原則淺色） */
+  --brand-ink: #fff; --ok-ink: #fff; /* 品牌色、綠色底上的字（深色模式換成深色字） */
+  --warn-text: #78350f; /* 黃底上的字 */
+  --teal-ink: #0b4f49; /* 標題用的深青綠 */ --ask-bg: #f1edfb; --ask-line: #d9cff5; --ask-ink: #4a2f9e; --ask-head: #5b3fb0; --ask-fill: #6d4fc2; /* 阿幫問您（紫） */
+  --nav-h: 70px; color-scheme: light;
+}
+/* 深色模式（ADR-0024，2026-11-29 Austin：照 iPhone 深色模式的 App 圖示——純黑底、接近白的淡薄荷 Λ、琥珀核心；「還是很綠」→ 底色中性黑灰、不帶綠）：
+   跟著手機設定（設定頁可選一律淺色／深色），<html data-theme> 由 theme-boot.js、theme.js 決定。
+   --brand 在深色是淡薄荷（Λ 的顏色，多半當文字、圖示、框線用）；品牌色底上的字用 --brand-ink（深色字）。文字對比 ≥ 4.5 */
+:root[data-theme="dark"] {
+  --bg: #000000; --card: #161618; --text: #f4f4f5; --muted: #a3a3ab; --line: #2c2c30;
+  --brand: #ccfbf1; --brand-soft: #222326; --brand-ink: #0b0b0c;
+  --ok: #86efac; --ok-soft: #1a221c; --ok-ink: #0b0b0c; --warn: #fbbf24; --warn-soft: #2a2417; --warn-text: #fcd34d;
+  --teal-ink: #f0fdfa; --ask-bg: #1e1c26; --ask-line: #36324a; --ask-ink: #d6ccfd; --ask-head: #c4b5fd; --ask-fill: #7c5fe0;
+  --bad: #fca5a5; --bad-soft: #2a1b1b; --off: #a1a1aa; --off-soft: #222326;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .6), 0 2px 10px rgba(0, 0, 0, .4);
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -71,7 +86,7 @@ main { padding: 4px 16px 16px; }
 /* ETA badge */
 /* 快到＝實心綠（最醒目）、10 分內＝淺綠、還久＝灰；紅色只用在警示（BRAND §3），與卡片的「快到＝綠」一致（設計第三輪 #2） */
 .eta { min-width: 74px; text-align: center; font-weight: 600; font-size: 14px; padding: 5px 8px; border-radius: 10px; background: var(--off-soft); color: var(--text); white-space: nowrap; flex: none; }
-.eta.soon { background: var(--ok); color: #fff; font-weight: 700; }
+.eta.soon { background: var(--ok); color: var(--ok-ink); font-weight: 700; }
 .eta.mid { background: var(--ok-soft); color: var(--ok); font-weight: 700; }
 .eta.off { background: var(--off-soft); color: var(--off); font-weight: 500; }
 
@@ -86,6 +101,8 @@ main { padding: 4px 16px 16px; }
 .seg { display: flex; background: var(--card); border-radius: 12px; padding: 4px; box-shadow: var(--shadow); margin-bottom: 12px; }
 .seg button { flex: 1; min-height: 44px; border: 0; background: transparent; padding: 8px; border-radius: 9px; cursor: pointer; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg button.on { background: var(--brand); color: var(--brand-ink); }
+.set-lbl { margin: 14px 0 6px; }
+.theme-seg { box-shadow: none; border: 1px solid var(--line); }
 .form { display: grid; gap: 10px; margin-bottom: 14px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .field { flex: 1; min-width: 0; min-height: 44px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; outline: none; width: 100%; }
@@ -142,7 +159,7 @@ main { padding: 4px 16px 16px; }
 .sd-form:focus-within { border-color: var(--brand); }
 .sd-cam, .sd-mic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .sd-cam { background: var(--brand-soft); color: var(--brand); }
-.sd-mic { background: var(--brand); color: #fff; }
+.sd-mic { background: var(--brand); color: var(--brand-ink); }
 .sd-cam svg, .sd-mic svg { width: 22px; height: 22px; }
 /* 「問阿幫」浮動鍵：藍鵲圓盤；有對話＝青綠小點、阿幫有話跟你說＝橘點；長按用說的（abang-dock.js） */
 .fab-key { position: fixed; right: max(16px, calc(50% - 264px)); bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 20; border: 0; background: none; margin: 0; padding: 0; cursor: pointer; }
@@ -166,7 +183,7 @@ main { padding: 4px 16px 16px; }
 /* 首頁「問阿幫」範例（M5-12） */
 .hero-ask { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .hero-ask .chip { color: var(--text); text-decoration: none; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 12px 6px 6px; min-height: 40px; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
-.hero-ask .chip-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 14%, #fff); color: var(--c); flex: none; }
+.hero-ask .chip-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 14%, var(--card)); color: var(--c); flex: none; }
 .hero-ask .chip-ic svg { width: 19px; height: 19px; }
 .hero-ask.fade-in .chip { animation: sg-fade-h .22s ease-out both; } /* 範例跟著天氣換時淡入（reduced motion 不加這個 class） */
 @keyframes sg-fade-h { from { opacity: 0; } to { opacity: 1; } }
@@ -182,7 +199,7 @@ main { padding: 4px 16px 16px; }
 .inv-add .row .field[type="date"] { flex: 0 0 auto; width: auto; }
 .inv-st { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--off-soft); color: var(--muted); white-space: nowrap; }
 .inv-st.wait { background: var(--brand-soft); color: var(--brand); }
-.inv-st.won { background: #fff1d6; color: #8a4b00; font-weight: 700; }
+.inv-st.won { background: var(--warn-soft); color: var(--warn-text); font-weight: 700; }
 .inv-del { padding: 6px 10px; font-size: 13px; }
 .inv-scan { width: 100%; margin: 0 0 8px; }
 .inv-noscan { margin: 0 0 8px; }
@@ -308,10 +325,10 @@ html.kb-open .app { padding-bottom: 12px; }
 
 /* 離線與弱網：比示範橫幅醒目（黃底深字，對比 ≥ 7:1） */
 .offline-banner[hidden] { display: none; }
-.offline-banner { margin: 8px 16px 0; padding: 8px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; font-size: 14px; }
+.offline-banner { margin: 8px 16px 0; padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-text); font-size: 14px; }
 
 /* 公車一直不來（S15）：公車頁 */
-.bus-focus .stuck { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fef3c7; color: #78350f; display: grid; gap: 6px; }
+.bus-focus .stuck { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-text); display: grid; gap: 6px; }
 .bus-focus .stuck p { margin: 0; }
 .bus-focus .stuck .btn { justify-self: start; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
 
@@ -349,7 +366,7 @@ html.kb-open .app { padding-bottom: 12px; }
 
 /* 行程中模式：進行中列（每一頁上方，回到公車頁） */
 .trip-bar { margin: 0 16px 10px; }
-.trip-bar a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: 12px; background: var(--brand); color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; }
+.trip-bar a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: 12px; background: var(--brand); color: var(--brand-ink); text-decoration: none; font-size: 14px; font-weight: 600; }
 .trip-bar.waiting a { background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand); }
 .trip-bar .t { flex: 1; min-width: 0; }
 .trip-bar .go { white-space: nowrap; font-weight: 700; }
@@ -357,7 +374,7 @@ html.kb-open .app { padding-bottom: 12px; }
 @keyframes trip-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .trip-bar .dot { animation: none; } }
 .bus-focus.riding .big { font-size: 26px; }
-.me-tag.off { color: #b45309; }
+.me-tag.off { color: var(--warn); }
 
 /* 阿幫說話的泡泡（提醒）：從中央「問阿幫」鍵上方冒出來，尾巴指向鍵 */
 .abang-float { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 30px); z-index: 25; width: min(320px, calc(100vw - 32px)); display: flex; justify-content: center; pointer-events: none; }
@@ -390,14 +407,14 @@ html.kb-open .abang-sheet { height: min(calc(var(--vvh, 88dvh) - 8px), 820px); m
 /* 首頁格子點進來的頁首（page-hero.js）：立體圖示（從格子飛進來）＋一句說明＋資料來源；每個服務有自己的小動作 */
 #pagehero { padding: 0 16px; }
 .page-hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; margin: 2px 0 12px; padding: 14px 16px; border-radius: 18px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 14%, #fff) 0%, color-mix(in srgb, var(--c) 6%, #fff) 100%); border: 1px solid color-mix(in srgb, var(--c) 22%, #fff); }
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 14%, var(--card)) 0%, color-mix(in srgb, var(--c) 6%, var(--card)) 100%); border: 1px solid color-mix(in srgb, var(--c) 22%, var(--card)); }
 .page-hero .ph-token { --s: 56px; flex: none; position: relative; cursor: pointer; outline: 1px solid transparent; backface-visibility: hidden; transform: none; color: #fff; view-transition-name: ph-token;
   background: linear-gradient(150deg, color-mix(in srgb, var(--c) 60%, #fff) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 78%, #000) 100%);
   animation: ph-pop .55s cubic-bezier(.34, 1.56, .64, 1) both; }
 .page-hero .ph-ic { display: grid; place-items: center; }
 .page-hero .ph-ic svg { width: 34px; height: 34px; }
 .page-hero .ph-text { position: relative; z-index: 1; min-width: 0; }
-.page-hero .ph-lead { margin: 0; font-size: 17px; font-weight: 800; color: color-mix(in srgb, var(--c) 70%, #0b1f1c); animation: ph-up .45s .08s ease-out both; }
+.page-hero .ph-lead { margin: 0; font-size: 17px; font-weight: 800; color: color-mix(in srgb, var(--c) 70%, var(--text)); animation: ph-up .45s .08s ease-out both; }
 .page-hero .ph-src { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); animation: ph-up .45s .16s ease-out both; }
 .page-hero .ph-dot { position: absolute; border-radius: 50%; background: var(--c); opacity: .09; pointer-events: none; animation: ph-float 7s ease-in-out 2; }
 .page-hero .d1 { width: 90px; height: 90px; right: -18px; top: -30px; }
@@ -469,7 +486,7 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .ai-ic { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--off-soft); color: var(--off); }
 .ai-ic svg { width: 23px; height: 23px; }
 [data-tone="on"] .ai-ic { background: linear-gradient(150deg, #2dd4bf 0%, var(--brand) 60%, #115e59 100%); color: #fff; }
-.ai-line[data-tone="on"] { border-color: color-mix(in srgb, var(--brand) 35%, #fff); }
+.ai-line[data-tone="on"] { border-color: color-mix(in srgb, var(--brand) 35%, var(--card)); }
 /* 現在：天氣、空品、最近一個提醒 */
 .now .section-title { margin-top: 4px; }
 .now-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
@@ -478,7 +495,7 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .now-item .now-t { display: flex; flex-direction: column; min-width: 0; }
 .now-item b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .now-item small { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.now-item.skel { background: linear-gradient(90deg, var(--off-soft) 0%, #f8faf9 50%, var(--off-soft) 100%); background-size: 200% 100%; animation: skel 1.2s linear infinite; box-shadow: none; }
+.now-item.skel { background: linear-gradient(90deg, var(--off-soft) 0%, var(--card) 50%, var(--off-soft) 100%); background-size: 200% 100%; animation: skel 1.2s linear infinite; box-shadow: none; }
 @keyframes skel { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .now-item.skel { animation: none; } }
 /* 格子一組一塊白底面板（格子本身不再各自浮起） */
@@ -486,10 +503,10 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .grid.panel .tile { box-shadow: none; background: transparent; padding: 10px 2px; min-height: 96px; font-size: 14.5px; }
 .grid.panel .tile .tag.demo { top: 2px; right: 2px; }
 /* 防詐：醒目的一張大卡（不埋在最後） */
-.tile.feature { flex-direction: row; align-items: center; gap: 12px; padding: 14px; text-align: left; font-size: 14px; border: 1px solid color-mix(in srgb, var(--bad) 25%, #fff); background: linear-gradient(135deg, #fff 30%, #fdeeee 100%); min-height: 76px; }
+.tile.feature { flex-direction: row; align-items: center; gap: 12px; padding: 14px; text-align: left; font-size: 14px; border: 1px solid color-mix(in srgb, var(--bad) 25%, var(--card)); background: linear-gradient(135deg, var(--card) 30%, var(--bad-soft) 100%); min-height: 76px; }
 .tile.feature .ic { flex: none; }
 .tile.feature .ft { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tile.feature .ft b { font-size: 16px; color: #8f1616; }
+.tile.feature .ft b { font-size: 16px; color: var(--bad); }
 .tile.feature .ft small { font-size: 13px; color: var(--muted); line-height: 1.45; }
 .tile.feature .go { flex: none; font-weight: 700; font-size: 13.5px; color: var(--bad); background: var(--bad-soft); border-radius: 999px; padding: 6px 12px; }
 .tile.feature .tag.demo { top: 4px; right: 8px; }
@@ -502,7 +519,7 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .svc-list .ic.ab-token { --s: 46px; }
 .svc-list .ic.ab-token svg { width: 26px; height: 26px; }
 .svc-list .sub em { font-style: normal; opacity: .85; }
-.svc-group.safe .card { border: 1px solid color-mix(in srgb, var(--bad) 25%, #fff); }
+.svc-group.safe .card { border: 1px solid color-mix(in srgb, var(--bad) 25%, var(--card)); }
 /* 提醒 */
 .rem-list .rem-row { align-items: flex-start; }
 .rem-row .ab-token { margin-top: 2px; }
@@ -515,7 +532,7 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 #rem-h:focus { outline: none; }
 #rem-h:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* 我的 */
-.me-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: linear-gradient(135deg, #fff 30%, var(--brand-soft) 100%); }
+.me-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: linear-gradient(135deg, var(--card) 30%, var(--brand-soft) 100%); }
 .me-head b { font-size: 16px; }
 .me-head p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .list > button { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
@@ -559,7 +576,7 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .move-wrap { margin-top: 8px; }
 /* 今天卡（主動助手第一版，2026-11-28 第十三輪）：首頁第一張；裡面是「現在」的格子 */
 .today { margin: 0 0 16px; }
-.today.on { background: linear-gradient(180deg, var(--brand-soft) 0%, var(--card) 62%); border: 1px solid #cfe7e1; border-radius: 20px; padding: 14px 14px 10px; box-shadow: 0 6px 18px rgba(15, 118, 110, .10); animation: today-in .45s ease-out both; }
+.today.on { background: linear-gradient(180deg, var(--brand-soft) 0%, var(--card) 62%); border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--line)); border-radius: 20px; padding: 14px 14px 10px; box-shadow: 0 6px 18px rgba(15, 118, 110, .10); animation: today-in .45s ease-out both; }
 @keyframes today-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .today.on { animation: none; } }
 .today-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -568,7 +585,7 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .today-av img { width: 38px; height: 38px; }
 .today-hd { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .today-hd h2 { margin: 0; font-size: 18px; }
-.today-hd small { font-size: 12px; font-weight: 700; color: var(--brand); background: var(--card); border: 1px solid #cfe7e1; border-radius: 999px; padding: 1px 8px; }
+.today-hd small { font-size: 12px; font-weight: 700; color: var(--brand); background: var(--card); border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--line)); border-radius: 999px; padding: 1px 8px; }
 .today-hd small:empty { display: none; }
 .today-when { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .today-say { position: relative; margin: 0 0 10px; padding: 10px 12px; background: var(--card); border-radius: 4px 14px 14px 14px; font-size: 15.5px; line-height: 1.55; font-weight: 600; box-shadow: var(--shadow); }
@@ -576,14 +593,14 @@ html.lite-motion .page-hero *, html.lite-motion .page-hero .ph-token::after { an
 .today-tips li { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 7px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
 .today-tips li span { flex: none; width: 22px; height: 22px; color: var(--brand); display: grid; place-items: center; }
 .today-tips li span svg { width: 20px; height: 20px; }
-.today-tips li.warn { background: var(--warn-soft); border-color: #f3d9b6; }
+.today-tips li.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
 .today-tips li.warn span { color: var(--warn); }
-.today-tips li.bad { background: var(--bad-soft); border-color: #f5c9c9; }
+.today-tips li.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); }
 .today-tips li.bad span { color: var(--bad); }
 .today-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .today-acts .btn.small { white-space: normal; text-align: center; line-height: 1.25; padding: 8px 14px; display: inline-flex; align-items: center; }
 .today-acts .btn.quiet { background: var(--card); border: 1px solid var(--line); }
-.today-basis { width: 100%; margin-top: 10px; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 2px 2px; border: 0; border-top: 1px dashed #cfe7e1; background: none; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; }
+.today-basis { width: 100%; margin-top: 10px; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 2px 2px; border: 0; border-top: 1px dashed color-mix(in srgb, var(--brand) 22%, var(--line)); background: none; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; }
 .today-basis svg { width: 16px; height: 16px; flex: none; }
 .today-basis span { flex: 1; min-width: 0; }
 .today-basis b { flex: none; color: var(--brand); font-size: 13px; }
