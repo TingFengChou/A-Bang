@@ -368,12 +368,12 @@ export const railStations = defineTool({
 });
 
 const cityName = (c) => resolveCity(c)?.name || c;
-const KIND = { station: '車站', airport: '機場', landmark: '景點', market: '夜市商圈', school: '學校', hospital: '醫院', government: '機關' };
+const KIND = { station: '車站', airport: '機場', landmark: '景點', market: '夜市商圈', school: '學校', hospital: '醫院', government: '機關', busstop: '同名公車站牌的位置（概略）', district: '行政區（概略）' };
 
 export const findPlace = defineTool({
   name: 'find_place',
   title: '找地點座標',
-  description: '把地名、車站、景點、俗稱（例：台北101、北車、逢甲夜市、小港機場）轉成座標，最多 5 筆，最符合的在前；每筆附 city 與導航連結 nav。查到座標後可接 bus_nearby_stations、youbike_nearby 或 plan_trip。目前只查內建地標與車站，找不到時請換個說法或加上縣市。',
+  description: '把地名、車站、景點、俗稱（例：台北101、北車、逢甲夜市、小港機場）轉成座標，最多 5 筆，最符合的在前；每筆附 city 與導航連結 nav。查到座標後可接 bus_nearby_stations、youbike_nearby 或 plan_trip。查內建地標、車站與捷運站；都沒有時用同名公車站牌當概略位置（kind=busstop，approx=true）；找不到時請換個說法或加上縣市。',
   pack: PACK, tier: 'L1',
   source: '阿幫內建地標資料（座標為近似值）', static: true,
   input: {
@@ -381,13 +381,13 @@ export const findPlace = defineTool({
     city: T.city.optional().describe('限定縣市（可省略），例如 Taichung 或「台中市」'),
   },
   speak: (d, a) => (d.length
-    ? `「${a.query}」最符合的是${d[0].name}（${cityName(d[0].city)}）${d.length > 1 ? `，另有 ${d.length - 1} 個相近地點` : ''}。`
+    ? `「${a.query}」最符合的是${d[0].name}（${cityName(d[0].city)}${d[0].kind === 'busstop' ? '，用同名公車站牌的位置，概略' : ''}）${d.length > 1 ? `，另有 ${d.length - 1} 個相近地點` : ''}。`
     : `找不到「${a.query}」，可以換個說法或加上縣市。`),
   async run(svc, a) {
     const data = withNav(await svc.places.find(a)).map((p) => ({ ...p, cityName: cityName(p.city) })); // cityName：同名地點讓人分得出來（設定頁輸入地點）
     const text = data.length
       ? clip([`「${a.query}」找到 ${data.length} 個地點：`, ...data.map((p) => `- ${p.name}（${cityName(p.city)}，${KIND[p.kind] || p.kind}）：lat=${p.lat}, lon=${p.lon}`)])
-      : `找不到「${a.query}」。目前只查內建地標與車站，請換個說法（例如完整名稱）或加上縣市。`;
+      : `找不到「${a.query}」。內建地標、車站、捷運站與公車站牌名稱都沒有，請換個說法（例如完整名稱）或加上縣市。`;
     return { data, text };
   },
 });

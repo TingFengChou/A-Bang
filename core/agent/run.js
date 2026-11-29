@@ -6,7 +6,7 @@ import { enNote } from './en-notes.js';
 import { speakEn, impactEn } from '../tools/speak-en.js';
 import { z } from 'zod';
 import { callTool, listTools } from '../tools/index.js';
-import { UserError, publicMessage } from '../util.js';
+import { UserError, publicMessage, distanceM } from '../util.js';
 import { ev } from './events.js';
 import { getProfile } from '../agents/index.js';
 import { parseIntent, needsLocation, contextNote, isEnglish, nearDefaultFrom, localStations, hasShortStation } from './demo-intent.js';
@@ -88,8 +88,21 @@ export const MY_LOCATION = '您的位置';
 /** 用了預設地區（T-HOMEAREA，Antigravity 第八輪的文案）：回答第一句先說，地名要露出來、說可以改 */
 export const homeAreaNote = (area, en = false) => (en ? `No location access, so I used your default area (${area}); you can change it in Settings. ` : `未取得目前位置，先依您設定的預設地區（${area}）查詢；隨時可在設定調整。`);
 /** 目的地是一整個區（行政區的代表點是戶政事務所，第十一輪）：回答最後補一句，說了更準的地點再算（Antigravity：代表點不一定在交通樞紐旁） */
+/** 問「多遠」（2026-11-29 實機「捷運土城站到土城醫院多遠」只回了時間）：回答沒說距離時，第一句補直線距離 */
+const DIST_ASK = /多遠|多少公里|幾公里|多少公尺|幾公尺|距離多少|距離有多|how far|distance/i;
+export function withDistance(text, trip, q, en = false) {
+  const a = trip?.from, b = trip?.to;
+  if (!text || !DIST_ASK.test(String(q || '')) || !Number.isFinite(a?.lat) || !Number.isFinite(b?.lat) || /\d\s*(?:公里|公尺|km|m\b|meters?)/i.test(text)) return text;
+  const m = distanceM(a.lat, a.lon, b.lat, b.lon);
+  const say = m < 1000 ? (en ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${Math.max(50, Math.round(m / 50) * 50)} 公尺`) : (en ? `${(m / 1000).toFixed(1)} km` : `${(m / 1000).toFixed(1)} 公里`);
+  return en ? `About ${say} in a straight line. ${text}` : `直線距離約 ${say}。${text}`;
+}
 export function withApproxNote(text, trip, en = false) {
   const to = trip?.to?.name || '';
+  const stop = [trip?.from?.name, to].map((x) => /（站牌位置）$/.exec(x || '') && x.replace(/（站牌位置）$/, '')).filter(Boolean);
+  if (text && stop.length && !/站牌/.test(text)) { // 同名公車站牌估的位置：照實說，入口可能差一點
+    text = `${text}${/[。！？.!?]$/.test(text) ? '' : '。'}${en ? ` I placed ${stop.join(' and ')} at the bus stop of the same name; the entrance may be a short walk away.` : `（${stop.join('、')}的位置是用同名公車站牌估的，入口可能差幾十公尺。）`}`;
+  }
   if (!text || !/（概略位置）$/.test(to) || /概略|approximate/i.test(text)) return text;
   const area = to.replace(/（概略位置）$/, '');
   return `${text}${/[。！？.!?]$/.test(text) ? '' : '。'}${en ? ` I used an approximate point for ${area}; tell me the exact place and I'll recalculate.` : `（${area}是一整區，先用概略位置算；說要去哪裡可以算得更準。）`}`;
@@ -516,7 +529,7 @@ export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date
   const lost = edgeWrite && it.intent === 'unknown' && !it.thanks && !it.sorry && !it.reset && !it.ack && !it.help && !ask.done; // 問能做什麼（help）不是聽不懂：直接列出能查的東西
   if (lost) { ask.done = true; emit(ev.ask({ id: `ask-${nextId()}`, ...unknownAsk(it.lang) })); } // 一輪最多一個問題
   const summary0 = lost ? UNKNOWN_SHORT[it.lang === 'en' ? 'en' : 'zh'] : guardedText(profile, plan.summary(it, results, profile.suggestions), emit);
-  const summary = lost ? summary0 : withApproxNote(withHomeArea(summary0, it.fromPoint?.area, it.lang === 'en'), results.plan_trip?.at(-1)?.data, it.lang === 'en'); // 用了預設地區：第一句說清楚（T-HOMEAREA）；目的地是一整區：最後說概略位置
+  const summary = lost ? summary0 : withApproxNote(withDistance(withHomeArea(summary0, it.fromPoint?.area, it.lang === 'en'), results.plan_trip?.at(-1)?.data, last, it.lang === 'en'), results.plan_trip?.at(-1)?.data, it.lang === 'en'); // 用了預設地區：第一句說清楚（T-HOMEAREA）；目的地是一整區：最後說概略位置
   // 畫面靠固定字串放按鈕的回答（還沒設定常用地點：「設定與隱私 → 常用地點」）不交給手機改寫
   if (edgeWrite && it.intent !== 'savedMissing') { // 手機改寫；程式版總結與事實清單都只來自這一輪的資料（不含座標）
     const lang = it.lang === 'en' ? 'en' : 'zh';

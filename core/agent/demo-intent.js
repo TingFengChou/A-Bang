@@ -140,6 +140,31 @@ export function stopListOf(s, places = []) {
   if (route && !has) return { intent: 'bus_route', route }; // 公車路線卡片列全線站序
   return null;
 }
+/** 「A到B多遠／要多久／怎麼去」裡內建地標不認得的地名（2026-11-29 實機「捷運土城站到土城醫院多遠」）：原字交給 plan_trip 找
+ * （找地點會查捷運站、同名公車站牌）。只認這幾種問法，代名詞、常用地點、時間詞不算地名 */
+const RAW_OD = /^(?:請問|我想知道|想問)?\s*(?:從)?\s*([^\s，,。？?到至→]{2,14}?)\s*(?:到|至|→)\s*([^\s，,。？?]{2,14}?)\s*(?:有|大概|大約|要)?\s*(多遠|多少公里|幾公里|距離多少|要?多久|多少時間|怎麼去|怎麼走|怎麼坐|怎麼搭)\s*[？?。]?$/;
+const RAW_DEST = /^(?:請問|我要|我想|想)?\s*(?:去|到)?\s*([^\s，,。？?]{3,14}?)\s*(?:要)?(?:怎麼去|怎麼走|怎麼坐|怎麼搭)\s*[？?。]?$/;
+const NOT_RAW = /^(?:我|你|他|這|那|家|公司|學校|現在|今天|明天|後天|早上|中午|下午|晚上|附近)|[0-9０-９]+\s*(?:點|分)|回家|上班|下班/;
+const isTown = (name) => /^(?:臺|台|新)?[一-龥]{1,2}[縣市][一-龥]{1,4}[區鄉鎮市]$/.test(String(name || ''));
+/** 地名被當成一個區吃掉了：「土城醫院」以「土城」開頭但不是區名（是區名或剛好是區名就不算） */
+const swallowed = (tok) => { const t = normPlace(tok); return t.length >= 3 && !TOWN_ITEMS.some((x) => x.keys.includes(t)) && TOWN_ITEMS.some((x) => x.keys.some((k) => k.length >= 2 && t.startsWith(k))) && !LANDMARKS.items.some((l) => [l.name, ...(l.aliases || [])].some((a) => normPlace(a) === t)); };
+export function rawODOf(s, places = []) {
+  const known = (tok) => places.find((p) => normPlace(p) === normPlace(tok)) || null;
+  const od = RAW_OD.exec(s);
+  if (od && !NOT_RAW.test(od[1]) && !NOT_RAW.test(od[2])) {
+    const rawFrom = od[1].replace(/^從/, ''), rawTo = od[2];
+    if (places.length >= 2 && !swallowed(rawFrom) && !swallowed(rawTo)) return null; // 兩個都認得（地標或那一區）：照原本的規則
+    return { from: known(rawFrom) || rawFrom, to: known(rawTo) || rawTo, distAsk: /遠|公里|距離/.test(od[3]) };
+  }
+  return null;
+}
+/** 規則最後聽不懂、或只認出一個區（「土城醫院怎麼去」被當成去土城區）時：「X怎麼去」的 X 原字當目的地 */
+export function rawDestOf(s, places = []) {
+  const d = RAW_DEST.exec(s);
+  if (!d || NOT_RAW.test(d[1]) || /機場|火車頭|車頭/.test(d[1]) || places.length > 1 || (places.length && !isTown(places[0]))) return null;
+  if (normPlace(d[1]) === normPlace(places[0] || '') || TOWN_ITEMS.some((t) => t.keys.includes(normPlace(d[1])))) return null; // 說的就是那一區
+  return { from: null, to: d[1] };
+}
 /** 找有看診的診所（與藥局同一個意圖、clinic 旗標）：要有診所、看醫生、看病或科別；問怎麼去某家醫院或診所是行程 */
 const CLINIC_WORD = /診所|看醫生|看病|看診|門診|小兒科|兒科|耳鼻喉|牙醫|看牙|中醫|皮膚科|眼科|婦產科|家醫科|骨科|復健科|身心科/;
 const CLINIC_TRIP = /怎麼(?:去|走|到|坐|搭|過去)|(?:去|到|往)(?!附近|看|找)[^，。？?！!\s]{1,10}(?:醫院|診所|看病|看醫生|看診|回診)|要搭|幾號公車|中醫大|醫院(?!.{0,4}(?:有開|看診))/;
@@ -731,6 +756,11 @@ export function parseIntent(text, ctx) {
   if (ctx?.now != null) parseNow = ctx.now; // 「20 分鐘後」換成幾點用這一輪的現在時間（示範時鐘、測試可指定）
   let it;
   try { it = parseIntentRaw(text, ctx); } finally { parseNow = outer; }
+  const plain = it && !it.help && !it.thanks && !it.sorry && !it.ack && !it.lang && !it.followUp;
+  if (plain && (it.intent === 'unknown' || (it.intent === 'trip' && !it.from && isTown(it.to)))) { // 「土城醫院怎麼去」：規則只認出土城區（或聽不懂）→ 原字交給 plan_trip（找地點會查捷運站、同名公車站牌）
+    const d = rawDestOf(String(text || '').trim(), it.places || []);
+    if (d) it = { ...it, intent: 'trip', from: null, to: d.to, bare: undefined, ambig: undefined };
+  }
   // 前面說過的「人」的狀況（腳不方便、帶長輩、帶小孩、帶行李）是同一個人、同一趟：新的行程也算進去（P3-3；「重來」之後不算）
   // 只看最近兩句；這一句是幫別人問（朋友、他、不帶…）或說要重來就不帶
   if (it?.intent === 'trip' && ctx?.history?.length && !OTHER_PERSON.test(String(text)) && !/^(?:重來|重新開始|從頭)/.test(String(text).trim())) {
@@ -852,6 +882,8 @@ function parseIntentRaw(text, ctx) {
   if (isEnglish(s) && !places.length && SHARE_ASK_EN.test(s)) return { ...base, intent: 'share', lang: 'en' };
   if (isEnglish(s)) return { ...englishIntent(s, places, history), lang: 'en' };
   // 判斷層（judge.js）已決定意圖：照那個意圖抽參數；抽不出必要參數時回 null，呼叫端改用規則自己的判斷
+  const raw = !isEnglish(s) ? rawODOf(s, places) : null; // 「捷運土城站到土城醫院多遠」：地標不認得的地名原字交給 plan_trip
+  if (raw) { const mode = modeOf(s); return { ...base, intent: 'trip', from: raw.from, to: raw.to, ...(mode && { mode }), ...(raw.distAsk && { distAsk: true }) }; }
   const sl = stopListOf(s, places); // 問停靠站先於停車與判斷層（「高鐵停哪些站」不是去高鐵站、也不是停車）
   if (sl) return { ...base, ...sl };
   const pk = parkingOf(s, places); // 停車場先於判斷層（分類器會把「停車場還有空位嗎」當成 YouBike）

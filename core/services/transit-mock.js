@@ -134,6 +134,8 @@ export function createMockTransitServices({ bus: busScenario } = {}) {
       if (!ROUTES.includes(routeName)) return [];
       return routeName.startsWith('藍') ? ['NewTaipei'] : ['Taipei'];
     },
+    /** 同名的公車站牌（介面與真實相同）：示範站牌名稱是隨機組的，沒有真實地名 → 空 */
+    async stationsNamed() { return []; },
     async nearbyStations({ lat, lon, radius = 400 }) {
       [lat, lon] = assertLatLon(lat, lon);
       radius = Math.min(Number(radius) || 400, 1000); // 上限與真實服務相同
