@@ -3,6 +3,7 @@
 // 純函式：伺服器以 /core/edge-write.js、/core/output-guards.js 提供給前端（public/js/edge-write.js），App 打包時一起複製（scripts/build-app.js）。
 // 檢查不過就用程式版總結。防詐 agent 一律不改寫（固定安全句、165 不能被改掉）。
 import { applyOutputGuardrails } from './output-guards.js';
+import { toHant } from './zh-hant.js';
 
 /** 改寫的目標長度（給模型的指示）與上限（超過就不採用） */
 export const WRITE_TARGET_CHARS = 80;
@@ -206,7 +207,7 @@ export function cleanRewrite(raw) {
     if (!m || !balanced(m[2])) break; // 裡面的引號沒配好：是「站名」…「站名」這種句子，不是整句被包住
     s = m[2].trim();
   }
-  return s.replace(/\n{2,}/g, '\n');
+  return toHant(s.replace(/\n{2,}/g, '\n')); // 手機模型漏出的簡體字換成繁體（2026-11-30）
 }
 
 /** 一句一句切開（數字裡的小數點、千分位不切） */
