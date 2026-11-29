@@ -71,10 +71,12 @@ export function demoSteps(it, now = Date.now()) {
       const place = it.places[0] || DEFAULT_FROM;
       if (it.intent === 'weather' && it.later) return []; // 後天以後：說明查不到，不拿現在的天氣充數
       const [tool, note] = NEARBY[it.intent === 'weather' && it.tomorrow ? 'weatherTomorrow' : it.intent];
-      if (!it.places[0] && it.fromPoint) return [() => ({ note, calls: [{ name: tool, args: ll(it.fromPoint) }] })]; // 用裝置定位
+      const extra = it.intent === 'parking' && it.vehicle === 'motor' ? { vehicle: 'motor' } : {}; // 機車停車位
+      const say = it.intent === 'parking' && it.vehicle === 'motor' ? '@停車場 附近哪裡可以停機車' : note;
+      if (!it.places[0] && it.fromPoint) return [() => ({ note: say, calls: [{ name: tool, args: { ...ll(it.fromPoint), ...extra } }] })]; // 用裝置定位
       return [
         () => ({ note: `@地點 找「${place}」的位置`, calls: [{ name: 'find_place', args: { query: place } }] }),
-        (r) => (point(r, 0) ? { note, calls: [{ name: tool, args: ll(point(r, 0)) }] } : null),
+        (r) => (point(r, 0) ? { note: say, calls: [{ name: tool, args: { ...ll(point(r, 0)), ...extra } }] } : null),
       ];
     }
     case 'outing': { // 天氣＋空品一起查（同一個位置；說了地點就查那裡）

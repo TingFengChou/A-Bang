@@ -92,6 +92,7 @@ export const SPEAK_EN = {
   parking_nearby: (d) => {
     if (!d.lots.length) return d.noData ? 'No parking data here (some cities don\'t publish it); try a map app for street parking.' : `No parking lots within ${d.radius} m.`;
     const l = d.lots.find((x) => Number.isFinite(x.available) && x.available > 0);
+    if (d.vehicle === 'motor') return l ? `Nearest lot with scooter spaces: ${l.name} (${km(l.distanceM)}), ${plural(l.available, 'space')} left.` : `Closest lot with scooter spaces: ${d.lots[0].name} (${km(d.lots[0].distanceM)}); no live count.`;
     return l ? `Nearest lot with space: ${l.name} (${km(l.distanceM)}), ${plural(l.available, 'space')} left.` : d.lots.every((x) => x.available === 0 || x.full) ? `Nearby lots are full; the closest is ${d.lots[0].name} (${km(d.lots[0].distanceM)}).` : `Closest lot: ${d.lots[0].name} (${km(d.lots[0].distanceM)}); no live space data.`;
   },
   youbike_nearby: (d) => { const s = d.stations.find((x) => x.inService && x.rent > 0); return s ? `Nearest station with bikes: ${s.name} (${km(s.distance)}), ${plural(s.rent, 'bike')}.` : 'No bikes at nearby stations right now.'; },

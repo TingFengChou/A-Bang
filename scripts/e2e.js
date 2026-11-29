@@ -3619,6 +3619,12 @@ test('停車場：服務頁列附近停車場（剩幾位、收費、導航）�
     assert.match(await page.textContent('.ab-card[data-card="parking"]'), /示範停車場 A[\s\S]*剩 42 位[\s\S]*30 元／小時/);
     assert.match(await page.textContent('.ab-card[data-card="parking"] .ab-item.off'), /已滿/, '滿的變灰');
     await shot(page, 'phone-parking');
+    // 機車（2026-11-29）：切到機車，卡片換成機車格；記住選擇
+    await page.click('#f [data-v="motor"]');
+    await page.waitForFunction(() => /附近機車停車/.test(document.querySelector('.ab-card[data-card="parking"]')?.textContent || ''));
+    assert.match(await page.textContent('.ab-card[data-card="parking"]'), /示範停車場 A[\s\S]*剩 65 位[\s\S]*機車 20 元／次[\s\S]*路邊機車格不在資料裡/);
+    assert.equal(await page.getAttribute('#f [data-v="motor"]', 'aria-pressed'), 'true');
+    await shot(page, 'phone-parking-motor');
     await page.goto(`${base}/#/agent?q=${encodeURIComponent('附近停車場還有空位嗎')}`);
     await page.waitForSelector('.ab-card[data-card="parking"]', { timeout: 20000 });
     assert.equal(await page.locator('.ab-card[data-card="youbike"]').count(), 0);

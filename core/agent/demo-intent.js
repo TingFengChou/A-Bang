@@ -109,11 +109,12 @@ const LIFE_WORDS = [
   ['aqi', /空氣品質|空品|空氣(?:好|差|不好|怎樣|如何)|AQI|PM\s*2\.?5|空汙|空污|霧霾|要不要戴口罩/i],
 ];
 /** 找停車場（2026-11-29）：停車場、車位、停車格、好不好停車；YouBike 的「空位」不算（有單車字就是 YouBike）；「開車去 X」是行程 */
-const PARKING_WORD = /停車場|停車位|停車格|(?:好|有|哪裡|哪邊|附近|可以|方便|能)停車|停車(?:方便|容易|好停)|車位/;
+const PARKING_WORD = /停車場|停車位|停車格|(?:好|有|哪裡|哪邊|附近|可以|方便|能)停(?:機)?車|停車(?:方便|容易|好停)|車位|機車格/;
+const MOTOR_WORD = /機車|摩托車|速克達|scooter/i;
 export function parkingOf(s, places = []) {
-  if (!PARKING_WORD.test(s) || /youbike|ubike|微笑單車|單車|腳踏車|機車/i.test(s)) return null;
+  if (!PARKING_WORD.test(s) || /youbike|ubike|微笑單車|單車|腳踏車/i.test(s)) return null;
   if (places.length && /去|到|往/.test(s) && !/附近|旁邊|周邊|那邊|那裡/.test(s)) return null; // 「開車去台北101」：行程（開車方案裡就有停車場）
-  return { intent: 'parking' };
+  return { intent: 'parking', ...(MOTOR_WORD.test(s) && { vehicle: 'motor' }) }; // 機車停車位（2026-11-29「機車停車位也要有」）
 }
 /** 找有看診的診所（與藥局同一個意圖、clinic 旗標）：要有診所、看醫生、看病或科別；問怎麼去某家醫院或診所是行程 */
 const CLINIC_WORD = /診所|看醫生|看病|看診|門診|小兒科|兒科|耳鼻喉|牙醫|看牙|中醫|皮膚科|眼科|婦產科|家醫科|骨科|復健科|身心科/;
