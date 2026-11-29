@@ -6,7 +6,8 @@ html.home-sky body { background: #0B3B39 linear-gradient(180deg,#05131B 0%,#082A
 html.home-sky .topbar, html.home-sky #pagehero { display: none !important; }
 html.home-sky .app { padding-bottom: 0; overflow-x: clip; }
 html.home-sky main#main { padding: 0; max-width: none; }
-html.home-sky .demo-banner { position: relative; z-index: 4; margin: 0 auto; max-width: 520px; border-radius: 0 0 14px 14px; padding-top: calc(env(safe-area-inset-top, 0px) + 8px); } /* iPhone 實機：橫幅不要躲在狀態列後面 */
+html.home-sky .demo-banner { position: relative; z-index: 4; margin: 0 auto; max-width: 520px; border-radius: 0 0 14px 14px; padding-top: calc(env(safe-area-inset-top, 0px) + 8px); background: rgba(24, 18, 6, .78); color: var(--hs-amber2); border: 1px solid rgba(253, 230, 138, .22); border-top: 0; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); } /* iPhone 實機：橫幅不要躲在狀態列後面；首頁狀態列是淺色圖示（SystemBars DARK），橫幅改深底琥珀字，狀態列的白字才看得清楚 */
+html.home-sky .demo-banner b { color: #fff; }
 html.home-sky:has(#banner .demo-banner) .hs { padding-top: 6px; } /* 橫幅已經讓出狀態列：首頁不要再空一次 */
 
 .hs { position: relative; overflow-x: clip; max-width: 480px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 6px) 0 calc(env(safe-area-inset-bottom, 0px) + 148px); -webkit-user-select: none; user-select: none; }
