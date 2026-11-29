@@ -92,6 +92,7 @@ html.lite-motion .dg-edge.win, html.lite-motion .dg-best > rect, html.lite-motio
 @keyframes dg-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dg-dim { to { opacity: .3; } }
 .dg-why { margin: 6px 0 0; background: var(--brand-soft); border-radius: 10px; padding: 8px 10px; }
+.dg-change { margin: 0 0 8px; padding: 8px 10px 8px 12px; border-left: 3px solid var(--warn); border-radius: 8px; background: var(--warn-soft); color: #7a3e06; font-size: 14px; line-height: 1.5; } /* 重算後第一名換人：說哪裡變了（rank-change.js） */
 .dg-details summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; min-height: 32px; }
 .dg-row { margin: 6px 0; }
 .dg-cmp-title { margin: 4px 0 2px; font-weight: 700; font-size: 14px; }
