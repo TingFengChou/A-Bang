@@ -128,6 +128,17 @@ export function demoSummary(it, results, suggestions = []) {
   }
   if (it.intent === 'rail' && it.fare && !it.from) return it.lang === 'en' ? 'Which station are you starting from? Tell me and I\'ll look up the fare.' : `您要從哪一站出發？告訴我起站，我幫您查到${it.to}的票價。`;
   if (it.intent === 'rail' && it.anyTo) return railAnySummary(it, results);
+  if (it.intent === 'rail' && it.lastTrain && !it.lang) { // 問末班：直接答末班幾點出發、幾點到（不是下一班）
+    const t = (results.thsr_timetable || results.tra_timetable)?.at(-1)?.data;
+    const last = t?.trains?.at(-1);
+    if (last) {
+      const label = it.system === 'THSR' ? '高鐵' : '台鐵';
+      const up = upcomingTrains(t);
+      const gone = up && !up.length;
+      const via = last.via?.length ? `（在${last.via.join('、')}換車）` : it.system === 'TRA' && last.type ? `（${last.type}）` : '';
+      return `${t.from}到${t.to}的${label}${up ? '今天' : `${t.date} `}末班是 ${last.depart} 出發${via}、${last.arrive} 到${t.to}。${gone ? '今天的末班已經開走了，可以改查明天。' : ''}`;
+    }
+  }
   if (it.intent === 'workday' && it.noDate && !it.lang) return `內建的國定假日清單裡還沒有下一個「${it.festival}」的日期（新年度的辦公日曆公布後才有）；可以直接說日期，例如「明年 1 月 1 日放假嗎」。`;
   if (it.intent === 'stations' && !it.lang) { const t = stationsSummary(it, results); if (t) return t; }
   if (it.intent === 'bus_route' && it.askStop && !it.lang) { // 沒定位又沒說站：不列全線，請他說在哪一站等（PM Q-16）
