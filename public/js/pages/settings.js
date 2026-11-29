@@ -87,6 +87,7 @@ function compactSettings(main) {
 export const settings = {
   title: '設定與隱私',
   async render({ main, toast, onCleanup }) {
+    const alive = () => !!main.querySelector('#display-card'); // 非同步查完時使用者可能已離開設定頁（2026-11-30 iOS 煙霧測試：寫進不存在的元素噴錯）
     main.innerHTML = `
       <section class="card settings" id="display-card">
         <h2>顯示</h2>
@@ -352,12 +353,14 @@ export const settings = {
       toast(vision.checked ? '已開啟：讓阿幫看照片' : '已關閉：輸入列不再顯示相機鍵');
     });
     visionStatus().then((s) => {
+      if (!alive()) return;
       const say = s.where === 'app' ? `在手機上讀字：${s.textEngine === 'apple-vision' ? 'Apple Vision' : 'ML Kit 文字辨識（中文）'}` : s.text ? '這個瀏覽器可以在本機讀字' : s.barcode ? '網頁版只能讀發票 QR code；讀簡訊、站牌請用手機 App' : '這個瀏覽器不能在本機讀字，請用手機 App';
       main.querySelector('#vision-status').textContent = say;
     });
     // 手機上的小模型（E3）：只在 App 顯示（網頁版不下載）
     if (edgeCap()) { main.querySelector('#embed-box').hidden = false; mountEmbedRow(main.querySelector('#embed-box'), { toast, onCleanup }); }
     edgeStatus().then((s) => {
+      if (!alive()) return;
       main.querySelector('#edge-status').textContent = s.available ? `${ENGINE[s.engine] || '手機內建模型'}：可以使用` : REASON[s.reason] || '目前不能使用';
       if (s.reason === 'web') edge.closest('.switch-row').querySelector('input').hidden = true; // 網頁版沒有裝置端 AI：不顯示開關（灰色已勾選會讓人誤會）
       main.querySelector('#edge-write-status').textContent = s.reason === 'web' ? '網頁版由伺服器寫回答' : s.available && s.write ? `${ENGINE[s.engine] || '手機內建模型'}：可以使用` : s.available ? '這個版本的 App 還不能在手機上寫回答' : REASON[s.reason] || '目前不能使用';
@@ -418,6 +421,7 @@ export const settings = {
     const VOICE_SAY = { ready: '可以使用：在手機上轉成文字', download: '可以使用：第一次按麥克風會先下載中文語音包', downloading: v => `中文語音包下載中${v.progress != null ? `（${v.progress}%）` : ''}` };
     const MIC_SAY = { granted: '已允許', denied: '已拒絕', prompt: '還沒問過', 'prompt-with-rationale': '拒絕過一次（下次用到會再問）' };
     const refreshVoice = () => voiceStatus().then((v) => {
+      if (!alive()) return;
       const say = VOICE_SAY[v.state];
       main.querySelector('#voice-status').textContent = say ? (typeof say === 'function' ? say(v) : say) : v.state === 'unsupported' ? `不能使用：${whyText(v)}` : VOICE_WHY[v.reason] || '目前不能使用';
       voice.hidden = v.state === 'none' || v.state === 'unsupported'; // 不能用：不顯示開關（灰色已勾選會讓人誤會）
@@ -432,12 +436,13 @@ export const settings = {
     main.querySelector('#loc').closest('.perm').after(openLoc);
     function refreshPerms() {
       locationState().then((st) => {
+        if (!alive()) return;
         main.querySelector('#loc').textContent = PERM_SAY[st] || '還沒問過';
         openLoc.hidden = !((st === 'denied' || st === 'off') && locationHelp(st).canOpen); // iOS 定位服務關閉開設定也沒用：不給
         openLoc.dataset.reason = st;
         openLoc.setAttribute('aria-label', st === 'off' ? '到手機設定打開定位服務' : '到手機設定開啟定位權限');
       });
-      notifyState().then((st) => { main.querySelector('#notify').textContent = PERM_SAY[st] || '還沒問過'; });
+      notifyState().then((st) => { if (!alive()) return; main.querySelector('#notify').textContent = PERM_SAY[st] || '還沒問過'; });
     }
     refreshPerms();
     const onVisible = () => { if (document.visibilityState === 'visible') { refreshPerms(); refreshVoice(); } };
