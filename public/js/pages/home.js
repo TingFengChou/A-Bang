@@ -67,11 +67,13 @@ export default {
         <div class="hs-sky" aria-hidden="true"><div class="hs-tint"></div><div class="hs-stars">${starsHtml()}</div><div class="hs-shoot"><i></i></div></div>
         <header class="hs-head">
           <h1 class="hs-date e" style="--a:hs-drop"><b id="hs-dateB"></b><span id="hs-dateS"></span></h1>
+          <button type="button" class="hs-demo e" id="hs-demo" style="--a:hs-drop" aria-expanded="false" aria-controls="hs-demo-tip" aria-label="示範資料說明" hidden>示範</button>
           <nav class="hs-hb e" style="--a:hs-drop;--t:.05s" aria-label="提醒與個人">
             <a href="#/reminders" class="hs-ib" id="hs-bell" aria-label="提醒">${icons.bell}<b class="hs-badge" hidden></b></a>
             <a href="#/me" class="hs-ib" aria-label="個人與設定">${icons.user}</a>
           </nav>
         </header>
+        <p class="hs-demo-tip" id="hs-demo-tip" role="note" hidden></p>
         <section class="hs-stage" id="hs-stage" aria-label="手機上的 AI 這次用到的資訊">
           <div class="hs-back" aria-hidden="true"><div class="hs-aura"></div><div class="hs-glow"></div>${skylineSvg()}</div>
           <div class="hs-lamp" aria-hidden="true">
@@ -231,6 +233,18 @@ export default {
     const renudge = async () => { const v = ui.nowData; ui.walk = v && !v.offline ? await homeNudge({ weather: v.weather, air: v.aqi?.nearest || null, pos: v.pos || null }).catch(() => null) : null; paint(); };
     for (const ev of ['abang:health-setting', 'abang:health-day']) addEventListener(ev, renudge);
     onCleanup(() => { for (const ev of ['abang:health-setting', 'abang:health-day']) removeEventListener(ev, renudge); });
+    // 示範資料：首頁不放整條橫幅（深色天空上太搶眼、狀態列也看不清楚），日期旁一個小標籤，點了才說哪些是示範（外殼的 #banner 是同一句話）
+    const demoBtn = $('#hs-demo'), demoTip = $('#hs-demo-tip');
+    const syncDemo = () => {
+      const text = document.querySelector('#banner .demo-banner')?.textContent || '';
+      demoBtn.hidden = !text;
+      demoTip.textContent = text;
+      if (!text) { demoTip.hidden = true; demoBtn.setAttribute('aria-expanded', 'false'); }
+    };
+    demoBtn.addEventListener('click', () => { const open = demoTip.hidden; demoTip.hidden = !open; demoBtn.setAttribute('aria-expanded', String(open)); });
+    syncDemo();
+    addEventListener('abang:banner', syncDemo);
+    onCleanup(() => removeEventListener('abang:banner', syncDemo));
     const tick = setInterval(repaint, 60_000);
     const relayout = () => paintSignals(root, ui.d, true);
     addEventListener('resize', relayout);

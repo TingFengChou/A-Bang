@@ -95,7 +95,13 @@ for (const [dname, device] of Object.entries(DEVICES)) {
       assert.equal(await page.getAttribute('.hs-dock input', 'placeholder'), '拍照、語音或輸入，例如 307');
       await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
       assert.ok(await page.locator('.hs-sig').count() >= 1, '核心旁有這次用到的訊號');
-      assert.match(await page.textContent('.demo-banner'), /示範模式/);
+      // 示範說明：首頁不放整條橫幅，日期旁「示範資料」標籤，點了才展開同一句話
+      assert.equal(await page.locator('#banner').isVisible(), false, '首頁不顯示整條示範橫幅');
+      await page.waitForSelector('#hs-demo:not([hidden])');
+      assert.equal(await page.locator('#hs-demo-tip').isVisible(), false);
+      await page.click('#hs-demo');
+      assert.match(await page.textContent('#hs-demo-tip'), /示範模式/);
+      assert.equal(await page.getAttribute('#hs-demo', 'aria-expanded'), 'true');
       assert.equal(await page.locator('#hs-card .tag.demo').count(), 0, '全部示範：頁首橫幅已說，卡片不再標');
       // 服務列：8 個（防詐在裡面）＋全部服務
       assert.equal(await page.locator('.hs-si').count(), 8);

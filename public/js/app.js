@@ -241,7 +241,8 @@ function paintBanner() {
   const text = offlineText(state, en);
   if (off.textContent !== text) off.textContent = text;
   off.hidden = !text;
-  $('banner').innerHTML = bannerHtml(state, en);
+  const html = bannerHtml(state, en);
+  if ($('banner').innerHTML !== html) { $('banner').innerHTML = html; dispatchEvent(new Event('abang:banner')); } // 首頁把它收成日期旁的「示範資料」標籤（home.js）
 }
 
 /** 離線與弱網：沒有網路、或畫面是上次存下的資料時，在最上面說清楚。示範單檔版（全部在手機上）不顯示 */
