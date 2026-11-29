@@ -4,9 +4,10 @@ import { navButton } from '../actions.js';
 
 export default {
   refreshSec: 60,
-  title: (d, { t }) => t('parking.title'),
+  title: (d, { t }) => t(d.vehicle === 'motor' ? 'parking.titleMotor' : 'parking.title'),
   body(d, { host, t }) {
-    if (!d.lots?.length) return h('div', { class: 'ab-body' }, h('p', { class: 'ab-empty' }, t(d.noData ? 'parking.noData' : 'parking.empty', { radius: d.radius ?? 600 })));
+    const motor = d.vehicle === 'motor';
+    if (!d.lots?.length) return h('div', { class: 'ab-body' }, h('p', { class: 'ab-empty' }, t(d.noData ? 'parking.noData' : motor ? 'parking.emptyMotor' : 'parking.empty', { radius: d.radius ?? 600 })));
     const state = (l) => (l.available == null ? 'unknown' : l.full || l.available === 0 ? 'full' : 'ok');
     return h('div', { class: 'ab-body' },
       h('ul', { class: 'ab-list' }, d.lots.map((l) => {
@@ -20,6 +21,6 @@ export default {
           l.fare && h('div', { class: 'ab-sub' }, l.fare),
           h('div', { class: 'ab-actions' }, navButton(host, l.nav)));
       })),
-      h('p', { class: 'ab-note' }, t('parking.note')));
+      h('p', { class: 'ab-note' }, t(motor ? 'parking.noteMotor' : 'parking.note')));
   },
 };

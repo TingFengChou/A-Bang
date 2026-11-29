@@ -197,34 +197,38 @@ export const youbikeNearby = defineTool({
   },
 });
 
-/** 停車場的一句：最近還有空位的那一個＋剩幾位＋收費；都不知道空位時說最近的那一個 */
+/** 停車場的一句：最近還有空位的那一個＋剩幾位＋收費；都不知道空位時說最近的那一個；機車照機車格說（路邊機車格不在資料裡） */
 export function parkingSpeak(d) {
-  if (!d.lots.length) return d.noData ? '這附近沒有停車場資料（有些縣市沒有開放），可以用地圖找路邊停車格。' : `附近 ${d.radius} 公尺內沒有找到停車場。`;
+  const motor = d.vehicle === 'motor';
+  if (!d.lots.length) return d.noData ? '這附近沒有停車場資料（有些縣市沒有開放），可以用地圖找路邊停車格。' : motor ? `附近 ${d.radius} 公尺內沒有登記機車格的停車場；路邊機車格不在資料裡，可以看地圖或現場的停車格。` : `附近 ${d.radius} 公尺內沒有找到停車場。`;
   const room = d.lots.find((l) => Number.isFinite(l.available) && l.available > 0);
   const l = room || d.lots[0];
   const fare = l.fare ? `；${l.fare.length > 30 ? `${l.fare.slice(0, 30)}…` : l.fare}` : '';
-  if (room) return `最近還有空位的是${l.name}（${fmtM(l.distanceM)}），剩 ${l.available} 位${fare}。`;
+  const what = motor ? '機車格' : '空位';
+  if (room) return `最近還有${what}的是${l.name}（${fmtM(l.distanceM)}），剩 ${l.available} 位${fare}。`;
   const full = d.lots.every((x) => x.available === 0 || x.full);
-  return full ? `附近的停車場都滿了，最近的是${l.name}（${fmtM(l.distanceM)}）；可以晚點再看或改搭大眾運輸。` : `最近的是${l.name}（${fmtM(l.distanceM)}），這裡沒有即時空位資料${fare}。`;
+  if (full) return motor ? `附近停車場的機車格都滿了，最近的是${l.name}（${fmtM(l.distanceM)}）；可以找路邊機車格。` : `附近的停車場都滿了，最近的是${l.name}（${fmtM(l.distanceM)}）；可以晚點再看或改搭大眾運輸。`;
+  return `最近${motor ? '有機車格' : ''}的是${l.name}（${fmtM(l.distanceM)}${motor && Number.isFinite(l.total) ? `，${l.total} 格` : ''}），這裡沒有即時${what}資料${fare}。`;
 }
 
 export const parkingNearby = defineTool({
   name: 'parking_nearby',
   title: '附近停車場',
-  description: '依座標查詢附近路外停車場（600 公尺內）的剩餘車位與收費說明，有空位的排前面；每筆附開車導航連結 nav。台北市、新北市用市府開放資料，其他縣市用 TDX；有些縣市沒有資料時 noData。',
+  description: '依座標查詢附近路外停車場（600 公尺內）的剩餘車位與收費說明，有空位的排前面；每筆附導航連結 nav。vehicle 預設 car（汽車）；motor＝機車格（空位、格數、收費都是機車的；路邊機車格不在資料裡）。台北市、新北市用市府開放資料，其他縣市用 TDX；有些縣市沒有資料時 noData。',
   pack: PACK, tier: 'L1', card: 'parking',
-  input: { lat: T.lat, lon: T.lon },
+  input: { lat: T.lat, lon: T.lon, vehicle: z.enum(['car', 'motor']).optional().describe('汽車 car（預設）或機車 motor（「機車停車位」「停機車」）') },
   speak: parkingSpeak,
   async run(svc, a) {
-    const r = await svc.parking.nearby({ lat: a.lat, lon: a.lon });
+    const vehicle = a.vehicle === 'motor' ? 'motor' : 'car';
+    const r = await svc.parking.nearby({ lat: a.lat, lon: a.lon, vehicle });
     const lots = withNav(r.lots.map((l) => ({
       id: l.id, name: l.name, lat: l.lat, lon: l.lon, distanceM: l.distanceM,
       available: Number.isFinite(l.available) ? l.available : null, ...(Number.isFinite(l.total) && { total: l.total }), full: l.full === true,
       ...(l.fare && { fare: l.fare }), ...(l.address && { address: l.address }),
     })), 'driving');
-    const data = { lat: a.lat, lon: a.lon, radius: PARKING_RADIUS_M, lots, ...(r.noData && { noData: true }), ...(r.demo && { demo: true }) }; // 卡片 parking 契約
+    const data = { lat: a.lat, lon: a.lon, radius: PARKING_RADIUS_M, vehicle, lots, ...(r.noData && { noData: true }), ...(r.demo && { demo: true }) }; // 卡片 parking 契約
     const text = lots.length
-      ? clip([`附近 ${lots.length} 個停車場：`, ...lots.map((l) => `- ${l.name}（${fmtM(l.distanceM)}）：${l.available == null ? '空位不明' : l.full || l.available === 0 ? '已滿' : `剩 ${l.available} 位`}${l.fare ? `；${l.fare}` : ''}`)])
+      ? clip([`附近 ${lots.length} 個${vehicle === 'motor' ? '有機車格的' : ''}停車場：`, ...lots.map((l) => `- ${l.name}（${fmtM(l.distanceM)}）：${l.available == null ? '空位不明' : l.full || l.available === 0 ? '已滿' : `剩 ${l.available} 位`}${l.fare ? `；${l.fare}` : ''}`)])
       : parkingSpeak(data);
     return { data, text };
   },

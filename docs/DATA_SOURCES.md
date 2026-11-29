@@ -94,7 +94,9 @@
 
 `{City}` 由 `core/cities.js` 解析（`Taipei`、`NewTaipei`、`Taoyuan`、`Taichung`、`Tainan`、`Kaohsiung`…）；`{Operator}`：`TRTC` 台北、`TYMC` 桃園、`TMRT` 台中、`KRTC` 高雄。
 
-### 停車場（2026-11-23，自己開車；2026-11-29 起也給 `parking_nearby` 單獨查）
+### 停車場（2026-11-23，自己開車；2026-11-29 起也給 `parking_nearby` 單獨查，含機車格）
+
+- 機車格（2026-11-29 實測）：台北市清單 `totalmotor`（1,767 筆裡 395 筆有機車格、46 筆只收機車）、收費在 `payex` 的「機車：…」那一句；即時剩餘走 TDX `ParkingAvailability` 的 `Availabilities[].SpaceType === 2`（例：峨眉立體 1653 格剩 559）。新北市清單 `TOTALMOTOR`，即時空位只有汽車（`AVAILABLECAR`）。其他縣市 TDX 即時多半只有汽車（桃園只有 SpaceType 1），收費說明有機車價格才當作有機車格。路邊機車格不在這些資料裡。
 
 - `/basic/v1/Parking/OffStreet/CarPark/City/{City}?$spatialFilter=nearby(lat,lon,600)`：路外停車場（名稱、座標、地址、收費說明、有沒有即時空位）。靜態，存檔 1 天，快取鍵用目的地座標約 100 公尺一格。
 - `/basic/v1/Parking/OffStreet/ParkingAvailability/City/{City}?$filter=CarParkID in (...)`：剩餘車位（只查最近幾個有即時資料的），60 秒。

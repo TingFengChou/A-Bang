@@ -119,7 +119,7 @@
 
 ### ✅ `parking_nearby`（2026-11-29）
 
-輸入 `lat`, `lon`；輸出 `{ lat, lon, radius: 600, lots: [{ id, name, lat, lon, distanceM, available（null＝不知道）, total?, full, fare?, address?, nav }], noData?, demo? }`（卡片 `parking`）。600 公尺內最多 5 個，有空位的在前、知道沒空位的放後面；`nav` 是開車導航。資料同開車方案（`core/services/parking.js`：台北市、新北市用市府開放資料＋空位，其他縣市 TDX；`DATA_SOURCES.md` 停車場）。speak：「最近還有空位的是台北101停車場（127 公尺），剩 408 位；計時：小型車…」；都滿了、沒有即時空位、這一帶沒有資料各有一句。問法：「附近停車場還有空位嗎」「台北101附近好停車嗎」「哪裡可以停車」（意圖 `parking`，程式先於判斷層認，分類器會把它當成 YouBike）；「開車去 X」仍是行程。
+輸入 `lat`, `lon`, `vehicle?`（`car` 預設／`motor` 機車格，2026-11-29）；輸出 `{ lat, lon, radius: 600, vehicle, lots: [{ id, name, lat, lon, distanceM, available（null＝不知道）, total?, full, fare?, address?, nav }], noData?, demo? }`（卡片 `parking`）。600 公尺內最多 5 個，有空位的在前、知道沒空位的放後面；`nav` 是開車導航。資料同開車方案（`core/services/parking.js`：台北市、新北市用市府開放資料＋空位，其他縣市 TDX；`DATA_SOURCES.md` 停車場）。speak：「最近還有空位的是台北101停車場（127 公尺），剩 408 位；計時：小型車…」；都滿了、沒有即時空位、這一帶沒有資料各有一句。問法：「附近停車場還有空位嗎」「台北101附近好停車嗎」「哪裡可以停車」（意圖 `parking`，程式先於判斷層認，分類器會把它當成 YouBike）；「開車去 X」仍是行程。機車（`vehicle: 'motor'`）：「附近哪裡可以停機車」「機車停車位」「機車格」；只列有機車格的停車場，空位、格數、收費都換成機車的（台北市 TDX 即時 `Availabilities` 的 SpaceType 2；新北市只有 `TOTALMOTOR` 格數；其他縣市收費說明有機車價格才算有機車格）；路邊機車格不在資料裡，查不到時照實說。
 
 ## 5. 軌道與捷運
 

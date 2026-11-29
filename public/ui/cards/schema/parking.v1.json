@@ -9,6 +9,7 @@
     "lon": { "type": "number" },
     "radius": { "type": "integer", "minimum": 1 },
     "noData": { "type": "boolean" },
+    "vehicle": { "enum": ["car", "motor"] },
     "demo": { "type": "boolean" },
     "lots": {
       "type": "array",

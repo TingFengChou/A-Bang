@@ -28,6 +28,11 @@ export function fareOf(v) {
   if (s.length > 40) s = s.split(/[，,]/)[0].trim();
   return s.slice(0, 60);
 }
+/** 機車的收費（收費說明裡有「機車」又有價錢的那一句）：「…；機車：機車收費20元/次；機車月租300元/月」→「機車收費20元/次」 */
+export function motorFareOf(v) {
+  const part = str(v).split(/[。；;\n、，,]/).map((x) => x.trim()).find((x) => /機車/.test(x) && /元|免費/.test(x) && !/月租/.test(x));
+  return part ? part.replace(/^機車\s*[：:]\s*/, '').slice(0, 30) : '';
+}
 const carTotal = (v) => { const n = Number(v); return str(v) !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
 
 /** TWD97 座標（防禦：東距、北距寫反的換回來） */
@@ -47,32 +52,37 @@ function entranceOf(p) {
 
 /**
  * 台北市停車場一筆 → 正規化。座標：TWD97 換算與入口座標都有且相近 → 用入口（車子開進去的地方）；
- * 兩個差太多（資料有誤，2026-11-23 實測約一成）→ 不收；只有一個 → 用那一個。只收得下機車的（小型車 0 格）不收。
+ * 兩個差太多（資料有誤，2026-11-23 實測約一成）→ 不收；只有一個 → 用那一個。
+ * 機車（2026-11-29）：totalmotor＞0 的帶 motorTotal、motorFare；只收機車的（小型車 0 格）也收（汽車查詢時再濾掉）；汽機車都 0 格不收。
  */
 export function normTaipeiLot(p) {
   const id = str(p?.id);
   if (!id) return null;
   const total = carTotal(p.totalcar);
-  if (total === 0) return null;
+  const motorTotal = carTotal(p.totalmotor);
+  if (total === 0 && !(motorTotal > 0)) return null;
   const tw = fromTwd97(p.tw97x, p.tw97y);
   const en = entranceOf(p);
   if (tw && en && distanceM(tw.lat, tw.lon, en.lat, en.lon) > COORD_MISMATCH_M) return null;
   const pos = en || tw;
   if (!pos) return null;
-  const fare = fareOf(p.payex);
-  return { id, name: str(p.name) || id, ...pos, ...(str(p.address) && { address: str(p.address) }), ...(fare && { fare }), ...(total != null && { total }), live: true };
+  const fare = total === 0 ? '' : fareOf(p.payex);
+  const motorFare = motorTotal > 0 ? motorFareOf(p.payex) : '';
+  return { id, name: str(p.name) || id, ...pos, ...(str(p.address) && { address: str(p.address) }), ...(fare && { fare }), ...(total != null && { total }), ...(motorTotal > 0 && { motorTotal }), ...(motorFare && { motorFare }), live: true };
 }
 
-/** 新北市停車場一筆 → 正規化（只有 TWD97；座標 0 或不在台灣的不收；小型車 0 格不收） */
+/** 新北市停車場一筆 → 正規化（只有 TWD97；座標 0 或不在台灣的不收；汽機車都 0 格不收；機車沒有即時空位，只有格數） */
 export function normNtpcLot(p) {
   const id = str(p?.ID);
   if (!id) return null;
   const total = carTotal(p.TOTALCAR);
-  if (total === 0) return null;
+  const motorTotal = carTotal(p.TOTALMOTOR);
+  if (total === 0 && !(motorTotal > 0)) return null;
   const pos = fromTwd97(p.TW97X, p.TW97Y);
   if (!pos) return null;
-  const fare = fareOf(p.PAYEX);
-  return { id, name: str(p.NAME) || id, ...pos, ...(str(p.ADDRESS) && { address: str(p.ADDRESS) }), ...(fare && { fare }), ...(total != null && { total }), live: true };
+  const fare = total === 0 ? '' : fareOf(p.PAYEX);
+  const motorFare = motorTotal > 0 ? motorFareOf(p.PAYEX) : '';
+  return { id, name: str(p.NAME) || id, ...pos, ...(str(p.ADDRESS) && { address: str(p.ADDRESS) }), ...(fare && { fare }), ...(total != null && { total }), ...(motorTotal > 0 && { motorTotal }), ...(motorFare && { motorFare }), live: true };
 }
 
 /** 新北市剩餘車位：AVAILABLECAR（說明文件寫 AVAILABLE，兩個都收）；-9 或缺＝不知道 */
