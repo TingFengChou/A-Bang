@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色模式的小工具（ADR-0024）：中性黑灰底、淡薄荷字、琥珀提醒；文字對比 ≥ 4.5 -->
+<resources>
+    <color name="widget_bg_top">#1D1D20</color>
+    <color name="widget_bg_bottom">#121214</color>
+    <color name="widget_line">#2C2C30</color>
+    <color name="widget_chip">#222326</color>
+    <color name="widget_say">#222326</color>
+    <color name="widget_text">#F4F4F5</color>
+    <color name="widget_brand">#CCFBF1</color>
+    <color name="widget_warn">#FBBF24</color>
+    <color name="widget_muted">#A3A3AB</color>
+</resources>

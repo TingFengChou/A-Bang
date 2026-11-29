@@ -11,6 +11,15 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-30 D4 深色模式：Android 主畫面小工具、Android App 實際跟著手機深色
+- 做了：小工具「阿幫・今天」原本把淺色寫死在版面與底圖裡。顏色移到 `res/values/widget_colors.xml`（淺色，跟原本一樣）與 `res/values-night/widget_colors.xml`（深色：底 `#1D1D20`→`#121214`、框線 `#2C2C30`、字 `#F4F4F5`、淡薄荷 `#CCFBF1`、琥珀 `#FBBF24`），版面與三個底圖改用顏色資源；手機開深色模式時小工具自動跟著換
+- **實機發現**：Pixel 本來就開深色模式，但 App 還是淺色——Android WebView 的 `prefers-color-scheme` 不跟手機深色模式（DayNight 主題、`isLightTheme=false` 都試過）。改由原生外掛 `AbangSystem.appearance` 讀手機 `uiMode` 告訴網頁、手機切換時送 `appearance` 事件（`theme.js`），結果記在 `abang.sysDark` 給 `theme-boot.js` 下次開 App 第一個畫面用（不閃白）；`smoke:android` 加「外觀有沒有跟著手機」檢查（唯讀查手機 `cmd uimode night`，不改設定）
+- 測試：`test/theme.test.js` 新增：深色版每種文字顏色在每種底色上對比 ≥ 4.5、深色版每個顏色都有、版面與底圖沒有寫死的顏色、theme-boot 讀 `abang.sysDark`；Pixel 實機：App 是深色（黑底），smoke 全過
+- 文件：ADR-0024 第 6 點、PLAN.md（D4 ✅）、PROGRESS.md
+- App Functions 結合：小工具是 Android 的「系統入口」之一，深淺色跟系統一致
+- 下一個：H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-29 D3 深色模式：iPhone 啟動畫面
 - 做了：`scripts/build-icons.js` `renderSplash` 可以指定底色、字色、標誌放大；產生深色啟動圖（黑底、透明底的 Λ 前景放大 1.5 倍——跟 iPhone 深色圖示同一個做法——淡薄荷「Abang」）。`ios/App/App/Assets.xcassets/Splash.imageset` 加三張深色版（luminosity dark），系統深色時 iOS 自動用它。重跑圖示產生，其他圖檔沒有變
 - 測試：iOS 模擬器 `smoke:ios --build` 全過（素材目錄編譯沒問題）；npm test、e2e 不受影響

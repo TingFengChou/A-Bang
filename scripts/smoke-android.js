@@ -62,6 +62,13 @@ async function main() {
     await page.evaluate(() => globalThis.localStorage.setItem('abang.onboarded', '1'));
     await page.reload();
     await page.waitForSelector('#main', { timeout: 15000 });
+    // 深色模式（ADR-0024）：手機的深淺色（唯讀查詢，不改設定）＋ App 的外觀偏好 → App 有沒有跟著
+    const night = /yes/.test(adb('shell', 'cmd', 'uimode', 'night'));
+    await page.waitForFunction(() => globalThis.localStorage.getItem('abang.sysDark') !== null, null, { timeout: 5000 }).catch(() => {}); // 等原生 AbangSystem.appearance 回來（Android WebView 自己的 prefers-color-scheme 不跟手機）
+    const th = await page.evaluate(() => ({ theme: globalThis.document.documentElement.dataset.theme, pref: globalThis.localStorage.getItem('abang.theme') || 'system' }));
+    const wantTheme = th.pref === 'system' ? (night ? 'dark' : 'light') : th.pref;
+    if (th.theme !== wantTheme) fail(`外觀是 ${th.theme}，應該是 ${wantTheme}（手機${night ? '深色' : '淺色'}模式、偏好 ${th.pref}）`);
+    else console.log(`✓ 外觀：${th.theme === 'dark' ? '深色' : '淺色'}（手機${night ? '深色' : '淺色'}模式、偏好 ${th.pref === 'system' ? '跟著手機' : th.pref}）`);
     // 原生外掛都註冊了（專案內外掛要手動註冊，漏了不會報錯）
     const plugins = await page.evaluate(() => ['Geolocation', 'LocalNotifications', 'AbangEdgeAI', 'AbangSystem', 'AbangVision', 'AbangVoice', 'AbangHealth'].map((n) => [n, !!globalThis.Capacitor?.isPluginAvailable?.(n)]));
     for (const [n, ok] of plugins) ok ? console.log(`✓ 外掛 ${n}`) : fail(`外掛 ${n} 沒有註冊`);

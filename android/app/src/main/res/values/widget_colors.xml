@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主畫面小工具「阿幫・今天」的顏色（淺色）；深色在 values-night（ADR-0024：照 iPhone 深色圖示的黑灰、淡薄荷、琥珀） -->
+<resources>
+    <color name="widget_bg_top">#E3F2EF</color>
+    <color name="widget_bg_bottom">#FFFFFF</color>
+    <color name="widget_line">#CFE7E1</color>
+    <color name="widget_chip">#FFFFFF</color>
+    <color name="widget_say">#FFFFFF</color>
+    <color name="widget_text">#14201D</color>
+    <color name="widget_brand">#0F766E</color>
+    <color name="widget_warn">#B45309</color>
+    <color name="widget_muted">#5F6F6B</color>
+</resources>

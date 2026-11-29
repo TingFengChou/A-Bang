@@ -18,11 +18,32 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *   Android 拿不到使用者有沒有按儲存，所以回 opened。
  * - share（ADR-0021）：開系統分享選單（ACTION_SEND chooser），使用者自己選對象。
  *   JS 端：public/js/device-actions.js（內容由 core/device-actions.js 產生，不經模型）
+ * - appearance（ADR-0024）：手機現在是不是深色模式（只讀）。Android WebView 的 prefers-color-scheme 不會跟著手機深色模式，
+ *   所以由這裡告訴網頁；手機切換深淺色時送 appearance 事件。JS 端：public/js/theme.js
  * - setTodayWidget（2026-11-28）：首頁「今天」卡算好的幾句存給主畫面小工具「阿幫・今天」（AbangTodayWidget），只在打開 App 時更新。
  *   JS 端：public/js/today-widget.js
  */
 @CapacitorPlugin(name = "AbangSystem")
 public class AbangSystemPlugin extends Plugin {
+    private static boolean isDark(android.content.res.Configuration c) {
+        return (c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @PluginMethod
+    public void appearance(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("dark", isDark(getContext().getResources().getConfiguration()));
+        call.resolve(r);
+    }
+
+    @Override
+    protected void handleOnConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        JSObject r = new JSObject();
+        r.put("dark", isDark(newConfig));
+        notifyListeners("appearance", r);
+    }
+
     @PluginMethod
     public void setTodayWidget(PluginCall call) {
         android.content.SharedPreferences.Editor e = getContext().getSharedPreferences(AbangTodayWidget.PREFS, android.content.Context.MODE_PRIVATE).edit();
