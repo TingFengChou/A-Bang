@@ -2101,6 +2101,12 @@ test('深色模式（ADR-0024）：跟著手機的深色設定；設定頁可以
     await page.click('[data-theme-pref="dark"]');
     await page.reload();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '一律深色：重開也是深色（畫面畫出來前就決定）');
+    await page.goto(page.url().replace(/#.*$/, '#/'));
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.equal(await page.getAttribute('#hs', 'data-sky'), 'night', '深色模式：首頁天空一律夜色');
+    const cardBg = await page.evaluate(() => getComputedStyle(document.querySelector('#hs-card')).backgroundImage);
+    assert.match(cardBg, /rgb\(29, 29, 32\)/, '建議卡是深灰，不是奶油白');
+    await shot(page, 'dark-home');
     await page.goto(page.url().replace(/#.*$/, '#/agent?q=' + encodeURIComponent('台北車站到台北101怎麼去')));
     await page.waitForSelector('[data-card="trip"] .ab-option.best');
     const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-card="trip"] .ab-option.best')).backgroundColor);

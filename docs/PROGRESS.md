@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-29 D2 深色模式：首頁、阿幫的腦袋、Android 啟動畫面
+- 做了：首頁在深色模式下天空一律是夜色（`home.js` 依 `data-theme` 換 `data-sky`，手機切換深淺色時重畫），天空底改成接近黑的深藍黑、核心光暈改淡薄荷；「現在的建議」卡從奶油白改成中性深灰（淡薄荷字、琥珀強調；主按鈕改成淡薄荷底深色字）、有事問阿幫的格子、底部輸入列、其他建議面板、說明對話框都改深灰。阿幫的腦袋大卡片改中性深灰。Android 啟動畫面深色時黑底（`values-night/splash_colors.xml`、`styles.xml`，狀態列淺色圖示）
+- 測試：npm test 全過；e2e 深色模式加首頁（天空夜色、建議卡深灰；截圖 `dark-home`）
+- 文件：ADR-0024 第 6 點、PLAN.md（D2 ✅、D3 iOS 啟動畫面）、PROGRESS.md
+- App Functions 結合：Android 主畫面小工具與通知的深色版之後一起看（系統深色時跟著換）
+- 下一個：D3 iOS 啟動畫面深色版；H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-29 D1 深色模式（ADR-0024）
 - 做了：Austin：「Abang 在 iPhone 上的黑色系列很好看，我想整個都變成這個色系」（指 iPhone 深色模式的 App 圖示；什麼時候深色：跟著手機）。ADR-0024 取代「一律淺色」。`public/js/theme.js`（偏好：跟著手機／一律淺色／一律深色，`abang.theme`）、`theme-boot.js`（樣式表前同步載入，不閃白）、設定頁「顯示 → 外觀」。`app.css` `:root[data-theme="dark"]`：純黑底 `#000000`、卡片中性深灰 `#161618`、`--brand` 是圖示 Λ 的淡薄荷 `#ccfbf1`、品牌色底上的字 `--brand-ink`、琥珀 `--warn`（第一版深青綠底，Austin：「現在顏色還是很綠」「看一下 iPhone 上 App 黑色 icon 色系」→ 照 `icon-fg.svg` 改成中性黑灰）；新變數 `--warn-text`、`--teal-ink`、`--ask-*`、`--ok-ink`。卡片 `cards.css` 深色變數與 `--ab-surface`／`--ab-subtle`／`--ab-best`（建議方案、按鈕原本寫死白底）。問阿幫頁：阿幫問您（紫）、決策圖、交通方式顏色的深色版。原生：iOS 拿掉強制淺色、Android `DayNight`、狀態列跟著深色（`paintBars`）
 - 測試：npm test 1719 項全過（新增 `test/theme.test.js`；`a11y` 改成檢查深色每種文字顏色對比 ≥ 4.5）；e2e 171 項全過（新增深色模式：跟著手機、改一律淺色／深色、重開不閃白、卡片不是白底；原本「深色模式仍是淺色」改成「整個是深色」；截圖 `dark-settings`、`dark-agent`）
