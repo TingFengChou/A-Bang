@@ -20,8 +20,6 @@
 	<string>$(ABANG_HEALTHKIT)</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
-	<key>UIUserInterfaceStyle</key>
-	<string>Light</string>
   <key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>

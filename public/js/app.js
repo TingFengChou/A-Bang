@@ -1,4 +1,5 @@
 // App shell：hash router + 上方標題列 + 依頁面矩陣的底部（首頁自己的輸入列｜總覽頁輸入列｜內容頁「問阿幫」浮動鍵｜不放，tabs.js；ADR-0023）
+import { watchTheme, currentTheme, THEME_BG } from './theme.js';
 import { icons } from './icons.js';
 import { applyBigText } from './big-text.js';
 import { api, state } from './api.js';
@@ -72,6 +73,20 @@ root.innerHTML = `
   <button id="abang-fab" class="fab-key" type="button" aria-haspopup="dialog" aria-label="${zh('fab')}" hidden><span class="key-disc"><img src="/brand/abang-default.svg" alt=""><i class="fab-dot" aria-hidden="true"></i></span></button>
   <p id="abang-live" class="sr-only" aria-live="polite"></p>
   <dialog id="abang-sheet" class="abang-sheet" aria-labelledby="abang-sheet-title"><div class="sheet-head"><span class="sheet-grip" aria-hidden="true"></span><h2 id="abang-sheet-title" tabindex="-1" autofocus data-shell="sheetTitle">${zh('sheetTitle')}</h2><button type="button" class="btn small quiet sheet-full" data-shell="sheetFull">${zh('sheetFull')}</button><button type="button" class="icon-btn sheet-close" aria-label="${zh('sheetClose')}" data-shell-label="sheetClose"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div><div class="sheet-body"></div></dialog>`;
+
+/** 狀態列跟著天色與深色模式：首頁是深色天空、或深色模式時用淺色圖示（Capacitor 內建 SystemBars，不加依賴；網頁版換 theme-color；ADR-0023、ADR-0024） */
+let immersiveNow = false;
+function paintBars() {
+  const dark = currentTheme() === 'dark';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', immersiveNow ? '#05131B' : THEME_BG[dark ? 'dark' : 'light']);
+  const capNow = globalThis.Capacitor;
+  if (capNow?.isNativePlatform?.()) { // DARK＝深色底上的淺色圖示
+    const bars = { style: immersiveNow || dark ? 'DARK' : 'LIGHT' };
+    try { (capNow.Plugins?.SystemBars?.setStyle?.(bars) ?? capNow.nativePromise?.('SystemBars', 'setStyle', bars))?.catch?.(() => {}); } catch { /* 舊版沒有 SystemBars */ }
+  }
+}
+watchTheme();
+addEventListener('abang:theme', () => paintBars());
 
 const $ = (id) => document.getElementById(id);
 $('back').onclick = () => (history.length > 1 ? history.back() : (location.hash = '#/'));
@@ -198,13 +213,8 @@ function render() {
   asksBox.hidden = !(chrome === 'dock' && dockAsks(path));
   if (!asksBox.hidden) asksBox.innerHTML = `<span class="sd-askL">您可能想問</span>${homeAsks({ now: Date.now() }, null).slice(0, 4).map((a) => `<a class="sd-chip" href="${esc(a.href)}">${esc(a.q)}</a>`).join('')}`;
   document.documentElement.classList.toggle('home-sky', !!page.immersive); // 首頁「夜色與光」：外殼不畫標題列與分頁列（ADR-0023）
-  // 狀態列跟著天色：首頁是深色天空用淺色圖示，離開首頁還原（Capacitor 內建 SystemBars，不加依賴；網頁版換 theme-color）
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', page.immersive ? '#05131B' : '#f4f6f5');
-  const capNow = globalThis.Capacitor;
-  if (capNow?.isNativePlatform?.()) { // DARK＝深色底上的淺色圖示
-    const bars = { style: page.immersive ? 'DARK' : 'LIGHT' };
-    try { (capNow.Plugins?.SystemBars?.setStyle?.(bars) ?? capNow.nativePromise?.('SystemBars', 'setStyle', bars))?.catch?.(() => {}); } catch { /* 舊版沒有 SystemBars */ }
-  }
+  immersiveNow = !!page.immersive;
+  paintBars();
   const act = $('action'); act.hidden = true; act.onclick = null; act.classList.remove('on');
   // 首頁格子點進來的頁面：頁首（立體圖示＋說明＋動畫，page-hero.js）
   const heroId = page.hero?.({ params, query });

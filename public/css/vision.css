@@ -20,14 +20,14 @@
 .vision-dialog .vs-choice { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); font-size: 16px; text-align: left; cursor: pointer; }
 .vision-dialog .vs-choice svg { flex: none; width: 26px; height: 26px; color: var(--brand); }
 .vision-dialog .vs-choice:hover { background: var(--brand-soft); }
-.vision-dialog .vs-choice.vs-main { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
-.vision-dialog .vs-choice.vs-main svg { color: #fff; }
+.vision-dialog .vs-choice.vs-main { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 700; }
+.vision-dialog .vs-choice.vs-main svg { color: var(--brand-ink); }
 .vision-dialog .vs-choice.vs-main:hover { background: #0b5f58; }
 /* 看得懂哪三種：三格小卡（圖示＋名稱＋能做什麼） */
 .vision-dialog .vs-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; padding: 0; list-style: none; }
 .vision-dialog .vs-kinds li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 14px; background: var(--brand-soft); text-align: center; min-width: 0; }
 .vision-dialog .vs-kinds svg { width: 26px; height: 26px; color: var(--brand); }
-.vision-dialog .vs-kinds b { font-size: 14px; color: #0b4f49; }
+.vision-dialog .vs-kinds b { font-size: 14px; color: var(--teal-ink); }
 .vision-dialog .vs-kinds small { font-size: 12px; color: var(--muted); line-height: 1.35; }
 /* 手機：從下面升起的面板（拇指搆得到，不擋住整個畫面中間） */
 @media (max-width: 560px) {
@@ -38,7 +38,7 @@
 .vision-dialog .vs-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .vision-dialog .vs-acts .btn { min-height: 44px; }
 .vision-dialog .vs-saw { margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); }
-.vision-dialog .vs-saw b { display: block; color: #0b4f49; font-size: 14px; margin-bottom: 4px; }
+.vision-dialog .vs-saw b { display: block; color: var(--teal-ink); font-size: 14px; margin-bottom: 4px; }
 .vision-dialog .vs-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .vision-dialog .vs-facts li { padding: 3px 10px; border-radius: 999px; background: #fff; border: 1px solid #b9ddd7; font-size: 14px; }
 .vision-dialog textarea, .vision-dialog .vs-q { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 15px; background: var(--card); color: var(--text); }
@@ -54,7 +54,7 @@
 /* 「阿幫在看」：Λ＋琥珀核心＋軌道，外面一個對準框，掃描線上下掃 */
 .vs-look { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0 4px; text-align: center; }
 .vs-look svg { display: block; width: 132px; height: 132px; filter: drop-shadow(0 6px 16px rgba(15, 118, 110, .3)); }
-.vs-look b { font-size: 17px; color: #0b4f49; }
+.vs-look b { font-size: 17px; color: var(--teal-ink); }
 .vs-look small { font-size: 13px; color: var(--muted); }
 .vs-look .vs-orbit { transform-origin: 66px 64px; animation: vs-spin 1.4s linear infinite; }
 .vs-look .vs-core { transform-origin: 66px 78px; animation: vs-beat .5s ease-in-out infinite alternate; }
