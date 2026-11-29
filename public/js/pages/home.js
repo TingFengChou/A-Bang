@@ -4,6 +4,7 @@
 //   → 即時資料兩格 → 服務列（依時段排）＋全部服務 → 更多功能（只列這支手機做得到的）→ 底部「您可能想問」＋輸入列。
 // 舊首頁的功能都還在：功能對照表見規格 §2（今天卡 → 日期與天氣一行、範例問題 → 您可能想問、格子 → 服務列與全部服務、
 //   收藏 → 即時資料、AI 一行 → 金色頭腦、阿幫記得你 → 為何顯示此建議、散步小卡 → 散步建議情境）。
+import { currentTheme } from '../theme.js';
 import { TILE_COLOR } from '../registry.js';
 import { canMorph } from '../page-hero.js';
 import { icons } from '../icons.js';
@@ -147,7 +148,7 @@ export default {
       if (!main.isConnected) return;
       const { d, asks } = compute();
       ui.d = d;
-      root.dataset.sky = d.sky;
+      root.dataset.sky = currentTheme() === 'dark' ? 'night' : d.sky; // 深色模式：天空一律夜色（ADR-0024）
       paintDate(d);
       paintSignals(root, d);
       paintCard($('#hs-cc'), d, { demo: isDemo('transit') && !allDemo() }); // 全部都是示範：頂端橫幅已說，卡片不再標
@@ -248,6 +249,8 @@ export default {
     syncDemo();
     addEventListener('abang:banner', syncDemo);
     onCleanup(() => removeEventListener('abang:banner', syncDemo));
+    addEventListener('abang:theme', repaint); // 手機切換深淺色：天空跟著換
+    onCleanup(() => removeEventListener('abang:theme', repaint));
     const tick = setInterval(repaint, 60_000);
     const relayout = () => paintSignals(root, ui.d, true);
     addEventListener('resize', relayout);

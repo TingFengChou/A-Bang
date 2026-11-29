@@ -369,3 +369,34 @@ html.home-sky .abang-float { bottom: calc(env(safe-area-inset-bottom, 0px) + 138
 
 /* 桌面寬螢幕：同一欄置中（網頁優先；完整桌面版面另做） */
 @media (min-width: 768px) { .hs { padding-top: 24px; } .hs-stars { width: 100%; left: 0; margin-left: 0; } }
+
+/* 深色模式（ADR-0024）：照 iPhone 深色模式 App 圖示——天空一律是夜色、建議卡改成中性深灰（淡薄荷字、琥珀強調）；
+   白天的手機開深色模式時也是夜空（home.js 依 data-theme 把 data-sky 換成 night） */
+:root[data-theme="dark"].home-sky { --hs-brand: #ccfbf1; --hs-ink: #f4f4f5; --hs-sub: #c9c9cf; --hs-mute: #a3a3ab; --hs-mint: #222326; }
+[data-theme="dark"] .hs-card { background: linear-gradient(180deg, #1d1d20, #161618); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 28px 44px -22px rgba(0,0,0,.9); }
+[data-theme="dark"] .hs-card.warn { box-shadow: inset 0 0 0 1.5px rgba(249,115,22,.6), inset 0 1px 0 rgba(255,255,255,.08), 0 28px 44px -22px rgba(0,0,0,.9); }
+[data-theme="dark"] .hs-adj { color: #fbbf24; }
+[data-theme="dark"] .hs-stat { color: #86efac; }
+[data-theme="dark"] .hs-card.warn .hs-stat { color: #fdba74; }
+[data-theme="dark"] .hs-ar svg { color: #8b8b93; }
+[data-theme="dark"] .hs-seg { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
+[data-theme="dark"] .hs-seg button.on { color: #0b0b0c; box-shadow: none; }
+[data-theme="dark"] .hs-od, [data-theme="dark"] .hs-read { background: #1f1f22; border-color: #2c2c30; }
+[data-theme="dark"] .hs-card.warn .hs-read { background: #2a1d12; border-color: rgba(249,115,22,.5); }
+[data-theme="dark"] .hs-odA { border-top-color: rgba(204,251,241,.4); }
+[data-theme="dark"] .hs-odI { color: #0b0b0c; }
+[data-theme="dark"] .hs-cta { color: #0b0b0c !important; background: linear-gradient(180deg, #ffffff, #ccfbf1 62%, #a8ece0); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 10px 18px -8px rgba(204,251,241,.3); }
+[data-theme="dark"] .hs-cta .shine { background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent); }
+[data-theme="dark"] .hs-qk { border-color: #2c2c30; }
+[data-theme="dark"] .hs-qk.mine { background: #2a2417; border-color: #5c4a1a; }
+[data-theme="dark"] .hs-qk.mine svg { color: #fbbf24; }
+[data-theme="dark"] .hs-more li i { background: rgba(204,251,241,.12); }
+[data-theme="dark"] .hs-foot { border-top-color: rgba(255,255,255,.1); }
+[data-theme="dark"] .hs-mic { background: linear-gradient(180deg, #ffffff, #ccfbf1); color: #0b0b0c !important; }
+[data-theme="dark"] .hs-sheet { background: #161618; }
+/* 深色模式的天空：接近黑的深藍黑（照 iPhone 深色圖示的黑底；Austin「還是很綠」），地平線一點點微光 */
+html.home-sky[data-theme="dark"] body { background: #000 linear-gradient(180deg, #02060c 0%, #050b14 30%, #070d16 55%, #05080d 82%, #000 100%) fixed; }
+[data-theme="dark"] .hs-aura { background: radial-gradient(circle, rgba(204,251,241,.16) 0, rgba(204,251,241,.05) 36%, transparent 66%); }
+[data-theme="dark"] .hs-dock { background: linear-gradient(180deg, rgba(40,40,44,.92), rgba(24,24,27,.94)); border-color: rgba(204,251,241,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 16px 30px -12px rgba(0,0,0,.85); }
+[data-theme="dark"] .hs-panel { background: linear-gradient(180deg, #1d1d20, #141416); border-color: rgba(204,251,241,.2); }
+[data-theme="dark"] .hs-chip { background: rgba(36,36,40,.94); border-color: rgba(204,251,241,.2); }
