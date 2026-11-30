@@ -393,10 +393,10 @@ function withPicked(trip, picked) {
  * @param {object} svc createServices() 的結果
  * @param {object} body /api/v1/agent 的請求（會驗證）
  * @param {(e: object) => void} emit
- * @param {{ profileId?: string, now?: number, notice?: string, noticeEn?: string, mode?: 'demo'|'rules'|'edge' }} [opts] notice：模型額度用完（或防詐的模型暫時出錯）而降級時，在 status 後先說明（noticeEn：英文提問時的說法）；mode：rules＝地端模型的英文提問改由規則回答（資料照常是真的，不是示範）；
+ * @param {{ profileId?: string, now?: number, notice?: string, noticeEn?: string, mode?: 'demo'|'rules'|'nomodel'|'edge' }} [opts] notice：模型額度用完（或防詐的模型暫時出錯）而降級時，在 status 後先說明（noticeEn：英文提問時的說法）；mode：rules＝地端模型的英文提問改由規則回答（資料照常是真的，不是示範）；
  *   edge＝回答交給手機寫（ADR-0017）：最後送 answer_draft（程式版總結＋事實清單）而不是 text
  */
-export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date.now(), notice, noticeEn = "Today's AI quota is used up; answering in demo mode", judge, mode = 'demo' } = {}) {
+export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date.now(), notice, noticeEn = "Today's AI quota is used up; answering with built-in rules", judge, mode = 'demo' } = {}) {
   const req = validateRequest(body);
   const profile = getProfile(profileId);
   const edgeWrite = mode === 'edge' && wantsEdgeWrite(req, profile.id);

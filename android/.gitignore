@@ -99,3 +99,9 @@ app/src/main/assets/public
 app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
+
+# Kotlin 編譯暫存（gradlew 產生）
+.kotlin/
+# 正式版簽章金鑰檔一律放 repo 外面（docs/DEPLOY.md）；萬一放進來也不進版控
+*.jks
+*.keystore
