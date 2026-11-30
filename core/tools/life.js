@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { defineTool, T } from './define.js';
 import { UserError } from '../util.js';
+import { townNear } from '../services/places.js';
 import { DEPTS, PERIODS } from '../services/clinic.js';
 /** 清運時段（「17:06–17:09」）今天已經結束超過 10 分（台灣時間）；格式不對回 false */
 export function truckPassed(time, now = Date.now()) {
@@ -69,7 +70,7 @@ export const pharmacySearch = defineTool({
     let areaFrom = null;
     if ((lat == null) !== (lon == null)) throw new UserError('座標要同時給緯度和經度。');
     if (!a.area && lat != null) { // 「附近的藥局」：先從位置推估行政區（S16；最近的測站可能在隔壁區）
-      const d = await svc.weather.district({ lat, lon }).catch(() => null);
+      const d = (await svc.weather.district({ lat, lon }).catch(() => null)) || townNear({ lat, lon }); // 測站查不到（沒有氣象署授權碼、示範只有 17 區）：用最近的戶政事務所推估（F1）
       if (!d) throw new UserError('沒辦法從位置判斷在哪一區，請說縣市和鄉鎮區，例如「大安區的藥局」。');
       a.area = d.area;
       areaFrom = { by: 'location', station: d.station, distanceM: d.distanceM, demo: d.demo };
@@ -106,7 +107,7 @@ export const clinicSearch = defineTool({
     let areaFrom = null;
     if ((lat == null) !== (lon == null)) throw new UserError('座標要同時給緯度和經度。');
     if (!a.area && lat != null) { // 「附近有開的診所」：先從位置推估行政區（與藥局相同；最近的測站可能在隔壁區）
-      const d = await svc.weather.district({ lat, lon }).catch(() => null);
+      const d = (await svc.weather.district({ lat, lon }).catch(() => null)) || townNear({ lat, lon }); // 測站查不到（沒有氣象署授權碼、示範只有 17 區）：用最近的戶政事務所推估（F1）
       if (!d) throw new UserError('沒辦法從位置判斷在哪一區，請說縣市和鄉鎮區，例如「大安區的診所」。');
       a.area = d.area;
       areaFrom = { by: 'location', station: d.station, distanceM: d.distanceM, demo: d.demo };
