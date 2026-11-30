@@ -52,7 +52,7 @@
 | `metro_stations` | transit | L1 | — | ✅ ⚠️ |
 | `metro_live_board` | transit | L1 | `metro` | ✅ ⚠️ |
 | `metro_route` | transit | L1 | `metro-route` | ✅ |
-| `find_place` | transit | L1 | — | ✅（內建地標；TDX 地理編碼可用、尚未串接） |
+| `find_place` | transit | L1 | — | ✅（內建地標、捷運站、同名公車站牌、TDX 地標名稱轉座標、行政區） |
 | `traffic_status` | transit | L1 | — | ✅ ⚠️ |
 | `intercity_bus` | transit | L1 | `timetable` | ✅ ⚠️ |
 | `rail_fare` | transit | L1 | — | ✅ ⚠️ |
@@ -245,7 +245,7 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 | 資料 | 內建地標 `core/data/landmarks.json`（201 筆；車站類 `kind=station` 回 `source: 'station'`）；地理編碼：TDX `/advanced/V3/Map/GeoCode/Coordinate/Address/{地址}`、`/Markname/{地標}` 可用（2026-11-23 實測，`DATA_SOURCES.md` §5），尚未串接 |
 | 比對 | `normPlace()`：臺→台、去空白與括號、英文小寫，**不去「站」**（「西門站」≠「西門」）。分數：名稱或別名完全相同 3 → 以查詢開頭 2 → 互相包含 1（「我要去逢甲夜市」也能找到）；同分車站優先，再取名稱短的 |
 | 行政區（2026-11-28） | 地標找不到才查 `core/data/towns.json`（365 區，`node scripts/build-towns.js` 從內政部戶政事務所據點產生；代表點是那一區的戶政事務所，不是區的中心）：`{ name: '新北市新莊區', source: 'district', kind: 'district', approx: true }`；`resolvePoint` 的名稱加「（概略位置）」。查詢字以「區、鄉、鎮」結尾時區名優先（「大安區」不被大安站搶走）；全台不只一個的（中正區、大安區、東區）回全部，規則模式出題確認。規則模式也認得區名，但問路時地標優先（「中山」＝捷運中山站、「士林」＝士林夜市）；跟路名、日常用語撞的雙字短名（中山、信義、和平、成功…）要說「區、鄉、鎮」；後面接路、街、巷、站或前面是「捷運」的不算 |
-| 捷運站、同名公車站牌（2026-11-29 實機「捷運土城站到土城醫院多遠」） | 「X站」「捷運X站」「X捷運站」「捷運X」：地標找不到（或明講捷運）時查各捷運系統的車站（`metro.stations`），`name: '捷運土城站'`、`kind: 'station'`，同一站在兩個系統只列一次；「台北車站」「板橋車站」這種「車站」是火車站，照地標。地標、捷運站、區都沒有（或地標只對到一部分，「板橋高中」只對到「板橋」）時，用**完全同名的公車站牌**當概略位置（`transit.bus.stationsNamed`：只查預熱過的縣市站牌清單，不多打 TDX；同一個地方的兩側站牌取中心）：`kind: 'busstop'`、`approx: true`；`resolvePoint` 名稱加「（站牌位置）」，回答最後說「位置是用同名公車站牌估的」。示範服務的站牌名稱是隨機組的，`stationsNamed` 回空 |
+| 捷運站、同名公車站牌（2026-11-29 實機「捷運土城站到土城醫院多遠」） | 「X站」「捷運X站」「X捷運站」「捷運X」：地標找不到（或明講捷運）時查各捷運系統的車站（`metro.stations`），`name: '捷運土城站'`、`kind: 'station'`，同一站在兩個系統只列一次；「台北車站」「板橋車站」這種「車站」是火車站，照地標。地標、捷運站、區都沒有（或地標只對到一部分，「板橋高中」只對到「板橋」）時，用**完全同名的公車站牌**當概略位置（`transit.bus.stationsNamed`：只查預熱過的縣市站牌清單，不多打 TDX；同一個地方的兩側站牌取中心）：`kind: 'busstop'`、`approx: true`；`resolvePoint` 名稱加「（站牌位置）」，回答最後說「位置是用同名公車站牌估的」。示範服務的站牌名稱是隨機組的，`stationsNamed` 回空。**站牌也沒有時**（2026-11-30）：TDX 地標名稱轉座標（`core/services/geocode.js`，只收名稱包含查詢字的、取最短；`kind: 'geocode'`，名稱用使用者說的、附 `address`、`markName`；指定縣市不符不收；1 次額度、快取 7 天；示範查不到）——「板橋高中」不再配成板橋車站 |
 | 錯誤 | 空白查詢、無法辨識的 `city` → `UserError`；找不到回空陣列 |
 | 來源標示 | `source: '阿幫內建地標資料（座標為近似值）'`、`static: true` |
 | speak | 「「逢甲夜市」最符合的是逢甲夜市（臺中市）。」 |

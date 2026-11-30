@@ -369,7 +369,7 @@ export const railStations = defineTool({
 });
 
 const cityName = (c) => resolveCity(c)?.name || c;
-const KIND = { station: '車站', airport: '機場', landmark: '景點', market: '夜市商圈', school: '學校', hospital: '醫院', government: '機關', busstop: '同名公車站牌的位置（概略）', district: '行政區（概略）' };
+const KIND = { station: '車站', airport: '機場', landmark: '景點', market: '夜市商圈', school: '學校', hospital: '醫院', government: '機關', busstop: '同名公車站牌的位置（概略）', geocode: '地圖上的地標', district: '行政區（概略）' };
 
 export const findPlace = defineTool({
   name: 'find_place',
