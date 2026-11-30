@@ -36,6 +36,20 @@
 
 注意：伺服器啟動時會讀專案根目錄的 `.env`，但**不會蓋掉已經設定的環境變數**；在雲端沒有 `.env`，照平台設定。
 
+## 1.5 在另一台電腦部署
+
+部署（第 2 節）只需要指令列工具，任何一台電腦都可以；手機 App 的打包（第 3 節）建議回到原本的開發 Mac 做，因為 Android Studio、Xcode、簽章、裝置配對都已經在那台設好。
+
+| 步驟 | 在哪台 | 需要什麼 |
+|---|---|---|
+| 1. 開 Google Cloud 專案、開啟付款 | 任何瀏覽器 | Google 帳號（**Austin**） |
+| 2. 部署伺服器（第 2 節） | 另一台電腦 | `git`、[gcloud CLI](https://cloud.google.com/sdk/docs/install)（`gcloud auth login`）、`git clone` 這個 repo。**不需要** Node、Docker：`gcloud run deploy --source .` 在 Cloud Build 上建映像 |
+| 3. 放金鑰到 Secret Manager | 另一台電腦 | TDX、氣象署、環境部金鑰的值：從開發 Mac 的 `.env` 用密碼管理器帶過去。**不要**用 email、聊天、git 傳，也不要把 `.env` 檔複製進新 clone 的 repo（雲端不需要 `.env`） |
+| 4. 確認 `https://<網址>/healthz` | 任何電腦 | 應回 `"mode":"live","agent":"nomodel"` |
+| 5. 打包並安裝 App（第 3 節） | 原本的開發 Mac | 只要帶回第 4 步的網址 |
+
+另一台電腦如果也要打包 App：Node.js ≥ 20、`npm ci`；Android 要 Android Studio（附 JDK 與 SDK，跑 gradlew 前設 `JAVA_HOME`、`ANDROID_HOME`）；iPhone 只能在 Mac 上用 Xcode 建置。正式版簽章金鑰檔在哪台產生，就要從那台備份（之後每次更新都要用同一個金鑰檔）。
+
 ## 2. Google Cloud Run（建議）
 
 台灣機房（`asia-east1`）、固定的 `https://<服務>-<專案編號>.asia-east1.run.app` 網址。需要 Google Cloud 帳號、開啟付款（**Austin**）。預估每月約 US$10～20（1 台常駐、1 vCPU、1 GiB）。
