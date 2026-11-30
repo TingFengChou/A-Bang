@@ -83,11 +83,11 @@ async function metroHits(metro, q, systems) {
 /**
  * @param {{ metro?: { stations: Function }, metroSystems?: string[], bus?: { stationsNamed: Function } }} [deps] 有捷運服務時，地標找不到的「X站」「捷運X站」改查捷運站；再找不到用同名公車站牌（概略位置）
  */
-export function createPlaceServices({ metro = null, metroSystems = [], bus = null } = {}) {
+export function createPlaceServices({ metro = null, metroSystems = [], bus = null, geocode = null } = {}) {
   return {
     /**
      * @param {{ query: string, city?: string, limit?: number }} p
-     * @returns {Promise<Array<{ name: string, lat: number, lon: number, city: string, source: 'landmark'|'station'|'busstop'|'district', kind: string, approx?: boolean }>>}
+     * @returns {Promise<Array<{ name: string, lat: number, lon: number, city: string, source: 'landmark'|'station'|'busstop'|'geocode'|'district', kind: string, approx?: boolean }>>}
      */
     async find({ query, city, limit = MAX_RESULTS }) {
       const q = normPlace(query);
@@ -119,9 +119,13 @@ export function createPlaceServices({ metro = null, metroSystems = [], bus = nul
         const st = (await metroHits(metro, q, metroSystems)).filter((x) => !c || x.city === c.city);
         if (st.length) return [...st, ...marks.filter((m) => !st.some((x) => x.name === m.name))].slice(0, n);
       }
-      if ((!marks.length || weak) && bus?.stationsNamed && q.length >= 3 && !towns0.length) { // 地標、捷運站都沒有（或地標只對到一部分）：完全同名的公車站牌當概略位置（「土城醫院」「板橋高中」）
-        const g = await bus.stationsNamed({ name: query.trim(), city: c?.city }).catch(() => []);
+      if ((!marks.length || weak) && q.length >= 3 && !towns0.length) {
+        // 地標、捷運站都沒有（或地標只對到一部分）：完全同名的公車站牌當概略位置（「土城醫院」）
+        const g = bus?.stationsNamed ? await bus.stationsNamed({ name: query.trim(), city: c?.city }).catch(() => []) : [];
         if (g.length) return [...g.map((x) => ({ name: x.name, lat: x.lat, lon: x.lon, city: x.city, source: 'busstop', kind: 'busstop', approx: true })), ...marks].slice(0, n);
+        // 站牌也沒有：TDX 地標名稱轉座標（「板橋高中」→ 板橋高中地下停車場；只收名稱包含查詢字的，用 1 次額度、快取 7 天）
+        const m = geocode?.markname ? await geocode.markname(query.trim()).catch(() => null) : null;
+        if (m && (!c || cityNear(m) === c.city)) return [{ name: query.trim(), lat: m.lat, lon: m.lon, city: cityNear(m), source: 'geocode', kind: 'geocode', ...(m.address && { address: m.address }), markName: m.name }, ...marks].slice(0, n);
       }
       return marks.length ? marks : towns0.slice(0, n).map(asTown); // 地標找不到才用區（「去新莊」）
     },

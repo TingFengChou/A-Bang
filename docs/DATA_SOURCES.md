@@ -155,7 +155,7 @@
 
 1. ✅ 內建地標 `core/data/landmarks.json`（自建，201 筆：車站、機場、景點、夜市商圈、學校、醫院、機關；`verified: false`——座標為整理時的近似值，約百公尺等級，**待人工校對**，見 PLAN「Austin 待辦」）。
 2. 車站名稱：目前併在內建地標（`kind=station`）；TDX 車站 `StationPosition` 於 M1 驗證後可改為即時來源。
-3. 外部地理編碼（2026-11-23 實測可用，尚未串接）：TDX `/advanced/V3/Map/GeoCode/Coordinate/Address/{地址}`（「臺北市信義區市府路1號」→ 1 筆 `{ Address, Geometry: 'POINT (121.56378 25.03752)' }`，地址會被正規化成「台北市信義區西村里市府路1號」）、`/advanced/V3/Map/GeoCode/Coordinate/Markname/{地標}`（「台北101」→ 11 筆 `{ Name, Address, TEL, Geometry }`，第一筆是「中華電信台北101服務中心」，不是大樓本身——要自己挑名稱最接近的）。`Geometry` 是 WKT POINT（經度 緯度）。每次查詢算 1 次 TDX 額度，串接時要快取。TGOS 未評估。
+3. 外部地理編碼（2026-11-23 實測可用，尚未串接）：TDX `/advanced/V3/Map/GeoCode/Coordinate/Address/{地址}`（「臺北市信義區市府路1號」→ 1 筆 `{ Address, Geometry: 'POINT (121.56378 25.03752)' }`，地址會被正規化成「台北市信義區西村里市府路1號」）、`/advanced/V3/Map/GeoCode/Coordinate/Markname/{地標}`（「台北101」→ 11 筆 `{ Name, Address, TEL, Geometry }`，第一筆是「中華電信台北101服務中心」，不是大樓本身——要自己挑名稱最接近的）。`Geometry` 是 WKT POINT（經度 緯度）。每次查詢算 1 次 TDX 額度，串接時要快取。TGOS 未評估。**2026-11-30 串接 Markname**（`core/services/geocode.js`）：只在內建地標、捷運站、同名公車站牌都沒有（或地標只對到一部分）時才查；只收名稱包含查詢字的、取名稱最短的（不包含就當查不到）；結果（含查不到）快取 7 天；示範模式查不到。實測：「板橋高中」→ 板橋高中地下停車場（文化路1段25號）、「土城醫院」→ 新北市立土城醫院、「中山女高」→ 0 筆（改用同名公車站牌）。
 
 ## 5.1 內政部警政署 165 開放資料（✅ M7，免金鑰）
 
