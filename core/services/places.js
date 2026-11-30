@@ -30,6 +30,17 @@ export const TOWN_ITEMS = towns.items.map((t) => {
   const keys = [`${t.county}${t.town}`, `${countyShort(t.county)}${t.town}`, ...(short.length >= 2 ? [`${countyShort(t.county)}${short}`] : []), ...(only && suffix ? [t.town] : []), ...(only && short.length >= 2 && !COMMON_SHORT.has(short) ? [short] : []), ...(!suffix && only ? ['鄉', '鎮', '市'].map((x) => `${t.town}${x}`) : [])]; // 沒寫詞尾的：「成功鎮」「卑南鄉」也認
   return { name: `${t.county}${t.town}`, county: t.county, town: t.town, city: t.city, lat: t.lat, lon: t.lon, kind: 'district', keys: [...new Set(keys.map(normPlace))] };
 });
+/** 座標所在的區（推估）：最近的戶政事務所代表點（全台 365 區，`towns.json`）；20 公里內都沒有回 null（外海）。
+ *  沒有氣象署授權碼、測站查不到時的備援（2026-11-30 V 驗證 F1：台北以外的附近藥局、診所查不到） */
+export const TOWN_NEAR_MAX_M = 20_000;
+export function townNear({ lat, lon }) {
+  let best = null, bestD = TOWN_NEAR_MAX_M;
+  for (const t of TOWN_ITEMS) {
+    const d = distanceM(lat, lon, t.lat, t.lon);
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  return best && { county: best.county, town: best.town, area: best.name, station: `${best.name}戶政事務所附近`, distanceM: Math.round(bestD), demo: false, byTown: true };
+}
 /** 查詢字完全對得上的區（「新莊」「新北新莊」「新莊區」）；全台不只一個的（「中正區」「大安區」）回全部，讓同名流程出題 */
 export const townHits = (q) => { const hit = TOWN_ITEMS.filter((x) => x.keys.includes(q)); return hit.length ? hit : /[區鄉鎮]$/.test(q) ? TOWN_ITEMS.filter((x) => normPlace(x.town) === q) : []; };
 const asTown = (x) => ({ name: x.name, lat: x.lat, lon: x.lon, city: x.city, source: 'district', kind: 'district', approx: true });

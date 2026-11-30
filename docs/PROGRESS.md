@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-30 V 驗證 F1：台北以外的附近藥局、診所
+- 做了：F1 原本等 CWA 授權碼。座標轉行政區靠氣象署測站，沒有授權碼（示範站、CI、別人自架）時只有 17 個示範區，台北以外問附近藥局、診所回「沒辦法從位置判斷在哪一區」。`core/services/places.js` `townNear`：最近的戶政事務所代表點（`towns.json` 全台 365 區，20 公里內），`pharmacy_search`、`clinic_search` 在測站查不到時用它推估；有授權碼時照舊用測站
+- 測試：新增 `test/district-fallback.test.js`（台中、高雄、桃園、花蓮；外海回 null；示範服務下台中藥局、高雄診所查得到區）
+- 文件：PLAN.md（F1 已修）、PROGRESS.md
+- App Functions 結合：Siri「附近藥局」在台北以外也能用
+- 下一個：H6 實機驗收（Austin）
+- 卡住：無
+
 ## 2026-11-30 文件同步：深色模式
 - 做了：UX.md（原則 1、無障礙、啟動畫面與外觀設定）、README（App 段落）、docs/index.html（民眾網頁 agent）、CLAUDE.md 目前進度：把「一律淺色」改成深色模式跟著手機（ADR-0024）
 - 測試：只改文件
