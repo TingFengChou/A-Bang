@@ -47,7 +47,7 @@ export function languageNames(codes = [], lang = null) {
   return codes.map((c) => { try { return dn?.of(c) || c; } catch { return c; } });
 }
 
-const MODES = ['claude', 'local', 'demo'];
+const MODES = ['claude', 'local', 'demo', 'nomodel'];
 const SOURCES = ['device', 'embed', 'llm', 'rules'];
 
 /**
@@ -60,7 +60,7 @@ export function normalizeServerInfo(agent, last = null) {
   const out = {};
   const pick = (a) => {
     if (!a || typeof a !== 'object' || !MODES.includes(a.mode)) return null;
-    const model = a.mode === 'demo' ? undefined : clean(a.model, 80);
+    const model = a.mode === 'demo' || a.mode === 'nomodel' ? undefined : clean(a.model, 80);
     return { mode: a.mode, ...(model && { model }) };
   };
   const now = pick(agent);

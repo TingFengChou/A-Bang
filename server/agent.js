@@ -65,7 +65,7 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
     usage: (agentId = 'life') => ({ ...usageOf(agentId), budget, siteModelCalls: usageOf('*').modelCalls }),
 
     /** 目前的模式（claude／local／demo）與模型名稱 */
-    mode: provider ? { mode: provider.mode, model: provider.model } : { mode: 'demo' },
+    mode: provider ? { mode: provider.mode, model: provider.model } : { mode: svc.mode === 'live' ? 'nomodel' : 'demo' }, // nomodel：沒接 AI 模型、資料是真的（雲端先不用模型時；不說成「示範」）
 
     /**
      * 處理一個請求：先驗證（錯誤丟 UserError，由呼叫端回 400），再以 NDJSON 串流事件。
@@ -117,7 +117,8 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
           mode = provider.mode;
           await runModel(svc, body, emit, { provider, profileId: profile.id, judge, now: clock(), onModelCall: () => { u.modelCalls++; site.modelCalls++; } });
         } else {
-          await runDemo(svc, body, emit, { profileId: profile.id, judge, now: clock(), ...(provider && { notice: '今天的 AI 額度用完了，先用示範模式回答' }) });
+          if (!provider && svc.mode === 'live') mode = 'nomodel';
+          await runDemo(svc, body, emit, { profileId: profile.id, judge, now: clock(), ...(mode === 'nomodel' && { mode }), ...(provider && { notice: '今天的 AI 額度用完了，先用內建規則回答' }) });
         }
       } catch (e) {
         if (e instanceof TurnAborted) { failed = timedOut ? 'TurnTimeout' : 'ClientClosed'; return; } // 已經送過結束（逾時）或沒人收了（斷線）

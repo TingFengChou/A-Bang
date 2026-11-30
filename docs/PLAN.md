@@ -250,7 +250,7 @@ M0 基礎 ✅ ─▶ M2 Registry＋遠端 MCP ✅ ─▶ M3 交通完整版 ✅ 
 - [ ] M6-03 ⏸ 選用 Redis 快取（`REDIS_URL` 有設才啟用）（正式環境階段；需新增依賴；單一實例不需要）
 - [x] M6-04 無障礙：鍵盤、對比、`aria-live` 播報到站（2026-11-18：「跳到主要內容」、全站焦點框、分頁列 `aria-current`、toast `role=status`；`--off` 文字對比 3.1 → 5.0；修首頁範例問題白底白字；卡片常駐播報區（公車路線點開的站／即將進站、站牌最快 3 班、捷運最近 2 班），PWA 公車頁同樣播報，第一次不念、沒變不重念；4 項單元＋2 項 E2E）
 - [ ] M6-05 ⏸ Lighthouse PWA／Performance ≥ 90（正式環境階段；需新增 dev 依賴 `lighthouse`，或用 Chrome DevTools 手動跑）
-- [ ] M6-06 ⏸ 部署 Cloud Run 或 Zeabur，HTTPS 與自訂網域（正式環境階段。2026-11-19 地端部署驗證 ✅：`docker-compose.yml` 啟動、`/healthz`、網頁 agent 以地端 qwen3:8b 回答（約 18 秒、正確）、MCP 18 個 tools 與卡片資源）
+- [ ] M6-06 🧩 部署 Cloud Run（Zeabur 已停止營運），HTTPS 與自訂網域（2026-11-30 步驟寫在 `docs/DEPLOY.md`、正式環境設定本機實測 ✅，待 Austin 開 Google Cloud 帳號。2026-11-19 地端部署驗證 ✅：`docker-compose.yml` 啟動、`/healthz`、網頁 agent 以地端 qwen3:8b 回答（約 18 秒、正確）、MCP 18 個 tools 與卡片資源）
 - [x] M6-07 GitHub Pages 發布 `docs/`（`index.html`、原型）（2026-11-18：`.github/workflows/pages.yml`，推 main 且 docs 有變時發布；待 Austin 在 repo 設定啟用 Pages）
 
 驗收：公開 HTTPS 網址可用網頁 agent；Claude 自訂連接器可連；文件站上線。

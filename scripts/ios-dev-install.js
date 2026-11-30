@@ -5,6 +5,8 @@
 // 先決條件：Xcode 已登入 Apple 帳號；iPhone 已配對、解鎖、開啟開發者模式；本機 npm start（8787）。
 // 用法：IOS_DEV_TEAM=<Team ID> npm run ios:dev            （裝到第一支接上的 iPhone）
 //       IOS_DEV_TEAM=… IOS_DEVICE=<UDID> ABANG_API_BASE=http://192.168.1.10:8787 npm run ios:dev
+//       IOS_DEV_TEAM=… ABANG_API_BASE=https://abang-xxxx.asia-east1.run.app npm run ios:dev
+//         （連雲端伺服器的日常版，docs/DEPLOY.md：建 Release、不加本機網路設定；免費帳號每 7 天要重裝）
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -37,6 +39,9 @@ export const isLocked = (out) => /\bLocked\b|could not be, unlocked|device was n
 export const healthKitUnsupported = (out) => String(out).split('\n').some((l) => /error:/i.test(l) && /HealthKit|com\.apple\.developer\.healthkit/i.test(l)); // 只看錯誤行（建置過程也會印出 entitlement 內容）
 export const NO_HEALTHKIT = ['CODE_SIGN_ENTITLEMENTS=', 'ABANG_HEALTHKIT=NO'];
 
+/** API 位址是雲端（https）：建正式版設定、不需要本機網路權限；否則是同一個 Wi-Fi 上的開發伺服器 */
+export const isCloud = (base) => /^https:\/\//i.test(String(base || ''));
+
 function main() {
   const team = process.env.IOS_DEV_TEAM;
   if (!team) throw new Error('請設定 IOS_DEV_TEAM（Apple 開發團隊的 Team ID，在 Xcode → Settings → Accounts 可以看到）');
@@ -45,19 +50,21 @@ function main() {
   const ip = lanAddress();
   const base = process.env.ABANG_API_BASE || (ip && `http://${ip}:8787`);
   if (!base) throw new Error('找不到這台電腦的區域網路位址；請用 ABANG_API_BASE 指定');
-  console.log(`裝置 ${device}；App 連 ${base}（iPhone 要和這台電腦在同一個 Wi-Fi）`);
+  const cloud = isCloud(base);
+  const config = cloud ? 'Release' : 'Debug';
+  console.log(cloud ? `裝置 ${device}；App 連雲端 ${base}（${config}）` : `裝置 ${device}；App 連 ${base}（iPhone 要和這台電腦在同一個 Wi-Fi）`);
 
-  run('node', [root('scripts/build-app.js')], { env: { ...process.env, ABANG_API_BASE: base } });
+  run('node', [root('scripts/build-app.js')], { env: { ...process.env, ABANG_API_BASE: base, ...(cloud && { APP_RELEASE: '1' }) } });
   run('npx', ['cap', 'sync', 'ios'], { cwd: root('.') });
 
   const original = readFileSync(PLIST, 'utf8');
   const dd = process.env.IOS_DERIVED_DATA || `${tmpdir()}/abang-ios-dev`;
   try {
-    for (const c of ['Add :NSAppTransportSecurity dict', 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true', 'Add :NSLocalNetworkUsageDescription string 開發版：連到同一個 Wi-Fi 上的開發伺服器。']) {
+    if (!cloud) for (const c of ['Add :NSAppTransportSecurity dict', 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true', 'Add :NSLocalNetworkUsageDescription string 開發版：連到同一個 Wi-Fi 上的開發伺服器。']) {
       try { run(BUDDY, ['-c', c, PLIST]); } catch { /* 已經有了 */ }
     }
     console.log('建置中（幾分鐘）…');
-    const args = ['-project', 'App.xcodeproj', '-scheme', 'App', '-configuration', 'Debug', '-destination', `id=${device}`, '-derivedDataPath', dd, '-allowProvisioningUpdates', `DEVELOPMENT_TEAM=${team}`, 'CODE_SIGN_STYLE=Automatic'];
+    const args = ['-project', 'App.xcodeproj', '-scheme', 'App', '-configuration', config, '-destination', `id=${device}`, '-derivedDataPath', dd, '-allowProvisioningUpdates', `DEVELOPMENT_TEAM=${team}`, 'CODE_SIGN_STYLE=Automatic'];
     try {
       run('xcodebuild', [...args, 'build'], { cwd: root('ios/App') });
     } catch (e) {
@@ -72,11 +79,11 @@ function main() {
   } finally {
     writeFileSync(PLIST, original); // 還原：本機網路設定只給這次的開發版
   }
-  const app = `${dd}/Build/Products/Debug-iphoneos/App.app`;
+  const app = `${dd}/Build/Products/${config}-iphoneos/App.app`;
   run('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device, app]);
   try {
     run('xcrun', ['devicectl', 'device', 'process', 'launch', '--device', device, 'tw.abang.app']);
-    console.log('已安裝並啟動。第一次開會問「要尋找並連接本機網路上的裝置嗎」，請按允許。');
+    console.log(cloud ? '已安裝並啟動。' : '已安裝並啟動。第一次開會問「要尋找並連接本機網路上的裝置嗎」，請按允許。');
   } catch (e) {
     // iPhone 鎖著時無法自動開 App：已經裝好了，不算失敗
     if (isLocked(`${e.stdout || ''}${e.stderr || ''}`)) console.log('已安裝。iPhone 鎖著，沒有自動開啟：解鎖後點 Abang 就是新版。');

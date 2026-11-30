@@ -7,8 +7,8 @@ android {
         applicationId "tw.abang.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 100
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +16,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // 正式版簽章（docs/DEPLOY.md）：金鑰檔放 repo 外面，路徑與密碼從環境變數讀，不進版控。
+    // 沒設 ABANG_KEYSTORE 時正式版不簽（assembleRelease 產出 unsigned）；日常試用可改用 assembleDebug。
+    def releaseKeystore = System.getenv('ABANG_KEYSTORE')
+    signingConfigs {
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('ABANG_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ABANG_KEY_ALIAS') ?: 'abang'
+                keyPassword System.getenv('ABANG_KEY_PASSWORD') ?: System.getenv('ABANG_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseKeystore) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

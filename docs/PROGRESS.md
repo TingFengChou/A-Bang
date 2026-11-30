@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-11-30 上線前收尾：沒接模型的說法、部署說明、正式版打包
+- 做了：Austin 要先裝到日常手機試用（兩支都裝、先不用模型、Zeabur 已停止營運）。(1) 伺服器沒設模型而資料是真的時，agent 模式回 `nomodel`（不是 `demo`）：問阿幫頁底寫「由內建規則回答（這個伺服器沒有接 AI 模型）；資料照常是即時的」，阿幫的腦袋頁同步，不再說「示範模式」。(2) `docs/DEPLOY.md`：伺服器需求（1 GiB、固定 1 台、`TRUST_PROXY=1`、金鑰放 Secret Manager、不設模型）、Cloud Run 指令（asia-east1）、Fly.io 替代、App 打包連雲端網址；本機用正式環境設定實測：`nomodel`、交通生活資料 `live`、記憶體約 86 MB（剛啟動、單人）。(3) Android 正式版簽章從環境變數讀（金鑰檔放 repo 外面），版本 1.0.0（versionCode 100）；iOS 1.0.0；`npm run ios:dev` 網址是 https 時建 Release、打包成正式版、不加本機網路設定
+- 測試：新增 `test/nomodel.test.js`、`isCloud` 測試；用臨時金鑰檔建出已簽章的正式版 APK
+- 文件：DEPLOY.md（新）、PLAN.md、PROGRESS.md
+- App Functions 結合：不變；Siri、捷徑、小工具打開的都是同一個 App，改連雲端後出門也能用
+- 下一個：Austin 開雲端帳號後部署、裝到兩支手機；H6 實機驗收
+- 卡住：Google Cloud 帳號與付款（Austin）；F9 Android 備份要不要排除 WebView 資料（Austin）
+
 ## 2026-11-30 找地點最後一步：TDX 地標名稱轉座標
 - 做了：F12 的後續。內建地標、捷運站、同名公車站牌都沒有（或地標只對到一部分）時，問 TDX `/Map/GeoCode/Coordinate/Markname/{名稱}`（`core/services/geocode.js`）：只收名稱包含查詢字的、取名稱最短的（「台北101」第一筆是中華電信服務中心，不能直接拿第一筆），不包含就當查不到；結果含查不到快取 7 天（每次查詢 1 次額度）；示範版查不到（介面相同）。真實資料：「板橋高中」→ 板橋高中（原本配成板橋車站）、「中山女高」→ 同名公車站牌、「台北101」「土城醫院」照舊
 - 測試：新增 `test/geocode.test.js`（挑選規則、端點、太短不查、示範、找地點的順序與縣市過濾、地標對得上不用額度）

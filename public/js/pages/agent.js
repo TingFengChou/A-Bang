@@ -244,6 +244,7 @@ export default {
       local: (m) => `由地端模型（${m}）回答；對話只送到本站設定的模型伺服器。`,
       demo: () => '示範模式：規則式回答，不經 AI 模型。',
       rules: () => '這題由內建規則回答（英文提問、油價發票股市地震這類查數字的，地端模型還不穩）；資料照常是即時的。',
+      nomodel: () => '由內建規則回答（這個伺服器沒有接 AI 模型）；資料照常是即時的。',
       edge: () => '回答在手機上寫；伺服器只查資料、用程式排序，不經伺服器的 AI 模型。', // ADR-0017
     };
     // 裝置端 AI（ADR-0014）：在手機上判斷時，說明多一句（判斷不離開手機的模型，只送結果）
@@ -253,6 +254,7 @@ export default {
       local: (m) => `Answered by an on-premises model (${m}); the conversation only goes to this site's model server.`,
       demo: () => 'Demo mode: rule-based answers, no AI model.',
       rules: () => 'Answered by built-in rules; the data is still live.',
+      nomodel: () => 'Answered by built-in rules (no AI model on this server); the data is live.',
       edge: () => 'The answer is written on your phone; the server only looks up data and ranks options with code.',
     };
     const modeText = (e) => (e.lang === 'en' ? MODE_TEXT_EN : MODE_TEXT)[e.mode](e.model || '');
