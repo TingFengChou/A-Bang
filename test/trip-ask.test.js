@@ -43,3 +43,15 @@ test('回答：「搭捷運去台北101要多久」排行程並講幾分，不�
   assert.match(out, /約 \d+ 分/);
   assert.doesNotMatch(out, /往.+的車|進站中/);
 });
+
+test('「現在幾點了」直接說日期與時間（不回功能清單）', async () => {
+  const it = parseIntent('現在幾點了', { history: [], now: Date.parse('2026-12-05T00:27:00+08:00') });
+  assert.equal(it.clock, '12/5（六）00:27');
+  assert.match(await ask('現在幾點了'), /^現在是 \d{1,2}\/\d{1,2}（[日一二三四五六]）10:00（台灣時間）。$/);
+  assert.equal(parseIntent('307幾點來', { history: [] }).intent, 'bus_route');
+});
+
+test('火車票多少：查票價不是班次', () => {
+  for (const q of ['台北到花蓮火車票多少', '台北到台中高鐵票多少', '高鐵票多少']) assert.equal(at(q).fare, true, q);
+  assert.equal(at('台北到花蓮火車幾點').fare, undefined);
+});

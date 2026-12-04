@@ -208,19 +208,30 @@ export function lastFromTimetable(table, now = Date.now()) {
   const lane = (r) => `${r.lineId}|${r.direction}|${r.destId || r.dest}`;
   const marked = new Set((table || []).filter((r) => r.holiday === true).map(lane));
   const runs = (row) => (marked.has(lane(row)) && isNationalHoliday(ymd) ? row.holiday === true : !!row.days?.[wd]);
+  const cur = toMin(hhmm) + (early ? 24 * 60 : 0); // 同一個營運日的分鐘數（凌晨接在前一天 24:00 後面）
   const best = new Map();
   for (const row of table || []) {
     if (!runs(row)) continue;
     for (const t of row.times) {
       let m = toMin(t);
       if (m < AFTER_MIDNIGHT) m += 24 * 60;
-      const k = `${row.lineId}|${row.destId || row.dest}`;
+      // 同一條線同一個方向只留最晚的一班（區間車「往昆陽 19:39」不是那個方向的末班；2026-12-05 上線前走查）；沒有方向的資料照終點分
+      const k = row.direction != null ? `${row.lineId}|d${row.direction}` : `${row.lineId}|${row.destId || row.dest}`;
       if (!best.has(k) || m > best.get(k).m) best.set(k, { m, lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), time: t.length === 4 ? `0${t}` : t });
     }
   }
-  return [...best.values()].sort((a, b) => a.m - b.m).map(({ m: _m, ...x }) => x);
+  return [...best.values()].sort((a, b) => a.m - b.m).map(({ m, ...x }) => ({ ...x, ...(m < cur && { gone: true }) })); // gone：今天這一班已經開走
 }
 
+/** 末班車一句：還沒開走的先列；都開走了就照實說（半夜問「末班捷運幾點」，2026-12-05 上線前走查） */
+export function lastTrainsSay(station, list) {
+  const name = (x) => `${x.line || ''}往${x.destination} ${x.time}`;
+  const st = `${String(station || '').replace(/站$/, '')}站`; // 「台北車站」不寫成「台北車站站」
+  const left = list.filter((x) => !x.gone);
+  if (!left.length) return `${st}今天的末班車都開走了（最晚一班是${name(list.at(-1))}，依時刻表）；現在要出門可以叫車。`;
+  const gone = list.length - left.length;
+  return `${st}的末班車（依時刻表）：${left.slice(0, 4).map(name).join('、')}${gone ? `；另外 ${gone} 個方向今天的末班已經開走` : ''}。`;
+}
 /**
  * 依時刻表估各線各方向下一班（每個「路線＋終點」取最近的一班，60 分鐘內）。
  * 國定假日（台灣時間，core/holidays.js 內建清單）：這條線這個方向、這個終點的資料有 ServiceDay.NationalHolidays 時用標了國定假日的班表；資料沒標就照星期幾。

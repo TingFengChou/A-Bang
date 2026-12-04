@@ -5,7 +5,7 @@ import { distanceM, normName, UserError, shown } from '../util.js';
 import { TdxError } from '../tdx-client.js';
 import { resolvePoint } from '../services/places.js';
 import { withNav, navLinks } from '../nav.js';
-import { METRO_SYSTEMS, METRO_STATUS, metroStatusText, findMetroStation } from '../services/metro.js';
+import { METRO_SYSTEMS, METRO_STATUS, metroStatusText, findMetroStation, lastTrainsSay } from '../services/metro.js';
 import { trainGoesWay, stationKey, TRANSFER_MIN, REGION, regionSystems, linkedSystems, towardTrains } from '../metro-route.js';
 import { metroNetRoute } from '../services/metro-net.js';
 
@@ -54,7 +54,7 @@ export const metroLiveBoard = defineTool({
   },
   speak: (d) => {
     if (d.source === 'frequency') return d.headway ? `${d.station}：台中捷運沒有到站時間的開放資料，現在大約${headwaySay(d.headway)}一班。` : `${d.station}：台中捷運現在不在營運時間（約 06:00～24:00）。`;
-    if (d.lastTrains) return d.lastTrains.length ? `${d.station}的末班車（時刻表）：${d.lastTrains.slice(0, 4).map((x) => `往${x.destination} ${x.time}`).join('、')}。` : `${d.station}查不到時刻表的末班車資料。`;
+    if (d.lastTrains) return d.lastTrains.length ? lastTrainsSay(d.station.replace(/站$/, ''), d.lastTrains) : `${d.station}查不到時刻表的末班車資料。`;
     const t = d.trains.find((x) => x.etaMin != null);
     const lineSay = t?.line ? `${t.line}` : '';
     // 時刻表估算的班次（北捷即時到站只有進站中）：照實說「依時刻表約」
@@ -82,7 +82,7 @@ export const metroLiveBoard = defineTool({
       const way = towardTrains(data.trains, await svc.metro.lines({ system: sys }).catch(() => []) || [], data.station, a.toward);
       if (way) { data.trains = way; data.toward = a.toward; } else data.towardMissed = a.toward;
     }
-    const lastLines = data.lastTrains ? (data.lastTrains.length ? [`末班車（時刻表）：${data.lastTrains.map((x) => `${x.line || ''} 往 ${x.destination} ${x.time}`).join('、')}`] : ['末班車：查不到時刻表']) : [];
+    const lastLines = data.lastTrains ? (data.lastTrains.length ? [`末班車（時刻表）：${data.lastTrains.map((x) => `${x.line || ''} 往 ${x.destination} ${x.time}${x.gone ? '（今天已開走）' : ''}`).join('、')}`] : ['末班車：查不到時刻表']) : [];
     const text = data.source === 'frequency'
       ? `${METRO_SYSTEMS[data.system]} ${data.station}：${data.note}；${data.headway ? `現在約${headwaySay(data.headway)}一班` : '現在不在營運時間'}。`
       : data.trains.length
