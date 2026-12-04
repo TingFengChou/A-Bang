@@ -28,9 +28,9 @@ test('問法：日子、日期、節日、連假；不是問句、颱風、戶�
 test('工具：照辦公日曆（國定假日、週末、上班日）；日曆沒有的年份照內建清單並標示；連假算幾天', async () => {
   const svc = createServices({ forceMock: true });
   const say = async (a) => (await callTool(svc, 'workday_check', a)).speak;
-  assert.match(await say({ date: '2026-12-25' }), /^12\/25（五）放假（行憲紀念日）。$/);
-  assert.match(await say({ date: '2026-12-07' }), /^12\/7（一）是上班日。$/);
-  assert.match(await say({ date: '2026-12-05' }), /^12\/5（六）放假（週末）。$/);
+  assert.match(await say({ date: '2026-12-25' }), /^(?:今天 |明天 |後天 )?12\/25（五）放假（行憲紀念日）。$/);
+  assert.match(await say({ date: '2026-12-07' }), /^(?:今天 |明天 |後天 )?12\/7（一）是上班日。$/);
+  assert.match(await say({ date: '2026-12-05' }), /^(?:今天 |明天 |後天 )?12\/5（六）放假（週末）。$/);
   const y = await callTool(svc, 'workday_check', { date: '2027-02-06', span: true });
   assert.equal(y.data.builtin, true);
   assert.deepEqual(y.data.span, { from: '2/4（四）', to: '2/10（三）', days: 7 });

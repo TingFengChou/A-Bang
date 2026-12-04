@@ -313,7 +313,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.intent === 'trip') {
     const trip = results.plan_trip?.[0];
     const bestOpt0 = trip?.data?.options?.find((o) => o.id === trip.data.best);
-    const asked = it.askWhat && bestOpt0 ? (it.askWhat === 'cost' ? `「${bestOpt0.name}」${bestOpt0.cost ? `約 ${bestOpt0.cost} 元` : '不用錢'}${bestOpt0.minutes ? `、${bestOpt0.minutes} 分` : ''}。`
+    const asked = it.askWhat && bestOpt0?.name && (it.askWhat !== 'time' || bestOpt0.minutes) ? (it.askWhat === 'cost' ? `「${bestOpt0.name}」${bestOpt0.cost ? `約 ${bestOpt0.cost} 元` : '不用錢'}${bestOpt0.minutes ? `、${bestOpt0.minutes} 分` : ''}。`
       : it.askWhat === 'when' ? `現在出發、坐「${bestOpt0.name}」約 ${bestOpt0.arriveAt || '—'} 到；要幾點前到可以跟我說（例如「9 點前要到」），我幫您算幾點出門。`
         : `「${bestOpt0.name}」約 ${bestOpt0.minutes} 分${bestOpt0.arriveAt ? `（${bestOpt0.arriveAt} 到）` : ''}。`) : ''; // 追問時間、票價、幾點出門：先回答問的（PM 第二輪 #3）
     const synth = !it.departTime && !it.arriveBy && it.tomorrow && trip?.data?.departAt ? `（${dayWord(it)} ${trip.data.departAt} 出發算的；要改時間跟我說幾點。）` : ''; // 「明天去台北101」沒說幾點：說清楚用幾點算的（PM 第二輪審查）

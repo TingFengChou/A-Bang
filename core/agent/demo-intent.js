@@ -276,6 +276,9 @@ function lastTrip(history, saved) {
 const HERE_SAID = /^[你您]就在.{1,20}附近，不用排路線|^You're already at /;
 // 改交通方式要有明確的改換字眼（「坐」「搭」「騎」單獨出現不算：「搭 307 到哪了」是查公車）
 const CHANGE_WORD = /改|換|那.*呢|的話(?:呢|咧)?|還是|不要|不坐|不搭|^那(?:麼)?\s*(?:坐|搭|騎|叫|走路)/; // 「那坐公車要多久」（行程後）＝改坐公車
+/** 新的行程句子裡問時間、問錢（parseIntent 補 askWhat）；「幾點出門」要有到達時間才算得出，不在這裡 */
+const TRIP_TIME_ASK = /要多久|多久\s*(?:啊|呢|咧)?\s*[?？]?$|多久(?:會|能|可以)?到|花多久|要花多少時間|要多少時間|多長時間|幾分鐘(?:會|能|可以)?到|要幾分鐘/;
+const TRIP_COST_ASK = /多少錢|票價|車資|費用多少|多貴|幾塊錢?/;
 /** 排好行程後問時間、票價、幾點出門（只有這句、沒有地名） */
 const FOLLOW_ASK = /^(?:那|請問)?\s*(?:總共|大概|大約)?\s*(?:要多久|要花多久|多久會到|花多久|要多少時間|幾分鐘|票價(?:多少)?|多少錢|要多少錢|車資(?:多少)?|費用|多貴|幾塊|幾點出門(?:比較好)?|幾點出發(?:比較好)?|什麼時候出門(?:比較好)?)\s*(?:啊|呢|咧|嗎)?\s*[?？]?$/;
 /** 排好行程後只換日子（「明天呢」「那明天早上呢」「禮拜六咧」） */
@@ -787,6 +790,12 @@ export function parseIntent(text, ctx) {
     const d = rawDestOf(String(text || '').trim(), it.places || []);
     if (d) it = { ...it, intent: 'trip', from: null, to: d.to, bare: undefined, ambig: undefined };
   }
+  // 第一句就問「要多久」「多少錢」（「騎機車去台北101要多久」）：跟排好行程後的追問一樣，總結先回答問的（2026-12-04 上線前走查：原本只說「照您說的選騎機車」、沒說幾分）
+  if (it?.intent === 'trip' && !it.askWhat && !it.distAsk && it.to) {
+    const q = String(text || '');
+    const w = TRIP_COST_ASK.test(q) ? 'cost' : TRIP_TIME_ASK.test(q) ? 'time' : null;
+    if (w) it = { ...it, askWhat: w };
+  }
   // 前面說過的「人」的狀況（腳不方便、帶長輩、帶小孩、帶行李）是同一個人、同一趟：新的行程也算進去（P3-3；「重來」之後不算）
   // 只看最近兩句；這一句是幫別人問（朋友、他、不帶…）或說要重來就不帶
   if (it?.intent === 'trip' && ctx?.history?.length && !OTHER_PERSON.test(String(text)) && !/^(?:重來|重新開始|從頭)/.test(String(text).trim())) {
@@ -1102,7 +1111,9 @@ function parseIntentRaw(text, ctx) {
     const r = SAID_BUS_ROUTE.exec(said)?.[1];
     if (r) return { ...base, intent: 'bus_route', route: r, followUp: true };
   }
-  const route = BUS_ROUTE.exec(s)?.[1] || BUS_WAIT.exec(s)?.[1] || BUS_ROUTE_TRAFFIC.exec(s)?.[1]; // 「我在等939」（S8）；「307 路況」是查 307
+  const route0 = BUS_ROUTE.exec(s)?.[1] || BUS_WAIT.exec(s)?.[1] || BUS_ROUTE_TRAFFIC.exec(s)?.[1]; // 「我在等939」（S8）；「307 路況」是查 307
+  // 「去台北101多久」：數字是要去的地名的一部分，不是公車 101（「101 多久」照舊是公車；2026-12-04 上線前走查）
+  const route = route0 && places.some((p) => String(p).endsWith(route0) && new RegExp(`(?:去|到|往|前往)\\s*[^\\s\\d]*${route0}(?!\\d)`).test(s)) ? null : route0;
   // 一句兩件事（「等等會不會下雨？順便看 307 還要多久」）：查公車也看天氣（P2-2）
   if (route && !/從.+到/.test(s)) return { ...base, intent: 'bus_route', route, ...(WEATHER_WORD.test(s) && { alsoWeather: true }) };
   // 生活服務接著問另一個地方（「附近哪裡可以領慢箋」→「那板橋車站那邊呢」）：同一個服務、換地點（P2-8）
@@ -1261,6 +1272,8 @@ function metroOf(s, places, base, { loose = false } = {}) {
   const t = s.replace(METRO_SYS_ALL, '捷運'); // 「高雄捷運美麗島下一班」→「捷運美麗島下一班」
   const ask = METRO_ASK.test(t), last = LAST_ASK.test(t);
   if (places.length >= 2 && OD_SAID.test(t) && !ask && !last) return null; // S6：從 A 坐捷運到 B
+  // 「搭捷運去台北101要多久」：問的是坐捷運到那裡的時間（行程），不是查某一站的下一班（2026-12-04 上線前走查）
+  if (places.length && /(?:去|到|往|前往)\s*[一-龥A-Za-z0-9]{2,}/.test(t) && /多久|幾分鐘/.test(t) && !/下一班|到站|來了沒|什麼時候來|還要等|收班|還有車|末班|首班|班距|誤點|延誤/.test(t)) return null;
   const more = { ...(system && { system }), ...(last && { last: true }) };
   const metroWord = /捷運|MRT/i.test(t);
   // 地標庫的捷運站（「中山站下一班」「高雄捷運美麗島下一班」）
