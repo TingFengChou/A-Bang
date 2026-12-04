@@ -689,6 +689,8 @@ async function railOption(svc, system, from, to, straight, depart) {
   const o = nearestStation(stations, from), d = nearestStation(stations, to);
   if (!o || !d) return { none: { kind: 'none', why: `起點或目的地 ${LIMITS.railAccessMaxM / 1000} 公里內沒有車站`, whyEn: `No station within ${LIMITS.railAccessMaxM / 1000} km of the start or destination` } };
   if (normName(o.name) === normName(d.name)) return { none: { kind: 'near', why: '起點和目的地最近的車站是同一站', whyEn: 'Same station at both ends' } };
+  // 高鐵不順路（「西門去九份」：台北坐一站到南港、再走 20 公里）：到站與出站的直線加起來比這段路的六成還遠就不列（台鐵市區短程在下面另外估）（2026-12-05 走查）
+  if (system === 'THSR' && o.d + d.d >= straight * 0.6) return { none: { kind: 'none', why: '高鐵站離起點或目的地太遠，坐高鐵不順路', whyEn: 'The HSR stations are too far from the start or destination to help' } };
   const a1 = access(from, o, o.d);
   let a2 = access(d, to, d.d);
   // 台鐵市區短程（8 公里內）或車站不順路（到站的路加起來比這段路的六成還遠）：照樣列出讓分數決定，但不查時刻表（省 TDX 額度），時間與票價估算

@@ -36,25 +36,31 @@ export const weatherNow = defineTool({
 /** 2026-01-05 → 1/5（一） */
 const dayLabel = (date) => { const [y, m, d] = date.split('-').map(Number); return `${m}/${d}（${'日一二三四五六'[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}）`; };
 
+/** 預報的哪一段：「明天 12/6（日）」「明天下午 12/6（日）」「今天下午」「今天稍晚」 */
+const fcWhen = (d) => (d.day === 'today' ? `今天${d.period || '稍晚'}` : `明天${d.period || ''} ${dayLabel(d.date)}`);
 export const weatherTomorrow = defineTool({
   name: 'weather_tomorrow',
   title: '明天天氣',
-  description: '查座標所在鄉鎮明天（台灣時間）的天氣預報：降雨機率 pop（明天各時段最高）、最低／最高溫 minT／maxT、天氣現象 wx。使用者問「明天會下雨嗎」「明天要帶傘嗎」時用這個（weather_now 只有現在）。地名先用 find_place 轉座標。',
+  description: '查座標所在鄉鎮明天（台灣時間）的天氣預報：降雨機率 pop（明天各時段最高）、最低／最高溫 minT／maxT、天氣現象 wx。使用者問「明天會下雨嗎」「明天要帶傘嗎」時用這個（weather_now 只有現在）。問今天稍晚（「今天下午會下雨嗎」「晚上會冷嗎」）時 day=today、period 填那個時段。地名先用 find_place 轉座標。',
   pack: 'weather', tier: 'L1',
   source: '中央氣象署', demoNote: '【示範資料：尚未設定中央氣象署授權碼，以下非真實預報】',
   modeOf: (svc) => svc.weatherMode,
-  input: { lat: T.lat, lon: T.lon },
+  input: {
+    lat: T.lat, lon: T.lon,
+    day: z.enum(['today', 'tomorrow']).optional().describe('today＝今天還沒過的時段；沒填是明天'),
+    period: z.enum(['上午', '下午', '晚上']).optional().describe('只看那個時段（上午 6～12 時、下午 12～18 時、晚上 18～24 時）'),
+  },
   speak: (d) => {
     const where = [d.county, d.town].filter(Boolean).join('') || '那一帶';
     const t = d.minT != null && d.maxT != null ? `，${d.minT}～${d.maxT}°C` : '';
     const pop = d.pop != null ? `，降雨機率 ${d.pop}%` : '';
     const p = d.dayPop ?? d.pop; // 帶傘看白天
     const umbrella = p >= 50 ? '，記得帶傘' : p >= 30 ? '，包包放把折傘比較保險' : '';
-    return `明天 ${dayLabel(d.date)} ${where}${d.wx ? d.wx.replace(/（示範）$/, '') : ''}${t}${pop}${umbrella}。`;
+    return `${fcWhen(d)} ${where}${d.wx ? d.wx.replace(/（示範）$/, '') : ''}${t}${pop}${umbrella}。`;
   },
   async run(svc, a) {
     const data = await svc.weather.tomorrow(a);
-    return { data, text: `明天 ${data.date} ${[data.county, data.town].filter(Boolean).join('')}：${data.wx ?? '—'}，${data.minT ?? '—'}～${data.maxT ?? '—'}°C，降雨機率 ${data.pop ?? '—'}%` };
+    return { data, text: `${fcWhen(data)}（${data.date}） ${[data.county, data.town].filter(Boolean).join('')}：${data.wx ?? '—'}，${data.minT ?? '—'}～${data.maxT ?? '—'}°C，降雨機率 ${data.pop ?? '—'}%` };
   },
 });
 

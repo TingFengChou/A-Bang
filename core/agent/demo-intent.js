@@ -5,7 +5,7 @@ import { findGovLinks } from '../services/govlinks.js';
 import { deptOf } from '../services/clinic.js';
 import { whenOf } from '../when.js';
 import { nextHoliday, twDate } from '../holidays.js';
-import { LANDMARKS, normPlace, TOWN_ITEMS } from '../services/places.js';
+import { LANDMARKS, normPlace, TOWN_ITEMS, townHits } from '../services/places.js';
 import { nextInvoiceDraw } from '../services/life.js';
 import { nowTW, distanceM } from '../util.js';
 import { destToken, lookupToken, isAirportName, railStationAnswer } from './clarify.js';
@@ -18,7 +18,7 @@ const STATE_WORDS = [
   ['rush', /趕|來不及|快一點|最快|比較快|快點到|越快越好|遲到/], // 「我快遲到了」最常見（腦袋審查 #6）
   ['luggage', /行李|大包小包/],
   ['budget', /省錢|便宜|最省/],
-  ['lessWalk', /不想走|少走|不用走|不要走太多|走不動|腳痛|輕鬆/],
+  ['lessWalk', /不想走|少走|不用走|不要走太多|走不動|腳痛|輕鬆|(?<!能)不能走(?!高速|國道)|沒辦法走(?!高速|國道)|走不了|不太能走/], // 「我不能走太多路」；「我能不能走路去」「不能走高速公路」不算（審查）（2026-12-05 走查）
   ['elder', /長輩|老人家|阿公|阿嬤|爺爺|奶奶|外公|外婆|年紀大/],
   ['kids', /小孩|小朋友|帶(?:著)?孩子|嬰兒|寶寶|娃娃車/],
   ['mobility', /輪椅|行動不便|行動不方便|腳不方便|腳不好|拐杖|身障|腳受傷|骨折/],
@@ -60,7 +60,7 @@ export function partyOf(s) {
   return Number.isInteger(n) && n >= 1 && n <= 20 ? n : null;
 }
 /** 公車路線後面的說法（BUS_ROUTE 與數字地名共用：「101 多久」是公車不是台北101） */
-const BUS_ASK = '公車|到哪|來了|還要|什麼時候|幾分|怎麼還沒|還沒來|多久|要等|來了沒|快到了沒|在哪|幾點(?:會)?來|末班|最後一班|收班'; // 「307 幾點來」（P5-4）；「307 末班車幾點」（真實資料健檢 2026-11-22）
+const BUS_ASK = '公車|到哪|來了|還要|什麼時候|幾分|怎麼還沒|還沒來|多久|要等|來了沒|快到了沒|在哪|幾點(?:會)?來|末班|最後一班|收班|下一(?:班|台|部)'; // 「307 幾點來」（P5-4）；「307 末班車幾點」（真實資料健檢 2026-11-22）；「紅30 下一班」（2026-12-05 走查）
 const BUS_ROUTE = new RegExp(`(?:^|[^\\d])(${ROUTE_NO})(?:\\s*(?:號|路)?\\s*(?:公車)?\\s*還?\\s*(?:${BUS_ASK}))`); // 口語：「307 怎麼還沒來」「307 多久」（P2-1）；「307還多久」（PM 第三輪 #5）
 /** 在等某一路公車（「我在等939」「等 939 公車」）：沒有問法也是查那一路（真實資料健檢 S8）；「等 20 分鐘」「等 3 個人」不算 */
 const BUS_WAIT = /(?:^|(?<=[我在正還就站牌邊]))等\s*(?:公車\s*)?([紅藍綠棕橘小幹]?\d{1,4}[區副]?)(?!\d)(?!\s*(?:分|秒|小時|鐘|個|人|天|年|點|樓|元|塊|%|％))(?!\s*號(?!\s*(?:公車|的車|[，,。.!！?？～~]|$)))\s*(?:號|路)?\s*(?:公車|的車)?/; // 「我在台北車站等307」算；「我等3號發薪」「等 5 號再說」「等2號窗口」不算（PR #127 審查）
@@ -110,7 +110,7 @@ const LIFE_WORDS = [
   ['quake', /地震|震度|震央/],
   ['pharmacy', PHARMACY_WORD], // 「領慢箋」是長輩最常找藥局的原因（P2-8）
   ['garbage', /垃圾車|倒垃圾|收垃圾/],
-  ['aqi', /空氣品質|空品|空氣(?:好|差|不好|怎樣|如何)|AQI|PM\s*2\.?5|空汙|空污|霧霾|要不要戴口罩/i],
+  ['aqi', /空氣品質|空品|空氣(?:好|差|不好|怎樣|如何)|(?<!新鮮|清新|冷|呼吸|吸)空氣\s*(?:呢|咧)?\s*[？?]?$|AQI|PM\s*2\.?5|空汙|空污|霧霾|要不要戴口罩/i],
 ];
 /** 找停車場（2026-11-29）：停車場、車位、停車格、好不好停車；YouBike 的「空位」不算（有單車字就是 YouBike）；「開車去 X」是行程 */
 const PARKING_WORD = /停車場|停車位|停車格|(?:好|有|哪裡|哪邊|附近|可以|方便|能|怎麼|要)停(?:機)?車|停車(?:方便|容易|好停)|車位|機車格|(?:哪裡|哪邊|好不)好停|好停(?:嗎|嗎？|\?|？)|(?:^|[一-龥A-Za-z0-9])停(?:機)?車\s*(?:(?:呢|咧)\s*)?[？?]?$/; // 「西門町停車」「國父紀念館怎麼停車」「101附近哪裡好停」（2026-11-29 驗證）
@@ -148,15 +148,17 @@ export function stopListOf(s, places = []) {
  * （找地點會查捷運站、同名公車站牌）。只認這幾種問法，代名詞、常用地點、時間詞不算地名 */
 const RAW_OD = /^(?:請問|我想知道|想問)?\s*(?:從)?\s*([^\s，,。？?到至→]{2,14}?)\s*(?:到|至|→)\s*([^\s，,。？?]{2,14}?)\s*(?:有|大概|大約|要)?\s*(多遠|多少公里|幾公里|距離多少|要?多久|多少時間|怎麼去|怎麼走|怎麼坐|怎麼搭)\s*[？?。]?$/;
 const RAW_DEST = /^(?:請問|我要|我想|想)?\s*(?:去|到)?\s*([^\s，,。？?]{3,14}?)\s*(?:要)?(?:怎麼去|怎麼走|怎麼坐|怎麼搭)\s*[？?。]?$/;
-const NOT_RAW = /^(?:我|你|他|這|那|家|公司|學校|現在|今天|明天|後天|早上|中午|下午|晚上|附近)|[0-9０-９]+\s*(?:點|分)|回家|上班|下班/;
+const NOT_RAW = /^(?:我|你|他|這|那|家|公司|學校|現在|今天|明天|後天|早上|中午|下午|晚上|附近|最近|離我最近)|[0-9０-９]+\s*(?:點|分)|回家|上班|下班/;
 const isTown = (name) => /^(?:臺|台|新)?[一-龥]{1,2}[縣市][一-龥]{1,4}[區鄉鎮市]$/.test(String(name || ''));
 /** 地名被當成一個區吃掉了：「土城醫院」以「土城」開頭但不是區名（是區名或剛好是區名就不算） */
 const swallowed = (tok) => { const t = normPlace(tok); return t.length >= 3 && !TOWN_ITEMS.some((x) => x.keys.includes(t)) && TOWN_ITEMS.some((x) => x.keys.some((k) => k.length >= 2 && t.startsWith(k))) && !LANDMARKS.items.some((l) => [l.name, ...(l.aliases || [])].some((a) => normPlace(a) === t)); };
+/** 目的地後面接的交通方式（「花蓮開車」「花蓮搭火車」） */
+const MODE_TAIL = /(?:自己|自行)?(?:搭|坐|騎|開|用)?(?:開車|自駕|汽車|火車|高鐵|台鐵|臺鐵|公車|捷運|客運|機車|摩托車|youbike|ubike|單車|腳踏車|計程車|小黃|叫車|uber|走路|步行)$/i;
 export function rawODOf(s, places = []) {
   const known = (tok) => places.find((p) => normPlace(p) === normPlace(tok)) || null;
   const od = RAW_OD.exec(s);
   if (od && !NOT_RAW.test(od[1]) && !NOT_RAW.test(od[2])) {
-    const rawFrom = od[1].replace(/^從/, ''), rawTo = od[2];
+    const rawFrom = od[1].replace(/^從/, ''), rawTo = od[2].replace(MODE_TAIL, ''); // 「從台北到花蓮開車要多久」：目的地是花蓮，開車是交通方式（2026-12-05 走查）
     if (places.length >= 2 && !swallowed(rawFrom) && !swallowed(rawTo)) return null; // 兩個都認得（地標或那一區）：照原本的規則
     return { from: known(rawFrom) || rawFrom, to: known(rawTo) || rawTo, distAsk: /遠|公里|距離/.test(od[3]) };
   }
@@ -239,7 +241,7 @@ export const SHARE_ASK_EN = /^(?:please\s+|can you\s+|could you\s+)?share\s+(?:t
 /** 搭客運的字眼（判斷層說 intercity 時，句子有這些才限定只查客運） */
 const INTERCITY_WORD = /客運|巴士|統聯|國光|和欣|葛瑪蘭|豪泰|長途/;
 /** 使用者說不要的交通方式（「不要叫車」「不想坐公車」「別走路」）→ ['ridehail', …] */
-const NOT_MODE = /(不要|不想|別|不用|不坐|不搭)\s*(坐|搭|改|騎|叫|等)?\s*$/;
+const NOT_MODE = /(?:(?:不要|不想|別|不用|不坐|不搭)\s*(?:坐|搭|改|騎|叫|等)?|(?:(?<!會)不會|不太會|(?<!能)不能|沒辦法|不敢|(?<!方)不方便)\s*(?:坐|搭|騎|開))\s*$/; // 「我不會騎腳踏車」不是要騎（2026-12-05 走查）；「能不能坐公車」「會不會坐捷運比較快」是問句，照舊（審查）
 export function avoidOf(s0) {
   const s = withoutStopNames(withoutRailNames(s0));
   const out = [];
@@ -285,9 +287,9 @@ const CHANGE_WORD = /改|換|那.*呢|的話(?:呢|咧)?|還是|不要|不坐|�
 /** 要去急診 */
 const ER_ASK = /急診/;
 /** 附近的店與設施，阿幫沒有資料（「附近有加油站嗎」原本被判斷層當成公車站牌、「附近哪裡有廁所」反問要去哪；2026-12-05 上線前走查）：照實說聽懂了、沒有這項 */
-const POI_WORDS = '加油站|充電站|充電樁|便利商店|超商|7-?11|小七|全家便利商店|全家超商|萊爾富|廁所|洗手間|化妝室|ATM|提款機|郵局|銀行|餐廳|咖啡廳|超市|全聯|派出所|警察局';
+const POI_WORDS = '加油站|充電站|充電樁|便利商店|超商|7-?11|小七|全家便利商店|全家超商|萊爾富|廁所|洗手間|化妝室|ATM|提款機|郵局|銀行|餐廳|咖啡廳|咖啡店|星巴克|麥當勞|超市|全聯|派出所|警察局|好吃的|美食|小吃'; // 「帶我去最近的星巴克」「附近有什麼好吃的」（2026-12-05 走查）
 /** 只認「找這個地方」的問法（「附近有加油站嗎」「最近的派出所」「ATM在哪」）；句子裡還有別的事（「全家出遊明天會下雨嗎」「郵局附近有YouBike嗎」）照原本的流程（審查 #1） */
-const POI_FIND = new RegExp(`^(?:請問)?\\s*(?:我)?(?:想找|要找|找)?\\s*(?:這附近|附近|最近)?\\s*的?\\s*(?:哪裡|哪邊)?\\s*(?:有沒有|有)?\\s*的?\\s*(${POI_WORDS})\\s*(?:嗎|呢|在哪(?:裡|邊)?)?\\s*[？?]?$`, 'i');
+const POI_FIND = new RegExp(`^(?:請問)?\\s*(?:我)?(?:想找|要找|找|帶我去|我要去|要去)?\\s*(?:這附近|附近|最近)?\\s*的?\\s*(?:哪裡|哪邊)?\\s*(?:有沒有|有什麼|有)?\\s*的?\\s*(${POI_WORDS})\\s*(?:嗎|呢|在哪(?:裡|邊)?)?\\s*[？?]?$`, 'i');
 /** 車被拖吊：查拖吊（阿幫沒有拖吊資料） */
 const TOW_ASK = /拖吊|被拖走|被拖了/;
 /** 颱風（警報、停班停課）：阿幫沒有颱風資料（NCDR 會員申請中），照實說去哪裡看 */
@@ -297,6 +299,10 @@ const DRAW_ASK = /發票.{0,6}開獎|開獎.{0,6}發票/;
 const DRAW_WHEN = /什麼時候|何時|哪一?天|幾月|日期|幾號開獎/; // 「發票開獎號碼是幾號」是問號碼，不算
 /** 問現在幾點（只有這句） */
 const CLOCK_ASK = /^(?:請問)?\s*(?:現在|而家)\s*(?:是)?\s*幾點(?:了|鐘|幾分)?\s*(?:啊|呢|了嗎|嗎)?\s*[?？]?$|^(?:請問)?\s*幾點了\s*(?:啊|呢)?\s*[?？]?$|^what\s+time\s+is\s+it(?:\s+now)?\s*\??$/i; // 只說「幾點」常是追問上一句（「307還有車嗎」→「幾點」），不算
+/** 台鐵車種（問某一種車的班次） */
+const TRAIN_TYPE_SAID = /太魯閣號?|普悠瑪號?|自強號?|莒光號?|區間快車?|區間車|復興號/;
+/** 一天裡的時段 → [起, 迄) 分鐘（班次挑出發時間在這段的） */
+export const DAY_PERIOD = { 早上: ['早上', 5 * 60, 12 * 60], 上午: ['上午', 5 * 60, 12 * 60], 中午: ['中午', 11 * 60, 14 * 60], 下午: ['下午', 12 * 60, 18 * 60], 傍晚: ['傍晚', 16 * 60, 19 * 60], 晚上: ['晚上', 18 * 60, 28 * 60] }; // 晚上含過午夜的末班（00:09＝24:09）
 /** 新的行程句子裡問時間、問錢（parseIntent 補 askWhat）；「幾點出門」要有到達時間才算得出，不在這裡 */
 const TRIP_TIME_ASK = /要多久|多久\s*(?:啊|呢|咧)?\s*[?？]?$|多久(?:會|能|可以)?到|花多久|要花多少時間|要多少時間|多長時間|幾分鐘(?:會|能|可以)?到|要幾分鐘/;
 const TRIP_COST_ASK = /多少錢|票價|車資|費用多少|多貴|幾塊錢?/;
@@ -816,6 +822,13 @@ export function parseIntent(text, ctx) {
     const d = rawDestOf(String(text || '').trim(), it.places || []);
     if (d) it = { ...it, intent: 'trip', from: null, to: d.to, bare: undefined, ambig: undefined };
   }
+  // 問某個車種、某個時段的班次（「自強號台北到花蓮下午有幾班」）：總結從查到的班次裡挑（原本講全部車種的下一班；2026-12-05 走查）
+  if (it?.intent === 'rail' && !it.fare && !it.lastTrain && !it.anyTo) {
+    const q = String(text || '');
+    const type = it.system === 'TRA' ? TRAIN_TYPE_SAID.exec(q)?.[0] : null;
+    const period = !it.arriveBy && !/\d{1,2}\s*[點:：]|[一二三四五六七八九十兩]+點|(?:早上|上午|中午|下午|傍晚|晚上)\s*(?:前|以前|之前)/.test(q) && Object.keys(DAY_PERIOD).find((k) => q.includes(k)); // 說了幾點、「中午前要到」的照原本（審查）
+    if (type || period) it = { ...it, ...(type && { trainType: type.replace(/號$/, '').replace('區間快車', '區間快').replace('區間車', '區間') }), ...(period && { period: DAY_PERIOD[period] }) };
+  }
   // 第一句就問「要多久」「多少錢」（「騎機車去台北101要多久」）：跟排好行程後的追問一樣，總結先回答問的（2026-12-04 上線前走查：原本只說「照您說的選騎機車」、沒說幾分）
   if (it?.intent === 'trip' && !it.askWhat && !it.distAsk && it.to) {
     const q = String(text || '');
@@ -835,6 +848,24 @@ export function parseIntent(text, ctx) {
   if (it && ctx?.saved && SAVED_NEARBY.has(it.intent) && !it.places?.length) {
     const k = Object.keys(SAVED_WORDS).find((x) => ctx.saved[x] && new RegExp(`(?:^|[^\u4e00-\u9fa5]|我|回)${x}(?:這邊|那邊|附近|旁邊|周邊|這裡|那裡)`).test(String(text)));
     if (k) { it.fromPoint = { lat: ctx.saved[k].lat, lon: ctx.saved[k].lon, name: k }; it.savedAt = k; }
+  }
+  // 只說全台不只一個的區（「大安區垃圾車」「中正區天氣」）：原本沒認出來、查成現在位置；改查那個區（有位置挑近的，總結說先查哪一個；2026-12-05 走查）
+  if (it && SAVED_NEARBY.has(it.intent) && !['pharmacy', 'outing'].includes(it.intent) && !it.places?.length && !it.savedAt) {
+    const tok = sameNameTown(String(text));
+    if (tok) it = { ...it, places: [tok], townAmbig: tok };
+  }
+  // 問今天稍晚的天氣（「今天下午會下雨嗎」「晚上會冷嗎」）：看今天那個時段的預報，不是接下來 3 小時（2026-12-05 走查）；那段已經過了照原本看現在
+  if (it?.intent === 'weather' && !it.later) {
+    const q = String(text);
+    const hits = [/早上|上午|this morning|tomorrow morning/i.test(q) && '上午', /中午|下午|afternoon/i.test(q) && '下午', /傍晚|晚上|今晚|tonight|evening/i.test(q) && '晚上'].filter(Boolean);
+    const period = hits.length === 1 && !/等一下|等等|待會|現在|目前|right now/i.test(q) ? hits[0] : null; // 一長段話裡講到好幾個時段、或問「等一下」「現在」：照原本看現在（P5-8）
+    const end = { 上午: 12, 下午: 18, 晚上: 24 }[period];
+    if (period && it.tomorrow) it = { ...it, wxPeriod: period }; // 「明天下午會下雨嗎」：明天那一段
+    else if (period && Number(nowTW(ctx?.now ?? Date.now()).hhmm.slice(0, 2)) < end) it = { ...it, todayPeriod: period };
+  }
+  if (it?.intent === 'pharmacy' && !it.clinic && !it.when) { // 「星期天藥局有開嗎」：問那一天（原本回今天；2026-12-05 走查）
+    const w = whenOf(String(text), ctx?.now ?? Date.now());
+    if (w?.dayOffset) it = { ...it, when: w };
   }
   if (it?.intent === 'fuel') { // 只問一種油（「92 一公升多少」）、問漲跌（「這禮拜油價漲還跌」）
     const g = !it.grade && (/柴油/.test(String(text)) ? '柴油' : String(text).match(/(?<!\d)(?:92|95|98)(?!\d)/)?.[0]);
@@ -895,7 +926,7 @@ const SORRY = /^(?:歹勢|拍謝|不好意思|抱歉|對不起)+(?:啦|喔|哦|�
 /** 問阿幫能做什麼、是誰、怎麼用（「你會做什麼？」「阿幫可以幫我什麼」「What can you do?」）：整句只問這個才算；回答列出能查的東西，不沿用前文的意圖與狀態 */
 export const HELP_ASK = /^(?:(?:阿幫|abang)[\s，,]*)?(?:(?:[你您]|妳)\s*)?(?:(?:會|能|可以)(?:幹嘛|幹麻|(?:做|幫(?:我|忙)?(?:做|查)?|查)(?:些)?(?:什麼|甚麼|啥|哪些)(?:事|事情|東西|功能)?)|有(?:什麼|甚麼|哪些)功能|是誰|是什麼|(?:要)?怎麼用)(?:啊|呀|呢|嗎|啦|喔|哦)?[\s？?。！!～~]*$|^(?:what can you do|what do you do|who are you|how do i use (?:you|this|abang)|help)[\s?.!]*$/i;
 /** 只是打招呼（「早安」「你好」「嗨」）：跟問能做什麼一樣回答，先回一句招呼（腦袋審查：手機看了前文會判成行程） */
-const GREET = /^(早安|午安|晚安|[你您]好|妳好|您好|嗨|哈囉|哈嘍|hi|hello|hey|good (?:morning|afternoon|evening))(?:阿幫|abang|啊|呀|喔|哦|～|~|!|！|。|,|，|\s)*$/i;
+const GREET = /^(?:阿幫|abang)?\s*[，,]?\s*(早安|午安|晚安|[你您]好|妳好|您好|嗨|哈囉|哈嘍|hi|hello|hey|good (?:morning|afternoon|evening))(?:阿幫|abang|啊|呀|喔|哦|～|~|!|！|。|,|，|\s)*$/i; // 「阿幫你好」（2026-12-05 走查）
 const ACK = /^(?:好|好啊|好的|好喔|好哦|嗯|嗯嗯|ok|okay|了解|知道了|收到|沒問題|不用|不用了|不要|沒有|不必)(?:啦|喔|哦|囉|唷|～|~|!|！|。|\s)*$/i;
 /** 只說交通類別（「高鐵」「公車」「叫車」）：沒有前一趟行程時問要查什麼、要去哪（PM Q-11、Q-24）；有前一趟＝改成這種方式（Q-12） */
 const BARE_MODE = /^(?:我要|我想|幫我|那|改|改成|換)?\s*(叫車|叫計程車|計程車|小黃|uber|高鐵|台鐵|臺鐵|火車|公車|捷運|走路|步行|走過去|騎車|騎機車|機車|騎\s*youbike|騎\s*ubike|youbike|ubike)\s*(?:吧|啦|好了|就好|呢)?\s*[。！!？?]?$/i;
@@ -926,7 +957,7 @@ function parseIntentRaw(text, ctx) {
   if (!isEnglish(s) && TOW_ASK.test(s) && /車/.test(s)) return { ...none, intent: 'unknown', towed: true };
   if (!isEnglish(s) && TYPHOON_ASK.test(s) && !/怎麼去|怎麼走|要多久|下雨|天氣|氣溫|幾度|帶傘|風大|會冷|會熱/.test(s)) return { ...none, intent: 'unknown', typhoon: true };
   if (!isEnglish(s) && DRAW_ASK.test(s) && DRAW_WHEN.test(s) && !/\d{8}|號碼|樂透|威力彩|彩券|今彩/.test(s)) return { ...none, intent: 'unknown', draw: nextInvoiceDraw(parseNow ?? Date.now()) };
-  { const poi = !isEnglish(s) && POI_FIND.exec(s.replace(/^[^\s，,。？?]{1,10}?(?=附近)/, ''))?.[1]; if (poi) return { ...none, intent: 'unknown', topic: `找附近的${poi}`, noData: true }; } // 「台北車站附近有ATM嗎」：地名拿掉再比
+  { const poi = !isEnglish(s) && POI_FIND.exec(s.replace(/^[^\s，,。？?去到往]{1,10}?(?=附近)/, ''))?.[1]; if (poi) return { ...none, intent: 'unknown', topic: `找附近的${/^(?:好吃的|美食|小吃)$/.test(poi) ? '美食、餐廳' : poi}`, noData: true }; } // 「台北車站附近有ATM嗎」：地名拿掉再比
   if (CLOCK_ASK.test(s)) { const tw = new Date((parseNow ?? Date.now()) + 8 * 3600e3); return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', clock: `${tw.getUTCMonth() + 1}/${tw.getUTCDate()}（${'日一二三四五六'[tw.getUTCDay()]}）${tw.toISOString().slice(11, 16)}`, ...(isEnglish(s) && { lang: 'en' }) }; }
   const places = placesInText(s.replace(METRO_LINE_ALL, (m) => ' '.repeat(m.length)).replace(METRO_SYS_ALL, (m) => ' '.repeat(m.length))); // 捷運路線名不是地名（「淡水線下一班」不是淡水老街，PM Q-20）；系統名也不是（「高雄捷運」不是高雄車站，S5）
   // 「會下雨嗎」是在問、不是正在下雨（P2-4）：問句不算下雨狀態
@@ -1182,10 +1213,11 @@ function parseIntentRaw(text, ctx) {
     return { ...base, intent: 'youbike', ...(there && { places: [there] }) };
   } // 「騎 YouBike 去 X」是行程
   if (/附近/.test(s) && /公車|站牌/.test(s)) return { ...base, intent: 'nearby_bus' };
-  if (/迷路|找不到路|不知道(?:我)?(?:人)?在哪(?:裡)?|這是哪裡/.test(s) && !places.length) return { ...base, intent: 'nearby_bus', lost: true }; // 「我迷路了」：用手機的位置找最近的站牌（PM 第三輪 #5）
+  if (/迷路|找不到路|不知道(?:我)?(?:人)?在哪(?:裡)?|這是哪裡|^(?:請問)?\s*我(?:現在)?(?:人)?在哪(?:裡|邊|兒)?\s*[？?]?$/.test(s) && !places.length) return { ...base, intent: 'nearby_bus', lost: true }; // 「我迷路了」：用手機的位置找最近的站牌（PM 第三輪 #5）
   // 行程：只說目的地（「去台北101」「想省錢，去松山機場」，甚至只打地名）→ 起點用現在位置（needsLocation）
+  // 「下雨天去101」：下雨時要去那裡（行程，下雨的狀態已經記下），不是問天氣（2026-12-05 走查）
   const timeGo = TIME_GO.test(s) && !WEATHER_WORD.test(s) && !OUTING.test(s); // 「明天去台北101」：時間詞後面接去（PM 第二輪）；「明天去台北101會下雨嗎」仍是問天氣
-  const tripSaid = places.length && (timeGo || (places.length >= 2 && /[一-龥A-Za-z0-9]\s*(?:到|→|至)\s*[一-龥A-Za-z0-9]/.test(s)) || /從.+(到|去)|出發\s*(?:去|到|往)|怎麼去|怎麼走|怎麼坐|怎麼搭|(?:坐|搭)什麼|要到|前到|想去|要去|帶我去|(?:改|換)(?:成)?(?:去|到)|去.+怎麼|(?:^|[，,、\s])(?:去|到|往)\s*\S|(?:末班|最後一班)車?\s*(?:回|去|到|往)\s*\S|(?:[點半]|\d分)\s*(?:到|去)\s*[^\s，,。了]|(?:坐|搭|騎|用|開車|走路|推|帶|叫).{0,8}(?:去|到|往)|(?:公車|捷運|火車|客運|單車|腳踏車|機車|摩托車|youbike|ubike)\s*(?:回|去)(?!到|覆|頭)|(?:高鐵|台鐵|臺鐵|火車|客運|自強號?|區間車|莒光號?|普悠瑪號?|太魯閣號)\s*(?:到|去|往)\s*\S|(?:^|[，,、\s]|要|想|早上|晚上|下午|現在|下班|放學|等等|明天)回(?!到|覆|頭|饋|去|來|應)\s*\S/.test(s));
+  const tripSaid = places.length && (timeGo || RAIN_GO.test(s) || (places.length >= 2 && /[一-龥A-Za-z0-9]\s*(?:到|→|至)\s*[一-龥A-Za-z0-9]/.test(s)) || /從.+(到|去)|從(?!今天|現在|明天|後天|以後|那|此|小)[^，,。]{1,12}?回(?!覆|饋|應|答|來|去|頭)|出發\s*(?:去|到|往)|怎麼去|怎麼走|怎麼坐|怎麼搭|(?:坐|搭)什麼|要到|前到|想去|要去|帶我去|(?:改|換)(?:成)?(?:去|到)|去.+怎麼|(?:^|[，,、\s])(?:去|到|往)\s*\S|(?:末班|最後一班)車?\s*(?:回|去|到|往)\s*\S|(?:[點半]|\d分)\s*(?:到|去)\s*[^\s，,。了]|(?:坐|搭|騎|用|開車|走路|推|帶|叫).{0,8}(?:去|到|往)|(?:公車|捷運|火車|客運|單車|腳踏車|機車|摩托車|youbike|ubike)\s*(?:回|去)(?!到|覆|頭)|(?:高鐵|台鐵|臺鐵|火車|客運|自強號?|區間車|莒光號?|普悠瑪號?|太魯閣號)\s*(?:到|去|往)\s*\S|(?:^|[，,、\s]|要|想|早上|晚上|下午|現在|下班|放學|等等|明天)回(?!到|覆|頭|饋|去|來|應)\s*\S/.test(s));
   if (places.length && (tripSaid || onlyPlace(s, places))) {
     const [from, to] = places.length >= 2 ? orderFromTo(s, places) : [FROM_TEXT.exec(s)?.[1] ?? null, places[0]]; // 明講的起點優先
     const amb = places.length === 1 && !from ? ambigOf(s, to) : null; // 「去中山」：同名的地點不只一個（PM Q-4～Q-6）
@@ -1300,7 +1332,7 @@ export const INVOICE_WALLET_HINT = '要不要把發票存到「我的發票」�
 /** 捷運路線名（台北、桃園、台中、高雄）與「下一班」類問法 */
 const METRO_LINE = /(?:板南|淡水信義|淡水|信義|松山新店|松山|新店|中和新蘆|新蘆|文湖|環狀|萬大|機場|綠|紅|橘|藍|棕|黃)線/;
 const METRO_LINE_ALL = new RegExp(METRO_LINE.source, 'g');
-const METRO_ASK = /下一班|幾分|多久|還要等|到站|來了沒|什麼時候來|幾點收|收班|還有車|還有沒有車|還在跑|營運到|誤點|延誤|正常(?:嗎|營運)|有沒有停/; // 「文湖線現在有沒有誤點」（PR #127 審查） // 「捷運幾點收」「還有車嗎」（P4-8）
+const METRO_ASK = /下一班|幾分|多久|還要等|到站|來了沒|什麼時候來|幾點收|收班|還有車|還有沒有車|還在跑|營運到|誤點|延誤|正常(?:嗎|營運)|有沒有停|停駛|停開|停擺|故障|有沒有開|有開嗎/; // 「文湖線停駛了嗎」（2026-12-05 走查） // 「文湖線現在有沒有誤點」（PR #127 審查） // 「捷運幾點收」「還有車嗎」（P4-8）
 /** 捷運系統名（真實資料健檢 S5）：說了哪個系統就查那個系統；沒說時站名交給工具在各系統找（不預設台北） */
 const METRO_SYS_WORDS = [['KRTC', /高雄捷運|高捷|高雄\s*MRT/i], ['TYMC', /桃園(?:機場)?捷運|機場捷運|機捷|桃捷/], ['TMRT', /[台臺]中捷運|中捷/], ['TRTC', /[台臺]北捷運|北捷/]];
 const METRO_SYS_ALL = new RegExp(METRO_SYS_WORDS.map(([, re]) => re.source).join('|'), 'gi');
@@ -1317,6 +1349,10 @@ const NOT_METRO_STATION = /^(?:哪|什麼|那|這|最近|附近|到|去|往|從|
  * @param {object} base 共通欄位
  * @param {{ loose?: boolean }} [o] loose：判斷層說是捷運時，「X站」前面沒有「捷運」也收
  */
+/** 問最近的捷運站在哪（沒說站名） */
+/** 下雨天要去某處（整句就是這樣，沒有再問天氣） */
+const RAIN_GO = /^(?:如果|要是)?\s*(?:下雨天|雨天|下雨|在下雨|下大雨|大雨|颱風天)\s*(?:的話)?[，,\s]*(?:我)?(?:要|想)?\s*(?:去|到)\s*[^\s，,。？?]{2,12}?\s*(?:怎麼去|怎麼走|要怎麼去|坐什麼|搭什麼)?\s*[？?。]?$/;
+const NEAR_METRO = /(?:最近|附近|離我最近|離這裡最近)的?\s*捷運站|^(?:請問)?\s*捷運站\s*(?:在)?\s*(?:哪|那)(?:裡|邊|兒)?/;
 function metroOf(s, places, base, { loose = false } = {}) {
   const system = metroSystemOf(s);
   const t = s.replace(METRO_SYS_ALL, '捷運'); // 「高雄捷運美麗島下一班」→「捷運美麗島下一班」
@@ -1324,8 +1360,11 @@ function metroOf(s, places, base, { loose = false } = {}) {
   if (places.length >= 2 && OD_SAID.test(t) && !ask && !last) return null; // S6：從 A 坐捷運到 B
   // 「搭捷運去台北101要多久」：問的是坐捷運到那裡的時間（行程），不是查某一站的下一班（2026-12-04 上線前走查）
   if (places.length && /(?:去|到|前往)\s*[一-龥A-Za-z0-9]{2,}/.test(t) && !/站\s*(?:去|到|前往)|^捷運\s*[一-龥]{2,5}站|(?:去|到|前往)\s*[一-龥]{0,4}(?:機場|航廈)/.test(t) && /多久|幾分鐘/.test(t) && !/下一班|到站|來了沒|什麼時候來|還要等|還要多久|還要幾分|收班|還有車|末班|首班|班距|誤點|延誤/.test(t)) return null; // 「往」是方向（「中山站往南港還要幾分鐘」），不算（審查 #3）
-  const more = { ...(system && { system }), ...(last && { last: true }), ...(/誤點|延誤/.test(t) && { delayAsk: true }) }; // 問誤點：總結照實說沒有誤點資料
+  if (/停駛|停開|停擺|故障/.test(t) && /怎麼(?:去|走|到)|(?:去|到)\s*[一-龥]{2}/.test(t)) return null; // 「捷運停駛怎麼去台北車站」是排行程（審查）
+  const more = { ...(system && { system }), ...(last && { last: true }), ...(/誤點|延誤|停駛|停開|停擺|故障|有沒有開|有開嗎|有沒有停|正常(?:嗎|營運)/.test(t) && { delayAsk: true }) }; // 問誤點、停駛：總結照實說沒有誤點資料
   const metroWord = /捷運|MRT/i.test(t);
+  // 「捷運站在哪裡」「附近的捷運站」「走路去最近的捷運站」：現在位置最近的站（原本聽不懂、或把「附近的」當站名；2026-12-05 走查）
+  if (!places.length && NEAR_METRO.test(t) && !/youbike|ubike|單車|腳踏車|停車|廁所|洗手間|出口|電梯|寄物|置物|從|到/i.test(t)) return { ...base, intent: 'metro', station: null, line: METRO_LINE.exec(t)?.[0] || null, ...more };
   // 地標庫的捷運站（「中山站下一班」「高雄捷運美麗島下一班」）
   if (places.length === 1 && /^捷運/.test(places[0]) && (/站/.test(t) || metroWord) && (ask || last) && !RAIL_WORD.test(withoutRailNames(t)) && !/公車|巴士/.test(t) && !BUS_ROUTE.test(t)) return { ...base, intent: 'metro', station: places[0].replace(/^捷運/, '').replace(/站$/, ''), ...more };
   const said = (metroWord || loose) && new RegExp(`${loose ? '(?:捷運|MRT)?' : '(?:捷運|MRT)'}\\s*([一-龥]{2,6}?)站`, 'i').exec(t.replace(/(?:[一-龥]{2})?(?:火)?車站/g, (x) => (/^捷運/.test(x) ? x : ' '.repeat(x.length))))?.[1];
@@ -1395,6 +1434,8 @@ export function looksScamPaste(s0, places = null) {
 }
 
 /** 以座標查「附近」的意圖：工具與點名 */
+/** 天氣要查哪一個工具、帶什麼參數：明天、今天稍晚（todayPeriod）看預報，其他看現在 */
+export const weatherCall = (it, at) => (it.tomorrow || it.todayPeriod ? { name: 'weather_tomorrow', args: { ...at, ...(it.todayPeriod && { day: 'today', period: it.todayPeriod }), ...(it.tomorrow && it.wxPeriod && { period: it.wxPeriod }) } } : { name: 'weather_now', args: at });
 export const NEARBY = {
   youbike: ['youbike_nearby', '@YouBike 附近還有車嗎'],
   parking: ['parking_nearby', '@停車場 附近還有車位嗎'],
@@ -1407,7 +1448,7 @@ export const NEARBY = {
 export const isNearby = (it) => Object.hasOwn(NEARBY, it.intent);
 
 /** 需要使用者所在位置嗎（行程沒起點；附近類查詢沒地點） */
-export const needsLocation = (it) => !it.savedAt && ((it.intent === 'gov' && it.govOffice) || (it.intent === 'traffic' && !it.needs && !it.cityOnly && !it.from && !it.fromSaved) || (it.intent === 'pharmacy' && !it.area && !it.places?.[0]) || (it.intent === 'trip' && ((!it.from && !it.fromSaved) || (it.toHere && !it.toSaved))) || ((isNearby(it) || it.intent === 'bus_route') && !it.places[0]) || (it.intent === 'metro' && !it.station && !it.near) || (it.intent === 'outing' && !it.places[0]) || (it.intent === 'rail' && (it.fare ? !!it.to && (!it.from || it.fromGuess) : !it.from && !it.near && (!!it.to || (it.anyTo && it.system === 'THSR')))));
+export const needsLocation = (it) => !it.savedAt && (Boolean(it.townAmbig) || (it.intent === 'gov' && it.govOffice) || (it.intent === 'traffic' && !it.needs && !it.cityOnly && !it.from && !it.fromSaved) || (it.intent === 'pharmacy' && !it.area && !it.places?.[0]) || (it.intent === 'trip' && ((!it.from && !it.fromSaved) || (it.toHere && !it.toSaved))) || ((isNearby(it) || it.intent === 'bus_route') && !it.places[0]) || (it.intent === 'metro' && !it.station && !it.near) || (it.intent === 'outing' && !it.places[0]) || (it.intent === 'rail' && (it.fare ? !!it.to && (!it.from || it.fromGuess) : !it.from && !it.near && (!!it.to || (it.anyTo && it.system === 'THSR')))));
 
 /** 出發是哪一天（總結、聽懂了什麼用） */
 export const dayWord = (it) => ['今天', '明天', '後天'][it.departDays ?? (it.tomorrow ? 1 : 0)] || '今天';
@@ -1447,6 +1488,21 @@ const THERE = /那裡|那邊|那兒|那附近|目的地/;
 const LASTING_STATES = new Set(['mobility', 'elder', 'kids', 'luggage']);
 const OTHER_PERSON = /朋友|同學|同事|(?<![其吉])[他她]|別人|自己一個人|一個人去|不帶|幫.{0,3}(?:家人|爸|媽)/;
 /** 可以用常用地點當位置的附近查詢 */
+/** 句子裡全台不只一個的區名（「大安區」「中正區」「東區」）；沒有回 null */
+export function sameNameTown(text) {
+  const t = String(text || '');
+  for (let i = 0; i < t.length; i++) {
+    if (!/[區鄉鎮]/.test(t[i])) continue;
+    for (let n = 2; n <= 3 && i - n >= 0; n++) { const tok = t.slice(i - n, i + 1); if (/^[一-龥]+$/.test(tok) && townHits(normPlace(tok)).length > 1) return tok; } // 「東區」「北區」這種一個字的不算（台北人說東區是商圈；審查）
+  }
+  return null;
+}
+/** 同名的區挑哪一個：有現在位置挑最近的，否則第一個（find_place 的順序） */
+export function pickTown(list, at) {
+  if (!list?.length) return null;
+  if (!at || list.length < 2) return list[0];
+  return [...list].sort((a, b) => distanceM(a.lat, a.lon, at.lat, at.lon) - distanceM(b.lat, b.lon, at.lat, at.lon))[0];
+}
 const SAVED_NEARBY = new Set(['garbage', 'pharmacy', 'weather', 'aqi', 'youbike', 'parking', 'nearby_bus', 'outing']);
 export const SAVED_WORDS = { 家: /回家|到家|去家|家裡|我家|回去家|從家|家出發/, 公司: /公司|上班|下班/, 學校: /學校|上學|上課|放學/ };
 /** 地點後面接這些＝說的是別的地方（「從我家巷口」「回家的路」「公司樓下」） */

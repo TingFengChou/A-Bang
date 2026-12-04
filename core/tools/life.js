@@ -58,13 +58,15 @@ export const earthquakeRecent = defineTool({
   },
 });
 
+/** 藥局查的是哪一天：「今天（星期六）」「明天（星期日）」「星期三」 */
+const pharmDay = (d) => (d.dayOffset > 2 ? d.weekday : `${dayWord(d)}（${d.weekday}）`);
 export const pharmacySearch = defineTool({
   name: 'pharmacy_search',
   title: '健保藥局',
-  description: '依地區（例如「臺北市大安區」）或藥局名稱查健保特約藥局：電話、地址、今天的營業時段（上午／下午／晚上）。資料沒有座標，所以用地區搜尋；沒說地區時可給座標（lat、lon），依位置判斷在哪一區。附地圖搜尋連結。',
+  description: '依地區（例如「臺北市大安區」）或藥局名稱查健保特約藥局：電話、地址、今天（或指定那天）的營業時段（上午／下午／晚上）。資料沒有座標，所以用地區搜尋；沒說地區時可給座標（lat、lon），依位置判斷在哪一區。附地圖搜尋連結。',
   pack: PACK, tier: 'L1', card: 'pharmacy', source: '衛生福利部中央健康保險署（健保特約藥局）', demoNote: DEMO, modeOf: (svc) => svc.openDataMode,
-  input: { area: z.string().trim().max(20).optional().describe('縣市＋鄉鎮區，例如 臺北市大安區'), query: z.string().trim().max(20).optional().describe('藥局名稱或路名（選填）'), lat: T.lat.optional().describe('沒說地區時：所在位置緯度'), lon: T.lon.optional().describe('沒說地區時：所在位置經度') },
-  speak: (d) => (d.pharmacies.length ? `${d.otherCities ? `先列${d.city}的；` : ''}找到 ${d.pharmacies.length} 家，今天（${d.weekday}）有營業時段的 ${d.pharmacies.filter((p) => p.openToday).length} 家。${d.otherCities ? `「${d.area}」在${d.otherCities.join('、')}也有，要查那裡請說「${d.otherCities[0]}${d.area}」。` : ''}` : '沒有找到符合的健保藥局。'),
+  input: { area: z.string().trim().max(20).optional().describe('縣市＋鄉鎮區，例如 臺北市大安區'), query: z.string().trim().max(20).optional().describe('藥局名稱或路名（選填）'), lat: T.lat.optional().describe('沒說地區時：所在位置緯度'), lon: T.lon.optional().describe('沒說地區時：所在位置經度'), dayOffset: z.number().int().min(0).max(13).optional().describe('問的是幾天後（明天 1、後天 2、禮拜天依今天算）；沒說就是今天') },
+  speak: (d) => (d.pharmacies.length ? `${d.otherCities ? `先列${d.city}的；` : ''}找到 ${d.pharmacies.length} 家，${pharmDay(d)}有營業時段的 ${d.pharmacies.filter((p) => p.openToday).length} 家。${d.otherCities ? `「${d.area}」在${d.otherCities.join('、')}也有，要查那裡請說「${d.otherCities[0]}${d.area}」。` : ''}` : '沒有找到符合的健保藥局。'),
   async run(svc, input) {
     const { lat, lon, ...a } = input;
     let areaFrom = null;
@@ -78,7 +80,7 @@ export const pharmacySearch = defineTool({
     const data = { ...(await svc.life.pharmacies(a)), ...(areaFrom && { areaFrom }) };
     const guess = areaFrom && `依位置推估在「${data.area}」${areaFrom.demo ? '（示範）' : `（最近的測站：${areaFrom.station}）`}，不對請說哪一區。`;
     const text = (guess ? `${guess}\n` : '') + (data.pharmacies.length
-      ? data.pharmacies.map((p) => `- ${p.name}｜${p.phone ?? '—'}｜${p.address}｜今天：${p.today == null ? '未提供' : p.today.length ? p.today.join('、') : '休息'}`).join('\n')
+      ? data.pharmacies.map((p) => `- ${p.name}｜${p.phone ?? '—'}｜${p.address}｜${pharmDay(data)}：${p.today == null ? '未提供' : p.today.length ? p.today.join('、') : '休息'}`).join('\n')
       : '沒有找到符合的健保藥局。');
     return { data, text };
   },

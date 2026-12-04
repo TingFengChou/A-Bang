@@ -274,3 +274,21 @@ test('雨量站與降雨機率都查不到：不說「沒下雨」，說查不�
   assert.equal(buildWeather(st, null, 10, 25.04, 121.51).rainKnown, true);
   assert.equal(weatherNow.speak(buildWeather(st, { rainMm1h: 0, name: '雨量站' }, null, 25.04, 121.51)), '中正區現在沒下雨，22.5°C。');
 });
+
+test('parseTomorrow 今天稍晚、時段（「今天下午會下雨嗎」「明天下午」；2026-12-05 走查）：只看那一段，今天已過的時段不算', async () => {
+  const { parseTomorrow } = await import('../core/services/weather.js');
+  const now = Date.parse('2026-11-21T07:00:00+08:00'); // 台灣 11/21 07:00
+  const t = (start, v) => ({ StartTime: start, EndTime: start, ElementValue: [v] });
+  const pops = [['2026-11-21T03:00:00+08:00', 95], ['2026-11-21T06:00:00+08:00', 10], ['2026-11-21T12:00:00+08:00', 70], ['2026-11-21T15:00:00+08:00', 40], ['2026-11-21T18:00:00+08:00', 30], ['2026-11-22T12:00:00+08:00', 55], ['2026-11-22T18:00:00+08:00', 5]];
+  const json = { records: { Locations: [{ LocationsName: '臺北市', Location: [{ LocationName: '中正區', WeatherElement: [
+    { ElementName: '3小時降雨機率', Time: pops.map(([s, p]) => t(s, { ProbabilityOfPrecipitation: String(p) })) },
+    { ElementName: '溫度', Time: [t('2026-11-21T13:00:00+08:00', { Temperature: '27' }), t('2026-11-21T20:00:00+08:00', { Temperature: '19' })] },
+  ] }] }] } };
+  const pm = parseTomorrow(json, '中正區', now, '臺北市', { day: 'today', period: '下午' });
+  assert.deepEqual([pm.date, pm.day, pm.period, pm.pop, pm.minT, pm.maxT], ['2026-11-21', 'today', '下午', 70, 27, 27]);
+  assert.equal(parseTomorrow(json, '中正區', now, '臺北市', { day: 'today' }).pop, 70, '今天稍晚：凌晨 3 點（已過）的 95% 不算');
+  assert.deepEqual([parseTomorrow(json, '中正區', now, '臺北市', { day: 'today', period: '晚上' }).pop, parseTomorrow(json, '中正區', now, '臺北市', { day: 'today', period: '晚上' }).minT], [30, 19]);
+  assert.equal(parseTomorrow(json, '中正區', now, '臺北市', { period: '下午' }).pop, 55, '明天下午');
+  const r = await callTool(createServices({ forceMock: true }), 'weather_tomorrow', { lat: 25.0478, lon: 121.517, day: 'today', period: '晚上' });
+  assert.match(r.speak, /^今天晚上 /);
+});

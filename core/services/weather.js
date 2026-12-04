@@ -70,7 +70,9 @@ const twHour = (ms) => new Date(ms + 8 * 3600e3).getUTCHours();
  * 鄉鎮預報 → 明天（台灣時間）的摘要 { date, pop, minT, maxT, wx }；元素名稱與時間欄位都防禦性比對（2026-11-22 以 F-D0047-065 實測：溫度用 DataTime、其餘 StartTime／EndTime）。
  * pop：明天各時段降雨機率的最大值（3 小時或 12 小時都可）；溫度取「溫度／最高／最低溫度」的最小與最大。沒有任何明天的資料回 null。
  */
-export function parseTomorrow(json, town, now = Date.now(), county = '') {
+/** 今天、明天的時段（預報挑開始時間在這段的）：上午 06～12、下午 12～18、晚上 18～24 */
+export const FORECAST_PERIOD = { 上午: [6, 12], 下午: [12, 18], 晚上: [18, 24] };
+export function parseTomorrow(json, town, now = Date.now(), county = '', { day = 'tomorrow', period = null } = {}) {
   const locs = [];
   const walk = (o, parentCounty) => {
     if (!o || typeof o !== 'object') return;
@@ -84,14 +86,17 @@ export function parseTomorrow(json, town, now = Date.now(), county = '') {
   const byCounty = county ? same.filter((l) => !l.county || normName(l.county) === normName(county)) : same;
   const loc = (byCounty.find((l) => l.county) || byCounty[0] || (locs.length === 1 && !county ? locs[0] : null))?.loc;
   if (!loc) return null;
-  const date = twDate(now + 864e5);
+  const date = twDate(now + (day === 'today' ? 0 : 864e5));
+  // 今天：只看還沒過的時段（往前留 2 小時，3 小時一段的預報才不會漏掉現在這段）；說了上午／下午／晚上只看那段（「今天下午會下雨嗎」，2026-12-05 走查）
+  const [h0, h1] = period ? FORECAST_PERIOD[period] : [0, 24];
+  const from = day === 'today' ? Math.max(h0, twHour(now) - 2) : h0;
   const els = loc.WeatherElement || loc.weatherElement || [];
   const values = (re) => {
     const el = els.find((e) => re.test(e.ElementName || e.elementName || ''));
     const out = [];
     for (const t of el?.Time || el?.time || []) {
       const start = twParse(t.StartTime ?? t.startTime ?? t.DataTime ?? t.dataTime);
-      if (Number.isNaN(start) || twDate(start) !== date) continue;
+      if (Number.isNaN(start) || twDate(start) !== date || twHour(start) < from || twHour(start) >= h1) continue;
       const v = (t.ElementValue || t.elementValue || [])[0] || {};
       out.push({ v, hour: twHour(start) });
     }
@@ -103,7 +108,7 @@ export function parseTomorrow(json, town, now = Date.now(), county = '') {
   const temps = [...nums(/^溫度$|^T$/i, 'Temperature'), ...nums(/最高溫度|MaxT/i, 'MaxTemperature'), ...nums(/最低溫度|MinT/i, 'MinTemperature')];
   const wx = values(/天氣現象|^Wx$/i).map(({ v }) => v.Weather ?? v.value).find((x) => typeof x === 'string' && x) || null;
   if (!pops.length && !temps.length && !wx) return null;
-  return { date, pop: pops.length ? Math.max(...pops) : null, dayPop: dayPops.length ? Math.max(...dayPops) : null, minT: temps.length ? Math.min(...temps) : null, maxT: temps.length ? Math.max(...temps) : null, wx };
+  return { date, ...(day === 'today' && { day }), ...(period && { period }), pop: pops.length ? Math.max(...pops) : null, dayPop: dayPops.length ? Math.max(...dayPops) : null, minT: temps.length ? Math.min(...temps) : null, maxT: temps.length ? Math.max(...temps) : null, wx };
 }
 
 /** 最近且在 RAIN_GAUGE_MAX_M 內的雨量站；沒有就 null */
@@ -217,12 +222,12 @@ export function createWeatherServices(cwa) {
         return { county: st.county, town: st.town, area: `${st.county}${st.town}`, station: st.name, distanceM: Math.round(distanceM(lat, lon, st.lat, st.lon)), demo: false };
       },
       /** 明天的天氣（所在縣市的鄉鎮預報 TOWN_FORECAST）：降雨機率（明天各時段最高）、最低／最高溫、天氣現象 */
-      async tomorrow({ lat, lon }, now = Date.now()) {
+      async tomorrow({ lat, lon, day, period }, now = Date.now()) {
         [lat, lon] = assertLatLon(lat, lon);
         const st = await nearestStation(lat, lon);
         const fc = await townForecast(st);
-        const d = fc && parseTomorrow(fc, st.town, now, st.county);
-        if (!d) throw shown(new CwaError(502, '明天的預報暫時查不到，晚點再試'));
+        const d = fc && parseTomorrow(fc, st.town, now, st.county, { day, period });
+        if (!d) throw shown(new CwaError(502, `${day === 'today' ? `今天${period || '稍晚'}` : '明天'}的預報暫時查不到，晚點再試`));
         return { town: st.town, county: st.county, ...d };
       },
       async now({ lat, lon }) {

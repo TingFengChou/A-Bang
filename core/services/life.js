@@ -76,11 +76,11 @@ export function quakeList(raws, { county, limit = 5 } = {}) {
 // ── 藥局（健保署特約藥局，每日；沒有座標 → 以地區與名稱搜尋）──
 /** 固定看診時段字串 → 今天的開放時段（上午／下午／晚上）；沒填時段回 null（共用 nhi-hours.js） */
 export const todayHours = dayPeriods;
-export function pharmacySearch(rows, { area, query = '', now = Date.now(), limit = 20 }) {
+export function pharmacySearch(rows, { area, query = '', now = Date.now(), limit = 20, dayOffset = 0 }) {
   const a = normAddr(area), q = normAddr(query);
   if (!a && !q) throw new UserError('請輸入地區（例如「臺北市大安區」）或藥局名稱');
   const today = twYmd(now);
-  const dow = twDow(now);
+  const dow = twDow(now + dayOffset * 86_400_000); // 問別天（「星期天藥局有開嗎」）：那天的登記時段（2026-12-05 走查）
   const list = [];
   for (const r of rows) {
     const end = String(r['終止合約或歇業日期'] || '').trim();
@@ -96,7 +96,7 @@ export function pharmacySearch(rows, { area, query = '', now = Date.now(), limit
     });
   } // 不提早停：同名區跨縣市要看完整份才知道有哪些縣市（架構審查：原本找到 limit*3 筆就停，「中正區」可能看不到基隆）
   const picked = pickCity(list, area);
-  return { area: area || null, query: query || null, weekday: `星期${WEEK[dow]}`, pharmacies: picked.list.slice(0, limit), ...(picked.otherCities && { city: picked.city, otherCities: picked.otherCities }) };
+  return { area: area || null, query: query || null, weekday: `星期${WEEK[dow]}`, ...(dayOffset && { dayOffset }), pharmacies: picked.list.slice(0, limit), ...(picked.otherCities && { city: picked.city, otherCities: picked.otherCities }) };
 }
 
 // ── 垃圾車（臺北市清運點位、新北市路線＋即時 GPS）──

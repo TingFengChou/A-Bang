@@ -55,6 +55,7 @@
   {"name": "花蓮慈濟醫院", "aliases": ["花蓮慈濟"], "city": "HualienCounty", "lat": 23.9955, "lon": 121.5925, "kind": "hospital"},
   {"name": "臺北市立動物園", "aliases": ["木柵動物園", "動物園", "Taipei Zoo"], "city": "Taipei", "lat": 24.9983, "lon": 121.581, "kind": "landmark", "en": "Taipei Zoo"},
   {"name": "新北投溫泉", "aliases": ["新北投", "北投溫泉", "Beitou Hot Spring", "Beitou", "Beitou Hot Springs"], "city": "Taipei", "lat": 25.137, "lon": 121.503, "kind": "landmark", "en": "Beitou Hot Springs"},
+  {"name": "北投溫泉博物館", "aliases": ["溫泉博物館", "Beitou Hot Spring Museum"], "city": "Taipei", "lat": 25.1366, "lon": 121.5071, "kind": "landmark", "en": "Beitou Hot Spring Museum"},
   {"name": "天母商圈", "aliases": ["天母"], "city": "Taipei", "lat": 25.118, "lon": 121.529, "kind": "landmark"},
   {"name": "圓山大飯店", "aliases": ["Grand Hotel"], "city": "Taipei", "lat": 25.0789, "lon": 121.5262, "kind": "landmark", "en": "The Grand Hotel"},
   {"name": "臺北小巨蛋", "aliases": ["小巨蛋", "台北小巨蛋", "Taipei Arena"], "city": "Taipei", "lat": 25.0515, "lon": 121.5497, "kind": "landmark", "en": "Taipei Arena"},
