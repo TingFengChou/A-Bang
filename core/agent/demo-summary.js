@@ -60,7 +60,7 @@ function englishSummary(it, results) {
     const next = (up?.length ? up : t?.trains)?.[0];
     if (next) return `${it.system === 'THSR' ? 'High Speed Rail' : 'Train'} from ${t.from} to ${t.to}: next one leaves ${next.depart}, arrives ${next.arrive}.${note}`;
   }
-  if (it.intent === 'metro') { const m = results.metro_live_board?.at(-1)?.data; const tr = m?.trains?.find((x) => x.etaMin != null); if (m) return tr ? `MRT ${m.station}: ${tr.etaMin <= 0 && !tr.scheduled ? `train to ${tr.destination} arriving now` : `next train to ${tr.destination} in ${tr.scheduled ? 'about ' : ''}${Math.max(1, tr.etaMin)} min`}.${note}` : `MRT ${m.station}: no live arrival data right now.`; }
+  if (it.intent === 'metro') { const m = results.metro_live_board?.at(-1)?.data; const tr = m?.trains?.find((x) => x.etaMin != null); if (m && tr && (m.trains || []).filter((x) => x.etaMin != null).every((x) => x.scheduled && x.etaMin > 90)) return `MRT ${m.station}: the MRT has stopped for the night; first train around ${new Date((Date.parse(m.updatedAt) || Date.now()) + tr.etaMin * 60e3 + 8 * 3600e3).toISOString().slice(11, 16)} (timetable). Take a taxi if you need to go now.${note}`; if (m) return tr ? `MRT ${m.station}: ${tr.etaMin <= 0 && !tr.scheduled ? `train to ${tr.destination} arriving now` : `next train to ${tr.destination} in ${tr.scheduled ? 'about ' : ''}${Math.max(1, tr.etaMin)} min`}.${note}` : `MRT ${m.station}: no live arrival data right now.`; }
   if (it.intent === 'traffic') { const t = results.traffic_status?.at(-1); return t ? `${enPlace(t.data.from)} → ${enPlace(t.data.to)}: ${SPEAK_EN.traffic_status(t.data)}${note}` : `I couldn't get freeway traffic for that route (the two places may be too close).${note}`; }
   if (it.intent === 'aqi') { const a = results.aqi_nearby?.at(-1)?.data?.nearest; if (a) return `Air quality near ${a.site} station: AQI ${a.aqi}${a.aqi > 100 ? ', consider wearing a mask' : ''}.`; }
   if (it.intent === 'youbike') { const b = results.youbike_nearby?.at(-1)?.data?.stations?.[0]; if (b) return `Nearest YouBike station: ${b.name}, ${b.rent ?? '?'} bikes and ${b.returnSlots ?? '?'} free docks.${note}`; }
@@ -246,8 +246,15 @@ function metroSay(it, r) {
   }
   const seen = new Set();
   const lanes = (d.trains || []).filter((t) => t.etaMin != null && !seen.has(`${t.lineId}|${t.destination}`) && seen.add(`${t.lineId}|${t.destination}`));
+  const delay = it.delayAsk ? ' 捷運沒有公開的即時誤點資料，上面是到站資訊或時刻表；營運異常請看捷運公司的 App、官網公告或車站廣播。' : ''; // 「板南線有沒有誤點」：照實說
+  // 半夜（下一班都在 90 分鐘以後、都是時刻表）：說收班了、首班幾點，不說「約 263 分鐘後」（2026-12-05 上線前走查）
+  if (lanes.length && lanes.every((t) => t.scheduled && t.etaMin > 90)) {
+    const first = lanes.reduce((a, b) => (b.etaMin < a.etaMin ? b : a));
+    const at = new Date((Date.parse(d.updatedAt) || Date.now()) + first.etaMin * 60e3 + 8 * 3600e3).toISOString().slice(11, 16);
+    return `${String(d.station).replace(/站$/, '')}站現在收班了，首班約 ${at}（往${first.destination}，依時刻表）；現在要出門可以叫車。${delay}`;
+  }
   const more = lanes.slice(1, 4).map((t) => `往${t.destination}${metroEta(t)}`);
-  return `${r.speak}${more.length ? `其他方向：${more.join('、')}。` : ''}`;
+  return `${r.speak}${more.length ? `其他方向：${more.join('、')}。` : ''}${delay}`;
 }
 /** 公車末班（到站資料只有末班已過的狀態，沒有末班時刻）：照實說 */
 function busLastSay(it, r) {
@@ -305,6 +312,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.sorry) return '沒關係！想查什麼直接說就好，例如「去台北 101」、「307 到哪了？」。';
   // 範圍外但聽得懂想做什麼（判斷層的 topic，core/topic.js）：照實說聽懂了什麼、阿幫還沒有這項服務（不說成「聽不懂」）
   if (it.clock) return `現在是 ${it.clock}（台灣時間）。`;
+  if (it.railDelay) return `阿幫目前沒有${it.railDelay}的即時誤點資料；請看${it.railDelay}的官網、官方 App 或車站公告。要查時刻表可以問我（例如「台北到台中${it.railDelay}下一班」）。`;
   if (it.towed) return '車被拖吊：阿幫沒有拖吊資料。台北市、新北市可以撥 1999 市民熱線查拖到哪個保管場，其他縣市請打當地警察局或交通局（拖吊單、牌照號碼準備好）；領車要帶行照、駕照（或身分證）和車鑰匙。需要的話告訴我保管場在哪，我幫您查怎麼過去。';
   if (it.typhoon) return '颱風警報、停班停課阿幫目前還沒有資料；颱風動態請看中央氣象署「颱風消息」，停班停課看行政院人事行政總處的公告。要看現在或明天的天氣可以問我（例如「明天會下雨嗎」）。';
   if (it.draw) return `下一次開獎是 ${Number(it.draw.date.slice(5, 7))}/${Number(it.draw.date.slice(8))}（${it.draw.months}那一期）；統一發票每逢單數月 25 日開獎。${INVOICE_WALLET_HINT}`;

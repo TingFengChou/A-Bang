@@ -285,7 +285,7 @@ const CHANGE_WORD = /改|換|那.*呢|的話(?:呢|咧)?|還是|不要|不坐|�
 /** 要去急診 */
 const ER_ASK = /急診/;
 /** 附近的店與設施，阿幫沒有資料（「附近有加油站嗎」原本被判斷層當成公車站牌、「附近哪裡有廁所」反問要去哪；2026-12-05 上線前走查）：照實說聽懂了、沒有這項 */
-const POI_NO_DATA = /(加油站|充電站|充電樁|便利商店|超商|7-?11|小七|全家|萊爾富|廁所|洗手間|化妝室|ATM|提款機|郵局|銀行|餐廳|咖啡廳|超市|全聯)/i;
+const POI_NO_DATA = /(加油站|充電站|充電樁|便利商店|超商|7-?11|小七|全家|萊爾富|廁所|洗手間|化妝室|ATM|提款機|郵局|銀行|餐廳|咖啡廳|超市|全聯|派出所|警察局)/i;
 const POI_ASK = /附近|哪裡有|哪邊有|在哪|最近的|有沒有|嗎|[?？]/;
 /** 車被拖吊：查拖吊（阿幫沒有拖吊資料） */
 const TOW_ASK = /拖吊|被拖走|被拖了/;
@@ -920,6 +920,7 @@ function parseIntentRaw(text, ctx) {
   if (ER_ASK.test(s) && !isEnglish(s) && !placesInText(s).length) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', er: true };
   if (/\bemergency room\b|\bER\b/.test(s) && isEnglish(s) && !placesInText(s).length) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', er: true, lang: 'en' };
   const none = { places: [], states: [], arriveBy: null, tomorrow: false };
+  { const rd = !isEnglish(s) && /誤點|延誤|delay/i.test(s) && (/高鐵/.test(s) ? '高鐵' : /台鐵|臺鐵|火車|區間車|自強|莒光/.test(s) ? '台鐵' : null); if (rd) return { ...none, intent: 'unknown', railDelay: rd }; } // 「台鐵有誤點嗎」原本被當成捷運看板（2026-12-05 上線前走查）
   if (!isEnglish(s) && TOW_ASK.test(s) && /車/.test(s)) return { ...none, intent: 'unknown', towed: true };
   if (!isEnglish(s) && TYPHOON_ASK.test(s) && !/怎麼去|怎麼走/.test(s)) return { ...none, intent: 'unknown', typhoon: true };
   if (!isEnglish(s) && DRAW_ASK.test(s) && DRAW_WHEN.test(s) && !/\d{8}/.test(s)) return { ...none, intent: 'unknown', draw: nextInvoiceDraw(parseNow ?? Date.now()) };
@@ -1308,7 +1309,7 @@ function metroOf(s, places, base, { loose = false } = {}) {
   if (places.length >= 2 && OD_SAID.test(t) && !ask && !last) return null; // S6：從 A 坐捷運到 B
   // 「搭捷運去台北101要多久」：問的是坐捷運到那裡的時間（行程），不是查某一站的下一班（2026-12-04 上線前走查）
   if (places.length && /(?:去|到|往|前往)\s*[一-龥A-Za-z0-9]{2,}/.test(t) && /多久|幾分鐘/.test(t) && !/下一班|到站|來了沒|什麼時候來|還要等|收班|還有車|末班|首班|班距|誤點|延誤/.test(t)) return null;
-  const more = { ...(system && { system }), ...(last && { last: true }) };
+  const more = { ...(system && { system }), ...(last && { last: true }), ...(/誤點|延誤/.test(t) && { delayAsk: true }) }; // 問誤點：總結照實說沒有誤點資料
   const metroWord = /捷運|MRT/i.test(t);
   // 地標庫的捷運站（「中山站下一班」「高雄捷運美麗島下一班」）
   if (places.length === 1 && /^捷運/.test(places[0]) && (/站/.test(t) || metroWord) && (ask || last) && !RAIL_WORD.test(withoutRailNames(t)) && !/公車|巴士/.test(t) && !BUS_ROUTE.test(t)) return { ...base, intent: 'metro', station: places[0].replace(/^捷運/, '').replace(/站$/, ''), ...more };
@@ -1567,6 +1568,7 @@ function englishIntent(s, places, history = []) {
     return { ...rest, intent: 'trip', states: [...new Set([...prev.states, ...states])], ...(useMode && { mode: useMode }), ...(avoidAll.length && { avoid: avoidAll }), ...((base.arriveBy || prev.arriveBy) && { arriveBy: base.arriveBy || prev.arriveBy }), ...(base.party && { party: base.party }), followUp: true };
   }
   if (/youbike|ubike|\bbikes?\b/i.test(s) && !places.length) return { ...base, intent: 'youbike' };
+  if (/\b(?:nearest|closest|nearby)\s+(?:mrt|metro|subway)(?:\s+station)?\b|\bwhere(?:'s| is) the (?:nearest |closest )?(?:mrt|metro|subway)(?: station)?\b/i.test(s) && !/\bto\b/i.test(s)) return { ...base, intent: 'metro', station: null, line: null }; // 「nearest MRT station」：最近的站（2026-12-05 上線前走查）
   if (/\b(?:mrt|metro|subway)\b/i.test(s) && (/next|when|how long|last train/i.test(s) || /^\s*(?:is\s+)?(?:the\s+)?(?:taipei\s+)?(?:mrt|metro|subway)\s+(?:still\s+)?(?:running|open|operating)|\b(?:is|are)\s+(?:the\s+)?(?:mrt|metro|subway)(?:\s+trains?)?\s+(?:still\s+)?(?:running|open|operating)/i.test(s))) return { ...base, intent: 'metro', station: null, line: null }; // 「Is the MRT still running now?」（P3-6）
   // 找短劇（ADR-0019）：「Any good short dramas?」「Recommend a romance drama」（片庫是中文，回答會說明）
   if (isEnDramaAsk(s) && !toWord) {
