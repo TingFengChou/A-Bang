@@ -35,3 +35,24 @@ test('發票什麼時候開獎：下一次開獎日（單數月 25 日）；問�
   assert.equal(d('2026-11-26'), '2027-01-25');
   assert.equal(d('2027-01-26'), '2027-03-25');
 });
+
+test('誤點：台鐵、高鐵照實說沒有即時誤點資料（不回捷運看板）；捷運問誤點補一句；派出所沒有資料', () => {
+  assert.match(say('台鐵有誤點嗎'), /^阿幫目前沒有台鐵的即時誤點資料/);
+  assert.match(say('高鐵今天有誤點嗎'), /^阿幫目前沒有高鐵的即時誤點資料/);
+  assert.equal(at('捷運板南線有沒有誤點').delayAsk, true);
+  assert.match(say('最近的派出所'), /^聽懂了，您想「找附近的派出所」/);
+  assert.equal(parseIntent('nearest MRT station', { history: [] }).intent, 'metro');
+});
+
+test('半夜問捷運（下一班都在 90 分鐘以後、時刻表）：說收班了、首班幾點；問誤點照實說', () => {
+  const r = { metro_live_board: [{ speak: '台北車站：板南線依時刻表約 263 分鐘後有往頂埔的車。', data: { station: '台北車站', updatedAt: '2026-12-04T17:37:00Z', trains: [{ lineId: 'BL', destination: '頂埔', etaMin: 263, scheduled: true }, { lineId: 'BL', destination: '南港展覽館', etaMin: 265, scheduled: true }] } }] };
+  const out = demoSummary({ intent: 'metro', places: [], states: [], fromPoint: { lat: 25.05, lon: 121.52 }, delayAsk: true }, r);
+  assert.match(out, /^台北車站現在收班了，首班約 06:00（往頂埔，依時刻表）；現在要出門可以叫車。 捷運沒有公開的即時誤點資料/);
+  const day = { metro_live_board: [{ speak: '台北車站：板南線約 3 分鐘後有往頂埔的車。', data: { station: '台北車站', updatedAt: '2026-12-05T02:00:00Z', trains: [{ lineId: 'BL', destination: '頂埔', etaMin: 3 }] } }] };
+  assert.match(demoSummary({ intent: 'metro', places: [], states: [], fromPoint: { lat: 25.05, lon: 121.52 } }, day), /^台北車站：板南線約 3 分鐘後有往頂埔的車。$/);
+});
+
+test('英文：半夜問捷運也說收班了、首班幾點', () => {
+  const r = { metro_live_board: [{ speak: '', data: { station: '台北車站', updatedAt: '2026-12-04T17:37:00Z', trains: [{ lineId: 'BL', destination: '頂埔', etaMin: 263, scheduled: true }] } }] };
+  assert.match(demoSummary({ intent: 'metro', places: [], states: [], lang: 'en', fromPoint: { lat: 25.05, lon: 121.52 } }, r), /^MRT 台北車站: the MRT has stopped for the night; first train around 06:00/);
+});
