@@ -84,7 +84,7 @@ const NOT_STATION = /[我要坐搭想你您在]|下一班|一班|最近|現在|�
 /** 不是車站的目的地（「火車回家幾點」） */
 const NOT_DEST = /^(?:家|公司|學校|宿舍|老家)|幾|點/;
 /** 問票價（交給 rail_fare，不是時刻表） */
-const RAIL_FARE = /票價|多少錢|車資|幾塊|要多少/;
+const RAIL_FARE = /票價|多少錢|車資|幾塊|要多少|票\s*(?:錢|價錢)?\s*多少/; // 「台北到花蓮火車票多少」（2026-12-05 上線前走查）
 /**
  * 高鐵／台鐵的起訖站：「台北到台中」→ { from, to }；只有「到／去／回 X」→ { from: null, to }；都沒有回 null。
  * 先去掉「從」「搭／坐」「車站」等字（「從板橋到台中的高鐵」「台北車站到…」）。
@@ -276,6 +276,8 @@ function lastTrip(history, saved) {
 const HERE_SAID = /^[你您]就在.{1,20}附近，不用排路線|^You're already at /;
 // 改交通方式要有明確的改換字眼（「坐」「搭」「騎」單獨出現不算：「搭 307 到哪了」是查公車）
 const CHANGE_WORD = /改|換|那.*呢|的話(?:呢|咧)?|還是|不要|不坐|不搭|^那(?:麼)?\s*(?:坐|搭|騎|叫|走路)/; // 「那坐公車要多久」（行程後）＝改坐公車
+/** 問現在幾點（只有這句） */
+const CLOCK_ASK = /^(?:請問)?\s*(?:現在|而家)?\s*(?:是)?\s*幾點(?:了|鐘|幾分)?\s*(?:啊|呢|了嗎|嗎)?\s*[?？]?$|^what\s+time\s+is\s+it(?:\s+now)?\s*\??$/i;
 /** 新的行程句子裡問時間、問錢（parseIntent 補 askWhat）；「幾點出門」要有到達時間才算得出，不在這裡 */
 const TRIP_TIME_ASK = /要多久|多久\s*(?:啊|呢|咧)?\s*[?？]?$|多久(?:會|能|可以)?到|花多久|要花多少時間|要多少時間|多長時間|幾分鐘(?:會|能|可以)?到|要幾分鐘/;
 const TRIP_COST_ASK = /多少錢|票價|車資|費用多少|多貴|幾塊錢?/;
@@ -891,6 +893,8 @@ function parseIntentRaw(text, ctx) {
   if (greet) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', help: true, greet, ...(isEnglish(s) && { lang: 'en' }) };
   if (HELP_ASK.test(s)) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', help: true, ...(isEnglish(s) && { lang: 'en' }) };
   if (ACK.test(s)) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', ack: true, ...(isEnglish(s) && { lang: 'en' }) };
+  // 「現在幾點了」：直接說時間（原本回功能清單；2026-12-05 上線前走查）。日期也一起說，凌晨問的人常搞不清楚是哪一天
+  if (CLOCK_ASK.test(s)) { const tw = new Date((parseNow ?? Date.now()) + 8 * 3600e3); return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', clock: `${tw.getUTCMonth() + 1}/${tw.getUTCDate()}（${'日一二三四五六'[tw.getUTCDay()]}）${tw.toISOString().slice(11, 16)}`, ...(isEnglish(s) && { lang: 'en' }) }; }
   const places = placesInText(s.replace(METRO_LINE_ALL, (m) => ' '.repeat(m.length)).replace(METRO_SYS_ALL, (m) => ' '.repeat(m.length))); // 捷運路線名不是地名（「淡水線下一班」不是淡水老街，PM Q-20）；系統名也不是（「高雄捷運」不是高雄車站，S5）
   // 「會下雨嗎」是在問、不是正在下雨（P2-4）：問句不算下雨狀態
   const states = STATE_WORDS.filter(([k, re]) => re.test(k === 'rain' ? s.replace(RAIN_ASK, '') : s)).map(([k]) => k);

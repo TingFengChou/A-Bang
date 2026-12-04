@@ -274,3 +274,20 @@ test('審查建議 9：英文的國道路況與起訖回答用英文句', () => 
   assert.match(say, /^Is the freeway jammed from .+ to .+\?$/);
   assert.equal(parseIntent(say).intent, 'traffic');
 });
+
+test('末班車：同一個方向只留最晚的一班（區間車不是末班）；開走的標 gone，都開走了照實說', async () => {
+  const { lastTrainsSay } = await import('../core/services/metro.js');
+  const all = [true, true, true, true, true, true, true];
+  const table = [
+    { lineId: 'BL', direction: 0, dest: '南港展覽館', days: all, times: ['06:00', '00:05'] },
+    { lineId: 'BL', direction: 1, dest: '頂埔', days: all, times: ['06:02', '23:55'] },
+    { lineId: 'BL', direction: 1, dest: '昆陽', days: all, times: ['19:39'] },
+  ];
+  const at = (iso) => lastFromTimetable(table, Date.parse(iso));
+  assert.deepEqual(at('2026-12-04T22:00:00+08:00').map((x) => [x.destination, x.time, !!x.gone]), [['頂埔', '23:55', false], ['南港展覽館', '00:05', false]]);
+  assert.deepEqual(at('2026-12-05T00:00:00+08:00').map((x) => [x.destination, !!x.gone]), [['頂埔', true], ['南港展覽館', false]]);
+  const late = at('2026-12-05T00:27:00+08:00');
+  assert.ok(late.every((x) => x.gone));
+  assert.match(lastTrainsSay('台北車站', late), /^台北車站今天的末班車都開走了（最晚一班是往南港展覽館 00:05/);
+  assert.match(lastTrainsSay('台北車站', at('2026-12-05T00:00:00+08:00')), /往南港展覽館 00:05；另外 1 個方向今天的末班已經開走。$/);
+});

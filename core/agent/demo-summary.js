@@ -4,6 +4,7 @@ import { enName, outingEn, SPEAK_EN } from '../tools/speak-en.js';
 import { LANDMARKS } from '../services/places.js';
 import { nextStepOf } from '../tools/trip.js';
 import { BUS_OFF, withoutBus, busOffEntry } from '../services/trip.js';
+import { lastTrainsSay } from '../services/metro.js';
 import { upcomingTrains } from '../tools/transit.js';
 import { outingSay } from './outing.js';
 import { DEFAULT_FROM, DEFAULT_AREA, NO_ADVICE, INVOICE_WALLET_HINT, ALSO_TOOL, docShort, dayWord, isNearby } from './demo-intent.js';
@@ -77,6 +78,7 @@ function englishSummary(it, results) {
   if (it.thanks) return "You're welcome! Have a good trip.";
   if (it.intent === 'savedMissing') return `I don't know where your ${({ 家: 'home', 公司: 'office', 學校: 'school' })[it.missing] || 'saved place'} is yet. Set it in Settings & privacy → Saved places, or just tell me the place name (e.g. "How do I get to Banqiao Station?").`; // 「I'm at Taipei 101, about to go home」：還沒設定家
   if (it.help) return (it.greet ? `${it.greet[0].toUpperCase()}${it.greet.slice(1)}! I'm Abang. ` : '') + 'I can help you get around Taiwan (bus, MRT, train, high-speed rail, YouBike, taxi, from A to B) and check daily info (weather, air quality, earthquakes, pharmacies, garbage trucks, fuel prices, invoices, stock closing prices). Try: "How do I get to Taipei 101?"';
+  if (it.clock) return `It's ${it.clock.replace(/（.）/, ' ')} in Taiwan.`;
   if (it.intent === 'unknown' && it.topic) return `Got it — you want to ${it.topic}. Abang can't do that yet; I can help with getting around Taiwan (bus, MRT, train, YouBike, taxi), the weather and daily info. Try: "How do I get to Taipei 101?"`;
   if (it.intent === 'unknown') return 'Sorry, I didn\'t catch that. I can help with getting around Taiwan (bus, MRT, train, YouBike, taxi), the weather, and finding a pharmacy or a clinic open nearby. Try: "How do I get to Taipei 101?"';
   // 什麼都沒查到（例：車站或地點不在資料裡）：照實說，不說「Here you go」
@@ -237,7 +239,7 @@ function metroSay(it, r) {
   if (it.last) {
     const list = d.lastTrains || [];
     if (!list.length) return `${d.station}：查不到時刻表的末班車資料，末班時間請以車站公告為準。`;
-    return `${d.station}站的末班車（依時刻表）：${list.slice(0, 4).map((x) => `${x.line ? `${x.line}` : ''}往${x.destination} ${x.time}`).join('、')}。`;
+    return lastTrainsSay(d.station, list);
   }
   const seen = new Set();
   const lanes = (d.trains || []).filter((t) => t.etaMin != null && !seen.has(`${t.lineId}|${t.destination}`) && seen.add(`${t.lineId}|${t.destination}`));
@@ -299,6 +301,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.thanks) return '不客氣！還想查什麼隨時跟我說。';
   if (it.sorry) return '沒關係！想查什麼直接說就好，例如「去台北 101」、「307 到哪了？」。';
   // 範圍外但聽得懂想做什麼（判斷層的 topic，core/topic.js）：照實說聽懂了什麼、阿幫還沒有這項服務（不說成「聽不懂」）
+  if (it.clock) return `現在是 ${it.clock}（台灣時間）。`;
   if (it.intent === 'unknown' && it.topic) return `聽懂了，您想「${it.topic}」。這個阿幫還沒有提供，沒辦法幫您查。我可以查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、天氣、空品、藥局、油價、發票、股市收盤，也可以幫您看訊息是不是詐騙。`;
   if (it.intent === 'unknown') return `${it.greet ? `${it.greet}！我是阿幫。` : ''}我可以幫您查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、生活資訊（天氣、空品、地震、藥局、有看診的診所、垃圾車、油價、發票、股市收盤）、去政府辦事（要帶什麼、最近的戶政事務所、護照等多久）和可疑訊息。試試看：${suggestions.slice(0, 3).map((q) => `「${q}」`).join('、')}`;
   if (it.intent === 'traffic' && it.cityOnly) return `阿幫拿到的路況開放資料只有國道（高速公路）${it.area ? `，「${String(it.area).replace(/臺/g, '台')}」一帶` : '，'}市區道路塞不塞查不到。要看國道就告訴我從哪裡到哪裡（例如「台北到新竹」）。`; // 市區路況（PR #127 審查）
