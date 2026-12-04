@@ -114,7 +114,13 @@ export const busRouteEta = defineTool({
     if (d.focus) return `${tw}${focusText(d.routeName, d.focus)}。${mv}`;
     const dirs = d.toward?.found ? d.directions.filter((x) => x.direction === d.toward.direction) : d.directions;
     const near = dirs.flatMap((x) => x.stops.filter((s) => s.etaSec != null && s.etaSec < 180).map((s) => s.stopName));
-    return `${tw}${d.routeName}${d.toward?.found ? ` ${d.toward.label}` : ''} 目前有 ${near.length} 個站即將有車${near.length ? `（例如${near.slice(0, 2).join('、')}）` : ''}。${d.cityMoved ? `（${d.cityMoved.from}沒有 ${d.routeName}，這是${d.cityMoved.to}的 ${d.routeName}）` : ''}`;
+    const name = `${d.routeName}${d.toward?.found ? ` ${d.toward.label}` : ''}`;
+    if (!near.length) { // 「目前有 0 個站即將有車」看不懂（2026-12-05 多輪走查）：收班了照實說；還有車就請他說在哪一站
+      const stops = dirs.flatMap((x) => x.stops);
+      const closed = stops.length > 0 && stops.every((x) => x.status === 3 || x.status === 4);
+      return `${tw}${name}${closed ? ' 今天收班了（站牌即時資訊：末班車已過或今日未營運）' : ' 現在沒有站在 3 分鐘內有車；告訴我您在哪一站等，我幫您看那一站還要多久'}。${mv}`;
+    }
+    return `${tw}${name} 目前有 ${near.length} 個站即將有車（例如${near.slice(0, 2).join('、')}）。${mv}`;
   },
   async run(svc, a) {
     const here = a.near && (!a.stop || !a.city) ? await resolvePoint(svc.places, a.near) : null; // 有站名時位置只用來推縣市（拍站牌問的，M14-02）
