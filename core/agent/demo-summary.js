@@ -264,7 +264,7 @@ function busLastSay(it, r) {
   const stops = (d.directions || []).flatMap((x) => x.stops);
   const passed = f ? f.status === 3 : stops.length > 0 && stops.every((x) => x.status === 3 || x.status === 4);
   return passed
-    ? `${r.speak} ${d.routeName} 今天的末班車已經過了；可以叫車或騎 YouBike。`
+    ? `${r.speak}${/收班了/.test(r.speak) ? '' : ` ${d.routeName} 今天的末班車已經過了`}；可以叫車或騎 YouBike。`.replace(/。；/, '；')
     : `${r.speak} ${d.routeName} 現在還有車。開放資料只有即時到站、沒有公車的末班時刻，確切的末班時間請看站牌公告。`;
 }
 /** 附近站牌（n02）：最近的站有哪些路線也說 */

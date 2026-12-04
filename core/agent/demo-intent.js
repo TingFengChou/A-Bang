@@ -1009,6 +1009,17 @@ function parseIntentRaw(text, ctx) {
   const bareMode = BARE_MODE.exec(s.replace(/\s+/g, ' ').trim());
   const before = history.length && (!otherQuery || bareMode) ? tripBefore() : null; // 結構化上下文（A3）：前面累積的行程條件；只說「高鐵」＝改坐高鐵
   if (isTrafficAsk(s)) return trafficOf(s, places, base, history.length ? tripBefore : () => null); // 國道路況（S7）
+  // 剛查完高鐵／台鐵班次，接著問「票價多少」「要多久」：同一段起訖查票價或班次（2026-12-05 多輪走查：原本回功能清單）
+  if (!places.length && FOLLOW_ASK.test(s) && history.length) {
+    const pr = lastUserIntent(history);
+    if (pr?.intent === 'rail' && pr.to) return { ...pr, states: base.states, fare: RAIL_FARE.test(s) || undefined, followUp: true };
+  }
+  // 公車問完「您在哪一站等 307？」（有兩個方向），接著說「往板橋的」：查那一路往那個方向，不是去板橋的行程（2026-12-05 多輪走查）
+  const towardOnly = /^(?:是|要)?\s*(?:往|去|到)\s*([一-龥]{1,6}?)\s*(?:的|方向|那個|那班|那邊)?\s*(?:啦|喔|呢)?\s*[。？?]?$/.exec(s);
+  if (towardOnly && history.length && !/怎|按|嗎|哪|多久|幾|坐|搭|走/.test(towardOnly[1])) { // 「去火車頭按怎坐」是問路，不是公車方向
+    const pr = lastUserIntent(history);
+    if (pr?.intent === 'bus_route' && pr.route) return { ...base, places: [], intent: 'bus_route', route: pr.route, toward: towardOnly[1], followUp: true };
+  }
   // 剛查完高鐵／台鐵（票價或班次），接著說「那台鐵呢」：同一段起訖換另一種（審查 #121）
   const railSwitch = /^(?:那|改|換|那麼)?\s*(?:坐|搭)?\s*(高鐵|台鐵|臺鐵|火車)\s*(?:呢|咧|勒|的呢|呢？)?\s*[？?]?$/.exec(s);
   const prevRail = railSwitch && lastUserIntent(history);
