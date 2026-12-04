@@ -24,12 +24,12 @@ test('問法：新的行程問時間、問錢會記下 askWhat；捷運＋目的
   assert.deepEqual([at('101還要多久').intent, at('101還要多久').route], ['bus_route', '101']);
 });
 
-const ask = async (q) => {
+const ask = async (q, extra = {}) => {
   const svc = createServices({ forceMock: true });
   const h = createAgentHandler({ svc, env: { DEMO_MODE: '1', DEMO_CLOCK: '10:00' }, provider: null }) // 固定上午 10 點（捷運、公車都有車）;
   const chunks = [];
   const res = { writeHead() {}, write: (c) => chunks.push(c), end() { this.writableEnded = true; }, writableEnded: false };
-  await h.handle(res, { messages: [{ role: 'user', content: q }] });
+  await h.handle(res, { messages: [{ role: 'user', content: q }], ...extra });
   return chunks.join('').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === 'text').map((e) => e.delta).join('');
 };
 
@@ -73,4 +73,11 @@ test('機場捷運當起點、「我想去陽明山看夕陽」：起訖照說�
   assert.deepEqual([at('我們想去九份吃芋圓').intent, at('我們想去九份吃芋圓').to], ['trip', '九份老街']);
   for (const q of ['我想去看電影', '我要去吃飯', '我想去散步', '我想去爬山']) assert.notEqual(at(q).intent, 'trip', q);
   for (const q of ['去市場', '去博物館']) assert.notEqual(at(q).intent, 'trip', `${q}：只說通稱照原本的流程`);
+});
+
+test('急診：手機上的判斷層給的狀態（沒有趕時間）不蓋掉規則加的趕時間、少走路', async () => {
+  const out = await ask('去台大醫院掛急診', { deviceJudge: { intent: 'trip', states: [], engine: 'gemini-nano' } });
+  assert.match(out, /^如果狀況緊急，請直接撥 119/);
+  assert.match(out, /趕時間/);
+  assert.doesNotMatch(out, /選「(?:YouBike|步行)」/);
 });

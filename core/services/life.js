@@ -190,6 +190,18 @@ export function invoiceDrawDate(period) {
   return `${mon > 12 ? y + 1 : y}-${String(mon > 12 ? mon - 12 : mon).padStart(2, '0')}-25`;
 }
 
+/** 下一次開獎（「這個月發票什麼時候開獎」）：上一期或這一期的開獎日裡，今天或之後最早的一個 */
+export function nextInvoiceDraw(now = Date.now()) {
+  const t = new Date(now + 8 * 3600e3);
+  const ymd = t.toISOString().slice(0, 10);
+  const back = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 2, 1)).toISOString().slice(0, 10);
+  for (const p of [invoicePeriodOf(back), invoicePeriodOf(ymd)]) {
+    const date = invoiceDrawDate(p);
+    if (date >= ymd) { const m = Number(p.slice(-2)); return { period: p, date, months: `${p.slice(0, -2)}年 ${m}～${m + 1} 月` }; }
+  }
+  return null;
+}
+
 /**
  * 多張發票一次對獎（網頁「我的發票」自動對獎用）：依消費日期（或期別）找期別；還沒開獎回 pending（附開獎日），
  * 超過最近 6 期回 unavailable。號碼只用來比對，不保存。
