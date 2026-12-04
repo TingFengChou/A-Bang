@@ -55,3 +55,22 @@ test('火車票多少：查票價不是班次', () => {
   for (const q of ['台北到花蓮火車票多少', '台北到台中高鐵票多少', '高鐵票多少']) assert.equal(at(q).fare, true, q);
   assert.equal(at('台北到花蓮火車幾點').fare, undefined);
 });
+
+test('急診：沒說醫院說明急診在醫院、緊急撥 119；說了醫院照排行程但趕時間、少走路，先提醒 119', async () => {
+  for (const q of ['附近哪裡有夜間急診', '我肚子很痛要去急診']) assert.equal(at(q).er, true, q);
+  const go = at('去台大醫院掛急診');
+  assert.deepEqual([go.intent, go.er, go.to, go.states.includes('rush'), go.states.includes('lessWalk')], ['trip', true, '臺大醫院', true, true]);
+  assert.match(await ask('附近哪裡有夜間急診'), /^急診在醫院，24 小時都有.*119/);
+  const out = await ask('去台大醫院掛急診');
+  assert.match(out, /^如果狀況緊急，請直接撥 119 叫救護車（免費）/);
+  assert.doesNotMatch(out, /選「(?:YouBike|步行)」/);
+});
+
+test('機場捷運當起點、「我想去陽明山看夕陽」：起訖照說的', () => {
+  const a = at('桃園機場捷運到台北多久');
+  assert.deepEqual([a.intent, a.from, a.to, a.mode, a.askWhat], ['trip', '臺灣桃園國際機場', '臺北車站', 'metro', 'time']);
+  assert.deepEqual([at('我想去陽明山看夕陽').intent, at('我想去陽明山看夕陽').to], ['trip', '陽明山']);
+  assert.deepEqual([at('我們想去九份吃芋圓').intent, at('我們想去九份吃芋圓').to], ['trip', '九份老街']);
+  for (const q of ['我想去看電影', '我要去吃飯', '我想去散步', '我想去爬山']) assert.notEqual(at(q).intent, 'trip', q);
+  for (const q of ['去市場', '去博物館']) assert.notEqual(at(q).intent, 'trip', `${q}：只說通稱照原本的流程`);
+});

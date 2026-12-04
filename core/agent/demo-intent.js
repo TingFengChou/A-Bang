@@ -161,9 +161,14 @@ export function rawODOf(s, places = []) {
   }
   return null;
 }
+/** 「我想去陽明山看夕陽」：去哪裡＋要做什麼；地名不能是動作開頭（「去看電影」「去吃飯」不算，2026-12-05 上線前走查）。
+ * 一定要說去做什麼：只說「去市場」「去博物館」「去中正區」照原本的流程（通稱不配地點、同名的區要問） */
+const RAW_GO = /^(?:請問)?\s*(?:我|我們)?\s*(?:要|想|想要|打算|等等要|等一下要)?\s*去\s*([^\s，,。？?！!]{2,8}?)\s*(?:看|玩|吃|走走|逛逛?|爬山|散步|拍照|泡溫泉|賞)[^\s，,。？?]{0,8}\s*[？?。！!～~]?$/;
+const NOT_GO = /^(?:看|玩|吃|喝|買|找|上|睡|洗|拿|領|辦|接|送|跑|走|爬|泡|騎|游|打|聽|唱|運動|散步|旅行|旅遊|逛街|約會|聚餐|開會|面試|醫院$)/;
 /** 規則最後聽不懂、或只認出一個區（「土城醫院怎麼去」被當成去土城區）時：「X怎麼去」的 X 原字當目的地 */
 export function rawDestOf(s, places = []) {
-  const d = RAW_DEST.exec(s);
+  const go = RAW_GO.exec(s);
+  const d = RAW_DEST.exec(s) || (go && !NOT_GO.test(go[1]) ? go : null);
   if (!d || NOT_RAW.test(d[1]) || /機場|火車頭|車頭/.test(d[1]) || places.length > 1 || (places.length && !isTown(places[0]))) return null;
   if (normPlace(d[1]) === normPlace(places[0] || '') || TOWN_ITEMS.some((t) => t.keys.includes(normPlace(d[1])))) return null; // 說的就是那一區
   return { from: null, to: d[1] };
@@ -276,6 +281,8 @@ function lastTrip(history, saved) {
 const HERE_SAID = /^[你您]就在.{1,20}附近，不用排路線|^You're already at /;
 // 改交通方式要有明確的改換字眼（「坐」「搭」「騎」單獨出現不算：「搭 307 到哪了」是查公車）
 const CHANGE_WORD = /改|換|那.*呢|的話(?:呢|咧)?|還是|不要|不坐|不搭|^那(?:麼)?\s*(?:坐|搭|騎|叫|走路)/; // 「那坐公車要多久」（行程後）＝改坐公車
+/** 要去急診 */
+const ER_ASK = /急診/;
 /** 問現在幾點（只有這句） */
 const CLOCK_ASK = /^(?:請問)?\s*(?:現在|而家)?\s*(?:是)?\s*幾點(?:了|鐘|幾分)?\s*(?:啊|呢|了嗎|嗎)?\s*[?？]?$|^what\s+time\s+is\s+it(?:\s+now)?\s*\??$/i;
 /** 新的行程句子裡問時間、問錢（parseIntent 補 askWhat）；「幾點出門」要有到達時間才算得出，不在這裡 */
@@ -786,7 +793,11 @@ export function parseIntent(text, ctx) {
   const outer = parseNow;
   if (ctx?.now != null) parseNow = ctx.now; // 「20 分鐘後」換成幾點用這一輪的現在時間（示範時鐘、測試可指定）
   let it;
+  // 「桃園機場捷運到台北多久」：起點是桃園機場、坐機場捷運（原本把「桃園機場捷運」當起點、「台北」當終點，回步行 6 分；2026-12-05 上線前走查）
+  text = String(text ?? '').replace(/^\s*(?:從)?\s*(?:桃園)?\s*(?:機場捷運|機捷)\s*(?=到|至|去)/, '坐機場捷運從桃園機場');
   try { it = parseIntentRaw(text, ctx); } finally { parseNow = outer; }
+  // 要去急診、說了去哪：照排行程，但趕時間、少走路（不推 YouBike、走路），總結先提醒 119
+  if (it?.intent === 'trip' && ER_ASK.test(text)) it = { ...it, er: true, states: [...new Set([...(it.states || []), 'rush', 'lessWalk'])] };
   const plain = it && !it.help && !it.thanks && !it.sorry && !it.ack && !it.lang && !it.followUp;
   if (plain && (it.intent === 'unknown' || (it.intent === 'trip' && !it.from && isTown(it.to)))) { // 「土城醫院怎麼去」：規則只認出土城區（或聽不懂）→ 原字交給 plan_trip（找地點會查捷運站、同名公車站牌）
     const d = rawDestOf(String(text || '').trim(), it.places || []);
@@ -894,6 +905,9 @@ function parseIntentRaw(text, ctx) {
   if (HELP_ASK.test(s)) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', help: true, ...(isEnglish(s) && { lang: 'en' }) };
   if (ACK.test(s)) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', ack: true, ...(isEnglish(s) && { lang: 'en' }) };
   // 「現在幾點了」：直接說時間（原本回功能清單；2026-12-05 上線前走查）。日期也一起說，凌晨問的人常搞不清楚是哪一天
+  // 要去急診、沒說去哪家醫院（「附近哪裡有夜間急診」原本被判斷層當成找藥局）：說明急診在醫院、緊急撥 119；說了醫院的照排行程（parseIntent 加狀態）
+  if (ER_ASK.test(s) && !isEnglish(s) && !placesInText(s).length) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', er: true };
+  if (/\bemergency room\b|\bER\b/.test(s) && isEnglish(s) && !placesInText(s).length) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', er: true, lang: 'en' };
   if (CLOCK_ASK.test(s)) { const tw = new Date((parseNow ?? Date.now()) + 8 * 3600e3); return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', clock: `${tw.getUTCMonth() + 1}/${tw.getUTCDate()}（${'日一二三四五六'[tw.getUTCDay()]}）${tw.toISOString().slice(11, 16)}`, ...(isEnglish(s) && { lang: 'en' }) }; }
   const places = placesInText(s.replace(METRO_LINE_ALL, (m) => ' '.repeat(m.length)).replace(METRO_SYS_ALL, (m) => ' '.repeat(m.length))); // 捷運路線名不是地名（「淡水線下一班」不是淡水老街，PM Q-20）；系統名也不是（「高雄捷運」不是高雄車站，S5）
   // 「會下雨嗎」是在問、不是正在下雨（P2-4）：問句不算下雨狀態
