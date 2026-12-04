@@ -60,7 +60,7 @@ function englishSummary(it, results) {
     const next = (up?.length ? up : t?.trains)?.[0];
     if (next) return `${it.system === 'THSR' ? 'High Speed Rail' : 'Train'} from ${t.from} to ${t.to}: next one leaves ${next.depart}, arrives ${next.arrive}.${note}`;
   }
-  if (it.intent === 'metro') { const m = results.metro_live_board?.at(-1)?.data; const tr = m?.trains?.find((x) => x.etaMin != null); if (m && tr && (m.trains || []).filter((x) => x.etaMin != null).every((x) => x.scheduled && x.etaMin > 90)) return `MRT ${m.station}: the MRT has stopped for the night; first train around ${new Date((Date.parse(m.updatedAt) || Date.now()) + tr.etaMin * 60e3 + 8 * 3600e3).toISOString().slice(11, 16)} (timetable). Take a taxi if you need to go now.${note}`; if (m) return tr ? `MRT ${m.station}: ${tr.etaMin <= 0 && !tr.scheduled ? `train to ${tr.destination} arriving now` : `next train to ${tr.destination} in ${tr.scheduled ? 'about ' : ''}${Math.max(1, tr.etaMin)} min`}.${note}` : `MRT ${m.station}: no live arrival data right now.`; }
+  if (it.intent === 'metro') { const m = results.metro_live_board?.at(-1)?.data; const tr = m?.trains?.find((x) => x.etaMin != null); if (m && tr && (m.trains || []).filter((x) => x.etaMin != null).every((x) => x.scheduled && x.etaMin > 90)) return `MRT ${m.station}: the MRT has stopped for the night; first train around ${tr.at || new Date((Date.parse(m.updatedAt) || Date.now()) + tr.etaMin * 60e3 + 8 * 3600e3).toISOString().slice(11, 16)} (timetable). Take a taxi if you need to go now.${note}`; if (m) return tr ? `MRT ${m.station}: ${tr.etaMin <= 0 && !tr.scheduled ? `train to ${tr.destination} arriving now` : `next train to ${tr.destination} in ${tr.scheduled ? 'about ' : ''}${Math.max(1, tr.etaMin)} min`}.${note}` : `MRT ${m.station}: no live arrival data right now.`; }
   if (it.intent === 'traffic') { const t = results.traffic_status?.at(-1); return t ? `${enPlace(t.data.from)} → ${enPlace(t.data.to)}: ${SPEAK_EN.traffic_status(t.data)}${note}` : `I couldn't get freeway traffic for that route (the two places may be too close).${note}`; }
   if (it.intent === 'aqi') { const a = results.aqi_nearby?.at(-1)?.data?.nearest; if (a) return `Air quality near ${a.site} station: AQI ${a.aqi}${a.aqi > 100 ? ', consider wearing a mask' : ''}.`; }
   if (it.intent === 'youbike') { const b = results.youbike_nearby?.at(-1)?.data?.stations?.[0]; if (b) return `Nearest YouBike station: ${b.name}, ${b.rent ?? '?'} bikes and ${b.returnSlots ?? '?'} free docks.${note}`; }
@@ -250,7 +250,7 @@ function metroSay(it, r) {
   // 半夜（下一班都在 90 分鐘以後、都是時刻表）：說收班了、首班幾點，不說「約 263 分鐘後」（2026-12-05 上線前走查）
   if (lanes.length && lanes.every((t) => t.scheduled && t.etaMin > 90)) {
     const first = lanes.reduce((a, b) => (b.etaMin < a.etaMin ? b : a));
-    const at = new Date((Date.parse(d.updatedAt) || Date.now()) + first.etaMin * 60e3 + 8 * 3600e3).toISOString().slice(11, 16);
+    const at = first.at || new Date((Date.parse(d.updatedAt) || Date.now()) + first.etaMin * 60e3 + 8 * 3600e3).toISOString().slice(11, 16); // 時刻表的時間優先（updatedAt 可能是一分多鐘前的看板）
     return `${String(d.station).replace(/站$/, '')}站現在收班了，首班約 ${at}（往${first.destination}，依時刻表）；現在要出門可以叫車。${delay}`;
   }
   const more = lanes.slice(1, 4).map((t) => `往${t.destination}${metroEta(t)}`);
@@ -317,7 +317,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.typhoon) return '颱風警報、停班停課阿幫目前還沒有資料；颱風動態請看中央氣象署「颱風消息」，停班停課看行政院人事行政總處的公告。要看現在或明天的天氣可以問我（例如「明天會下雨嗎」）。';
   if (it.draw) return `下一次開獎是 ${Number(it.draw.date.slice(5, 7))}/${Number(it.draw.date.slice(8))}（${it.draw.months}那一期）；統一發票每逢單數月 25 日開獎。${INVOICE_WALLET_HINT}`;
   if (it.noData && it.topic) return `聽懂了，您想「${it.topic}」。這個阿幫還沒有資料，沒辦法幫您找；地圖 App 搜尋會比較快。我可以查附近的公車站、YouBike、捷運站、藥局、有看診的診所和停車場。`;
-  if (it.er) return '急診在醫院，24 小時都有；阿幫目前沒有各醫院急診的即時資料。狀況緊急請直接撥 119 叫救護車（免費），救護人員會送到適合的醫院；還可以自己移動的話，告訴我要去哪一家醫院（例如「去台大醫院急診」），我幫您查怎麼過去，建議叫車、不要自己騎車。';
+  if (it.er) return '有急診的醫院 24 小時都看診；阿幫目前沒有各醫院急診的即時資料。狀況緊急請直接撥 119 叫救護車（免費），救護人員會送到適合的醫院；還可以自己移動的話，告訴我要去哪一家醫院（例如「去台大醫院急診」），我幫您查怎麼過去，建議叫車、不要自己騎車。';
   if (it.intent === 'unknown' && it.topic) return `聽懂了，您想「${it.topic}」。這個阿幫還沒有提供，沒辦法幫您查。我可以查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、天氣、空品、藥局、油價、發票、股市收盤，也可以幫您看訊息是不是詐騙。`;
   if (it.intent === 'unknown') return `${it.greet ? `${it.greet}！我是阿幫。` : ''}我可以幫您查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、生活資訊（天氣、空品、地震、藥局、有看診的診所、垃圾車、油價、發票、股市收盤）、去政府辦事（要帶什麼、最近的戶政事務所、護照等多久）和可疑訊息。試試看：${suggestions.slice(0, 3).map((q) => `「${q}」`).join('、')}`;
   if (it.intent === 'traffic' && it.cityOnly) return `阿幫拿到的路況開放資料只有國道（高速公路）${it.area ? `，「${String(it.area).replace(/臺/g, '台')}」一帶` : '，'}市區道路塞不塞查不到。要看國道就告訴我從哪裡到哪裡（例如「台北到新竹」）。`; // 市區路況（PR #127 審查）

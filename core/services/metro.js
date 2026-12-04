@@ -215,12 +215,17 @@ export function lastFromTimetable(table, now = Date.now()) {
     for (const t of row.times) {
       let m = toMin(t);
       if (m < AFTER_MIDNIGHT) m += 24 * 60;
-      // 同一條線同一個方向只留最晚的一班（區間車「往昆陽 19:39」不是那個方向的末班；2026-12-05 上線前走查）；沒有方向的資料照終點分
-      const k = row.direction != null ? `${row.lineId}|d${row.direction}` : `${row.lineId}|${row.destId || row.dest}`;
-      if (!best.has(k) || m > best.get(k).m) best.set(k, { m, lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), time: t.length === 4 ? `0${t}` : t });
+      const k = `${row.lineId}|${row.destId || row.dest}`;
+      if (!best.has(k) || m > best.get(k).m) best.set(k, { m, dir: row.direction, lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), time: t.length === 4 ? `0${t}` : t });
     }
   }
-  return [...best.values()].sort((a, b) => a.m - b.m).map(({ m, ...x }) => ({ ...x, ...(m < cur && { gone: true }) })); // gone：今天這一班已經開走
+  // 區間車（「往昆陽 19:39」）不是那個方向的末班：同一條線同一個方向，比最晚一班早 60 分鐘以上的終點不列（2026-12-05 上線前走查）。
+  // 分支線（淡水／新北投、新店／小碧潭、迴龍／蘆洲）的末班差不到 60 分鐘，兩個都留（審查：只留最晚一班會漏掉另一個分支）
+  const latest = new Map();
+  for (const x of best.values()) if (x.dir != null) { const k = `${x.lineId}|${x.dir}`; latest.set(k, Math.max(latest.get(k) ?? -1, x.m)); }
+  const SHORT_TURN_MIN = 60;
+  return [...best.values()].filter((x) => x.dir == null || x.m >= latest.get(`${x.lineId}|${x.dir}`) - SHORT_TURN_MIN)
+    .sort((a, b) => a.m - b.m).map(({ m, dir: _d, ...x }) => ({ ...x, ...(m < cur && { gone: true }) })); // gone：今天這一班已經開走
 }
 
 /** 末班車一句：還沒開走的先列；都開走了就照實說（半夜問「末班捷運幾點」，2026-12-05 上線前走查） */
@@ -257,7 +262,7 @@ export function upcomingFromTimetable(table, now = Date.now(), windowMin = TIMET
         const eta = m - ref;
         if (eta < 0 || eta > windowMin) continue;
         const k = `${row.lineId}|${row.destId || row.dest}|${row.direction ?? ''}`; // 環狀線兩個方向終點相同（高雄輕軌）：方向也要分開
-        if (!best.has(k) || eta < best.get(k).etaMin) best.set(k, { lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), ...(row.direction != null && { direction: row.direction }), etaMin: eta });
+        if (!best.has(k) || eta < best.get(k).etaMin) best.set(k, { lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), ...(row.direction != null && { direction: row.direction }), etaMin: eta, at: t.length === 4 ? `0${t}` : t }); // at：時刻表上的時間（半夜說首班幾點用，不從 etaMin 回推）
       }
     }
   }
@@ -391,7 +396,7 @@ export function createMetroServices(tdx, { now = () => tdx.now?.() ?? Date.now()
             lineId: t.lineId,
             ...(metroLineColor(op, t.lineId) && { lineColor: metroLineColor(op, t.lineId) }),
             ...loopDest(t.destination, t.destinationEn, LOOP_TIMETABLE_DIR[op]?.[t.direction]),
-            etaMin: t.etaMin, status: 'scheduled', scheduled: true,
+            etaMin: t.etaMin, status: 'scheduled', scheduled: true, at: t.at,
           }))
           .filter((t) => !covered.has(`${t.lineId}|${normName(t.destination)}`)); // 比對加了方向之後的終點（環狀線）
       }

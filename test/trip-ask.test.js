@@ -60,7 +60,7 @@ test('急診：沒說醫院說明急診在醫院、緊急撥 119；說了醫院�
   for (const q of ['附近哪裡有夜間急診', '我肚子很痛要去急診']) assert.equal(at(q).er, true, q);
   const go = at('去台大醫院掛急診');
   assert.deepEqual([go.intent, go.er, go.to, go.states.includes('rush'), go.states.includes('lessWalk')], ['trip', true, '臺大醫院', true, true]);
-  assert.match(await ask('附近哪裡有夜間急診'), /^急診在醫院，24 小時都有.*119/);
+  assert.match(await ask('附近哪裡有夜間急診'), /^有急診的醫院 24 小時都看診.*119/);
   const out = await ask('去台大醫院掛急診');
   assert.match(out, /^如果狀況緊急，請直接撥 119 叫救護車（免費）/);
   assert.doesNotMatch(out, /選「(?:YouBike|步行)」/);
