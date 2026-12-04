@@ -18,11 +18,11 @@ export default {
     if (!d.pharmacies.length) return h('div', { class: 'ab-body' }, h('p', { class: 'ab-empty' }, t('pharmacy.empty')));
     const rows = state.all ? d.pharmacies : d.pharmacies.slice(0, MAX);
     return h('div', { class: 'ab-body' },
-      h('p', { class: 'ab-sub' }, t('pharmacy.today', { day: locale === 'en' ? DAY_EN[d.weekday] || d.weekday : d.weekday })),
+      h('p', { class: 'ab-sub' }, t(d.dayOffset ? 'pharmacy.onDay' : 'pharmacy.today', { day: locale === 'en' ? DAY_EN[d.weekday] || d.weekday : d.weekday })), // 問別天（dayOffset）：那天的時段
       h('ul', { class: 'ab-list' }, rows.map((p) => h('li', { class: 'ab-pharm' },
         h('div', { class: 'ab-row' }, h('span', { class: 'ab-name' }, p.name),
-          h('span', { class: p.openToday ? 'ab-chip ok' : 'ab-chip' }, p.today == null ? t('pharmacy.unknown') : p.today.length ? p.today.map(pname).join(locale === 'en' ? ', ' : '・') : t('pharmacy.closed'))),
-        p.today?.includes(periodNow()) && h('p', { class: 'ab-open-now' }, h('i', { class: 'ab-dot-ok', 'aria-hidden': 'true' }), t('pharmacy.openNow', { period: pname(periodNow()) })), // 健保署只登記時段：說「有登記」，不說營業中
+          h('span', { class: p.openToday ? 'ab-chip ok' : 'ab-chip' }, p.today == null ? t('pharmacy.unknown') : p.today.length ? p.today.map(pname).join(locale === 'en' ? ', ' : '・') : t(d.dayOffset ? 'pharmacy.closedDay' : 'pharmacy.closed'))),
+        !d.dayOffset && p.today?.includes(periodNow()) && h('p', { class: 'ab-open-now' }, h('i', { class: 'ab-dot-ok', 'aria-hidden': 'true' }), t('pharmacy.openNow', { period: pname(periodNow()) })), // 健保署只登記時段：說「有登記」，不說營業中
         h('p', { class: 'ab-sub' }, p.address),
         h('div', { class: 'ab-actions' }, navButton(host, p.nav, t('pharmacy.map'), t('clinic.mapOf', { name: p.name })),
           telOf(p.phone).length >= 6 && h('a', { class: 'ab-btn', href: `tel:${telOf(p.phone)}`, 'aria-label': t('clinic.callOf', { name: p.name }) }, t('pharmacy.call', { phone: fmtTel(p.phone) })))))),

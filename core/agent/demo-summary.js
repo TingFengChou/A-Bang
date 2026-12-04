@@ -5,9 +5,9 @@ import { LANDMARKS } from '../services/places.js';
 import { nextStepOf } from '../tools/trip.js';
 import { BUS_OFF, withoutBus, busOffEntry } from '../services/trip.js';
 import { lastTrainsSay } from '../services/metro.js';
-import { upcomingTrains } from '../tools/transit.js';
+import { upcomingTrains, nearestSay } from '../tools/transit.js';
 import { outingSay } from './outing.js';
-import { DEFAULT_FROM, DEFAULT_AREA, NO_ADVICE, INVOICE_WALLET_HINT, ALSO_TOOL, docShort, dayWord, isNearby } from './demo-intent.js';
+import { DEFAULT_FROM, DEFAULT_AREA, NO_ADVICE, INVOICE_WALLET_HINT, ALSO_TOOL, docShort, dayWord, isNearby, pickTown } from './demo-intent.js';
 
 /** 示範資料只收了少數地區的工具（找不到時要說是示範資料） */
 const DEMO_SPARSE = new Set(['pharmacy_search', 'clinic_search', 'garbage_truck_nearby']);
@@ -48,7 +48,7 @@ function englishSummary(it, results) {
   if (it.intent === 'weather') {
     const where = it.places[0] ? ` in ${enPlace(it.places[0]).replace(/ Station \(.*\)$/, '').replace(/ Main$/, '')}` : it.fromPoint ? ' where you are' : ` in ${enPlace(DEFAULT_FROM)}`;
     const w = results.weather_tomorrow?.at(-1)?.data, n = results.weather_now?.at(-1)?.data;
-    if (w) return `Tomorrow${where}: ${w.minT ?? '?'}-${w.maxT ?? '?'}°C, ${w.pop ?? '?'}% chance of rain${(w.dayPop ?? w.pop) >= 50 ? ', bring an umbrella' : ''}.`;
+    if (w) return `${w.day === 'today' ? `Later today${w.period ? ` (${{ 上午: 'morning', 下午: 'afternoon', 晚上: 'evening' }[w.period]})` : ''}` : `Tomorrow${w.period ? ` ${{ 上午: 'morning', 下午: 'afternoon', 晚上: 'evening' }[w.period]}` : ''}`}${where}: ${w.minT ?? '?'}-${w.maxT ?? '?'}°C, ${w.pop ?? '?'}% chance of rain${(w.dayPop ?? w.pop) >= 50 ? ', bring an umbrella' : ''}.`;
     if (n) return `Right now${where}: ${n.tempC ?? '?'}°C, ${n.raining ? 'raining' : n.rainKnown === false ? 'no rain data this time' : 'not raining'}${n.pop3h != null ? `, ${n.pop3h}% chance of rain in the next 3 hours` : ''}.`;
   }
   if (it.intent === 'rail') {
@@ -97,14 +97,22 @@ export function nightNote(trip, { bare = false } = {}) {
 }
 
 export function demoSummary(it, results, suggestions = []) {
+  // 同名的區（「大安區垃圾車」）：說先查哪一個、別的縣市怎麼說
+  if (it.townAmbig && !it.lang && !it.townSaid) {
+    const list = results.find_place?.[0]?.data || [];
+    const pick = pickTown(list, it.fromPoint), other = list.find((x) => x !== pick);
+    if (pick && other) return `（「${it.townAmbig}」不只一個，${it.fromPoint ? '依您的位置' : '先'}查${pick.name}；要查別的請連縣市一起說，例如「${other.name}」。）${demoSummary({ ...it, townSaid: true }, results, suggestions)}`;
+  }
   // 要去急診（2026-12-05 上線前走查）：行程照排（趕時間、少走路），先提醒緊急就撥 119
   if (it.er && it.intent === 'trip' && !it.lang) return `如果狀況緊急，請直接撥 119 叫救護車（免費）；身體不舒服不要自己騎車或開車。${demoSummary({ ...it, er: undefined }, results, suggestions)}`;
   if (it.intent === 'scamAsk' && it.lang === 'en') return "To check a suspicious message, open Anti-fraud (Home → Anti-fraud) and paste the message, link or phone number, or take a photo of it. Until then, don't click links, transfer money, or share codes.";
   // 問藥局晚上有沒有開：補一句晚上有登記營業的（健保署只登記上午、下午、晚上時段；P3-4）
   if (it.intent === 'pharmacy' && it.evening && !it.lang) {
-    const list = results.pharmacy_search?.at(-1)?.data?.pharmacies || [];
+    const pd = results.pharmacy_search?.at(-1)?.data;
+    const list = pd?.pharmacies || [];
+    const day = pd?.dayOffset ? (pd.dayOffset === 1 ? '明天' : pd.dayOffset === 2 ? '後天' : pd.weekday) : '今天';
     const night = list.filter((x) => x.today?.includes('晚上'));
-    const add = list.length ? (night.length ? ` 今天晚上有登記營業的：${night.slice(0, 3).map((x) => x.name).join('、')}${night.length > 3 ? ` 等 ${night.length} 家` : ''}（以藥局公告為準，出門前可先打電話）。` : ' 這一區今天沒有登記晚上營業的藥局，可以換一區問看看。') : '';
+    const add = list.length ? (night.length ? ` ${day}晚上有登記營業的：${night.slice(0, 3).map((x) => x.name).join('、')}${night.length > 3 ? ` 等 ${night.length} 家` : ''}（以藥局公告為準，出門前可先打電話）。` : ` 這一區${day}沒有登記晚上營業的藥局，可以換一區問看看。`) : '';
     return `${summaryCore(it, results, suggestions)}${add}`;
   }
   // 一句問好幾件事：主要的照平常說，其他幾件接著說各自的一句話（P5-8）
@@ -144,6 +152,7 @@ export function demoSummary(it, results, suggestions = []) {
       return `${t.from}到${t.to}的${label}${up ? '今天' : `${t.date} `}末班是 ${last.depart} 出發${via}、${last.arrive} 到${t.to}。${gone ? '今天的末班已經開走了，可以改查明天。' : ''}`;
     }
   }
+  if (it.intent === 'rail' && (it.trainType || it.period) && !it.lang) { const t = railPickSay(it, results); if (t) return it.book ? `${t} ${BOOK_SAY(it)}` : t; } // 要訂票（「幫我訂明天早上的高鐵票」）照樣說只給官方連結
   if (it.intent === 'workday' && it.noDate && !it.lang) return `內建的國定假日清單裡還沒有下一個「${it.festival}」的日期（新年度的辦公日曆公布後才有）；可以直接說日期，例如「明年 1 月 1 日放假嗎」。`;
   if (it.intent === 'stations' && !it.lang) { const t = stationsSummary(it, results); if (t) return t; }
   if (it.intent === 'bus_route' && it.askStop && !it.lang) { // 沒定位又沒說站：不列全線，請他說在哪一站等（PM Q-16）
@@ -157,7 +166,7 @@ export function demoSummary(it, results, suggestions = []) {
   // 要訂票（「幫我訂明天的高鐵票」）：阿幫只給官方連結（ADR-0011；P2-10）
   if (it.intent === 'rail' && it.fare && it.fromGuess && !it.lang) return `${text}（您沒說從哪一站出發，我先用${String(it.from).replace(/臺/g, '台')}算；告訴我起站就重查。）`;
   if (it.intent === 'rail' && it.fare && it.fromNearest && !it.lang) return `${text}（您沒說從哪一站出發，我用離您最近的${it.system === 'THSR' ? '高鐵' : '火車'}站「${it.from}」算；從別站出發就告訴我。）`; // PM Q-2
-  if (it.intent === 'rail' && it.book && !it.lang) return `${text} 訂票請按卡片上的官方訂票連結，在${it.system === 'THSR' ? '高鐵' : '台鐵'}官網或 App 完成（阿幫不代訂、不付款）。`;
+  if (it.intent === 'rail' && it.book && !it.lang) return `${text} ${BOOK_SAY(it)}`;
   return text;
 }
 /** 「高鐵下一班」沒說去哪：最近的站往兩個方向的下一班，再問要去哪一站（PM Q-19） */
@@ -196,12 +205,40 @@ function stationsSummary(it, results) {
   return `${hit ? `台鐵有${stn(hit.name)}，但` : '台鐵'}每一班停的站不一樣（自強號多半只停大站、區間車站站都停）；${ASK}`;
 }
 
+/** 回招呼用「您好」（BRAND §4：稱呼用您） */
+const greetZh = (g) => (/^[你妳]好$/.test(g) ? '您好' : g);
+/** 訂票：阿幫只給官方連結（ADR-0011；P2-10） */
+const BOOK_SAY = (it) => `訂票請按卡片上的官方訂票連結，在${it.system === 'THSR' ? '高鐵' : '台鐵'}官網或 App 完成（阿幫不代訂、不付款）。`;
+const hm = (x) => { const [h, m] = String(x).split(':').map(Number); return (h < 4 ? h + 24 : h) * 60 + m; }; // 過午夜的末班（00:09）算前一天的晚上
+const TRAIN_NAME = { 區間: '區間車', 區間快: '區間快車', 復興: '復興號' };
+/** 問某個車種、某個時段（「自強號台北到花蓮下午有幾班」）：從查到的班次挑出來數、列前幾班 */
+export function railPickSay(it, results) {
+  const t = (results.thsr_timetable || results.tra_timetable)?.at(-1)?.data;
+  if (!t?.trains?.length) return null;
+  const up = upcomingTrains(t);
+  const isType = (x) => !it.trainType || (!x.via?.length && (it.trainType === '區間' ? x.type === '區間' : it.trainType === '自強' ? /^(?:自強|普悠瑪|太魯閣)/.test(x.type || '') : String(x.type || '').startsWith(it.trainType))); // 普悠瑪、太魯閣也是自強號
+  const [pName = '', a = 0, b = 24 * 60] = it.period || [];
+  const inPeriod = (x) => hm(x.depart) >= a && hm(x.depart) < b;
+  const pool = (up || t.trains).filter(inPeriod);
+  const hit = pool.filter(isType);
+  const name = it.trainType ? TRAIN_NAME[it.trainType] || `${it.trainType}號` : '';
+  const day = up ? '今天' : it.tomorrow ? '明天' : `${t.date} `;
+  const head = `${nearestSay(t)}${String(t.from).replace(/臺/g, '台')}到${String(t.to).replace(/臺/g, '台')}${day}${pName}`;
+  if (!hit.length) {
+    const other = it.trainType && pool.length ? `；其他車種${up ? '還' : ''}有 ${pool.length} 班（下一班 ${pool[0].depart} 出發${pool[0].type && !pool[0].via?.length ? `，${pool[0].type}` : ''}）` : '';
+    const gone = up && t.trains.some((x) => isType(x) && inPeriod(x)); // 今天有、都開走了 → 「已經沒有…了」；整天都沒有 → 「沒有…直達班次」
+    return `${head}${gone ? `已經沒有${name || '班次'}了` : `沒有${name || ''}直達班次`}${other}。`;
+  }
+  const list = hit.slice(0, 4).map((x) => `${x.depart} 出發（${x.arrive} 到${x.via?.length ? `，在${x.via.join('、')}換車` : ''}）`).join('、');
+  return `${head}${up ? '還' : ''}有 ${hit.length} 班${name}：${list}${hit.length > 4 ? ' 等' : ''}。`;
+}
 function railAnySummary(it, results) {
   const list = (results.thsr_timetable || results.tra_timetable || []).map((r) => r.data).filter(Boolean);
   const en = it.lang === 'en';
   if (!list.length) return en ? 'Which station are you going to? Tell me and I\'ll look up the next train.' : '您要去哪一站？告訴我迄站，我幫您查下一班。';
   const pre = it.fromPoint ? '' : en ? `I didn't get your location, so I used ${DEFAULT_FROM}. ` : it.noLocation ? `（沒拿到您的位置，先看「${DEFAULT_FROM}」最近的站。）` : `（您沒說在哪，先看「${DEFAULT_FROM}」最近的站。）`;
-  const parts = list.map((d) => { const up = upcomingTrains(d); const n = (up || d.trains)[0]; return n ? (en ? `toward ${d.to}: next leaves ${n.depart}` : `往${d.to}下一班 ${n.depart} 出發`) : (en ? `toward ${d.to}: no more trains today` : `往${d.to}今天沒有班次了`); });
+  // 查的不是今天（「高鐵明天第一班幾點」）：那天的第一班，不說成「下一班」；過午夜的末班（00:22）是前一天的車，不算第一班（2026-12-05 走查）
+  const parts = list.map((d) => { const up = upcomingTrains(d); const n = up ? up[0] : [...d.trains].sort((a, b) => hm(a.depart) - hm(b.depart))[0]; const first = up ? '' : it.tomorrow ? '明天' : `${d.date} `; return n ? (en ? `toward ${d.to}: ${up ? 'next leaves' : `first train ${it.tomorrow ? 'tomorrow' : `on ${d.date}`} leaves`} ${n.depart}` : `往${d.to}${up ? '下一班' : `${first}第一班`} ${n.depart} 出發`) : (en ? `toward ${d.to}: no more trains today` : `往${d.to}今天沒有班次了`); });
   const st = String(list[0].from || it.railNear).replace(/臺/g, '台');
   return en ? `${pre}Nearest HSR station: ${st}. ${parts.join('; ')}. Which station are you going to?`
     : `${pre}${it.fromPoint ? '離您最近' : '最近'}的高鐵站是${st}：${parts.join('、')}。要去哪一站？告訴我，我幫您查那一站的班次。`;
@@ -307,7 +344,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.intent === 'calendar') return it.lang === 'en' ? 'Plan a trip first, then tap "Add to calendar" on the card. Your phone\'s calendar opens so you can check it before saving.' : '先排好行程，再按卡片上的「加到行事曆」；會打開手機的行事曆，您確認後才加入。';
   if (it.intent === 'share') return it.lang === 'en' ? 'Plan a trip first, then tap "Share" on the card. Your phone\'s share menu opens and you pick who gets it.' : '先排好行程，再按卡片上的「分享」；會打開手機的分享選單，由您選要傳給誰。';
   if (it.intent === 'settings') return '設定在「我的 → 設定與隱私」：可以設常用地點（家、公司、學校）、「我有車」、語言、通知，也可以關掉手機上的 AI。設好常用地點後，說「回家」「去公司」我就知道在哪。';
-  if (it.chat) return `${it.greet ? `${it.greet}！` : ''}我是阿幫，想查交通或生活資訊直接說就好，例如「去台北 101」「307 到哪了？」「今天會下雨嗎」。`;
+  if (it.chat) return `${it.greet ? `${greetZh(it.greet)}！` : ''}我是阿幫，想查交通或生活資訊直接說就好，例如「去台北 101」「307 到哪了？」「今天會下雨嗎」。`;
   if (it.thanks) return '不客氣！還想查什麼隨時跟我說。';
   if (it.sorry) return '沒關係！想查什麼直接說就好，例如「去台北 101」、「307 到哪了？」。';
   // 範圍外但聽得懂想做什麼（判斷層的 topic，core/topic.js）：照實說聽懂了什麼、阿幫還沒有這項服務（不說成「聽不懂」）
@@ -319,7 +356,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.noData && it.topic) return `聽懂了，您想「${it.topic}」。這個阿幫還沒有資料，沒辦法幫您找；地圖 App 搜尋會比較快。我可以查附近的公車站、YouBike、捷運站、藥局、有看診的診所和停車場。`;
   if (it.er) return '有急診的醫院 24 小時都看診；阿幫目前沒有各醫院急診的即時資料。狀況緊急請直接撥 119 叫救護車（免費），救護人員會送到適合的醫院；還可以自己移動的話，告訴我要去哪一家醫院（例如「去台大醫院急診」），我幫您查怎麼過去，建議叫車、不要自己騎車。';
   if (it.intent === 'unknown' && it.topic) return `聽懂了，您想「${it.topic}」。這個阿幫還沒有提供，沒辦法幫您查。我可以查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、天氣、空品、藥局、油價、發票、股市收盤，也可以幫您看訊息是不是詐騙。`;
-  if (it.intent === 'unknown') return `${it.greet ? `${it.greet}！我是阿幫。` : ''}我可以幫您查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、生活資訊（天氣、空品、地震、藥局、有看診的診所、垃圾車、油價、發票、股市收盤）、去政府辦事（要帶什麼、最近的戶政事務所、護照等多久）和可疑訊息。試試看：${suggestions.slice(0, 3).map((q) => `「${q}」`).join('、')}`;
+  if (it.intent === 'unknown') return `${it.greet ? `${greetZh(it.greet)}！我是阿幫。` : ''}我可以幫您查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、生活資訊（天氣、空品、地震、藥局、有看診的診所、垃圾車、油價、發票、股市收盤）、去政府辦事（要帶什麼、最近的戶政事務所、護照等多久）和可疑訊息。試試看：${suggestions.slice(0, 3).map((q) => `「${q}」`).join('、')}`;
   if (it.intent === 'traffic' && it.cityOnly) return `阿幫拿到的路況開放資料只有國道（高速公路）${it.area ? `，「${String(it.area).replace(/臺/g, '台')}」一帶` : '，'}市區道路塞不塞查不到。要看國道就告訴我從哪裡到哪裡（例如「台北到新竹」）。`; // 市區路況（PR #127 審查）
   if (it.intent === 'traffic') { // 國道路況（S7）：起訖、結果照工具資料說
     const t = results.traffic_status?.at(-1);

@@ -47,7 +47,7 @@ const fixtures = [
   [/v3\/Rail\/TRA\/ODFare\/1000\/to\/7000/, { ODFares: [
     { TrainType: 3, TrainTypeName: Z('自強'), Fares: [{ TicketType: 1, FareClass: 1, Price: 440 }, { TicketType: 1, FareClass: 3, Price: 220 }] },
     { TrainType: 6, Fares: [{ TicketType: 1, FareClass: 1, Price: 283 }] }] }],
-  [/v3\/Rail\/TRA\/Station/, { Stations: [{ StationID: '1000', StationName: Z('臺北') }, { StationID: '7000', StationName: Z('花蓮') }] }],
+  [/v3\/Rail\/TRA\/Station/, { Stations: [{ StationID: '1000', StationName: Z('臺北') }, { StationID: '1001', StationName: Z('臺北-環島') }, { StationID: '7000', StationName: Z('花蓮') }] }],
   [/TRA\/DailyTrainTimetable\/OD\/1000\/to\/7000/, { TrainTimetables: [{
     TrainInfo: { TrainNo: '408', TrainTypeName: Z('自強(普悠瑪)'), EndingStationName: Z('臺東') },
     StopTimes: [{ StationID: '1000', DepartureTime: '23:30', ArrivalTime: '23:28' }, { StationID: '7000', ArrivalTime: '01:40', DepartureTime: '01:42' }] }] }],
@@ -185,4 +185,10 @@ test('錯誤處理：未知縣市 / 車站 / 座標', async () => {
   await assert.rejects(svc.bus.routeEta({ city: '火星', routeName: '1' }), /無法辨識縣市/);
   await assert.rejects(svc.rail.thsrTimetable({ from: '花蓮', to: '左營' }), /找不到高鐵車站/);
   await assert.rejects(svc.bike.nearby({ lat: 0, lon: 0 }), /台灣範圍/);
+});
+
+test('台鐵車站清單不含環島行程的虛擬站（「臺北-環島」沒有一般班次；2026-12-05 走查西門去九份說台鐵沒有車）', async () => {
+  const names = (await svc.rail.traStations()).map((x) => x.name);
+  assert.ok(names.includes('臺北'));
+  assert.ok(!names.some((n) => /環島/.test(n)));
 });

@@ -347,6 +347,8 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 
 輸入 `lat`、`lon`。最近觀測站的縣市＋鄉鎮 → 該縣市的鄉鎮預報 `F-D0047-0xx`（`TOWN_FORECAST`；2026-11-22 實測 `F-D0047-089` 是縣市層級、用鄉鎮篩一律空的；1h 快取，與 `weather_now` 共用）取**明天（台灣時間）**的時段：`{ town, county, date: 'YYYY-MM-DD', pop: 明天各時段降雨機率最高值, dayPop: 白天（06～18 時）最高值, minT, maxT, wx }`；沒有時區的時間一律當台灣時間；元素名稱防禦性比對（「3小時／12小時降雨機率」「溫度／最高溫度／最低溫度」「天氣現象」）⚠️。沒有明天的資料回 `CwaError`。speak：「明天 11/22（日） 臺北市中正區多雲短暫雨，18～26°C，降雨機率 60%，記得帶傘。」（看白天降雨機率：≥ 50% 帶傘、≥ 30% 折傘；沒有鄉鎮名稱說「那一帶」）。「後天」「週末」「禮拜X」：說明只查得到現在和明天，不拿現在的天氣充數。示範：雨天情境 70%、晴 20%。問「明天會下雨嗎」「明天出門要帶傘嗎」用這個（`weather_now` 只有現在）。
 
+選填 `day: 'today'|'tomorrow'`（沒填是明天）、`period: '上午'|'下午'|'晚上'`（06～12、12～18、18～24 時，看開始時間落在那段的預報時段；2026-12-05 走查）：「今天下午會下雨嗎」「晚上會冷嗎」＝`day: 'today'`＋那個時段（今天只看還沒過的時段，往前留 2 小時，現在這段 3 小時預報不漏）；「明天下午」＝`period`。輸出多 `day`、`period`；speak「今天下午 臺北市中正區…」「明天下午 12/6（日）…」。規則：天氣問句說了早上／下午／晚上（含英文 this afternoon、tonight）、那段今天還沒過完時用今天那段，已經過了照原本看現在。
+
 ### ✅ `weather_now` — 現在與接下來 3 小時天氣（pack `weather`）
 
 | | |
@@ -365,7 +367,7 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 |---|---|---|
 | `aqi_nearby` | `lat`, `lon` | `nearest { site, county, aqi, status, level, pollutant, pm25, pm10, o3, publishTime, distanceM }`、`nearby[3]` |
 | `earthquake_recent` | `county?`, `limit`（1–10，預設 5） | `quakes[{ no, kind: significant\|local, time, magnitude, depthKm, location, maxIntensity, countyIntensity?, areas, report }]` |
-| `pharmacy_search` | `area?`（例 臺北市大安區）, `query?`, `lat?`／`lon?`（沒說地區時依位置推估縣市＋鄉鎮區：`weather.district`，真實用最近觀測站（只查測站，不抓雨量與預報）、示範用 `weather-mock.js` 內建大約中心；推估不出或只給一個座標回 `UserError`；輸出 `areaFrom: { by: 'location', station, distanceM, demo }`，文字開頭「依位置推估在「X」（最近的測站：Y），不對請說哪一區。」） | `weekday`、`pharmacies[{ code, name, phone, address, today: ['上午'…]\|null, openToday, nav.google（地圖搜尋） }]`（最多 20） |
+| `pharmacy_search` | `area?`（例 臺北市大安區）, `query?`, `dayOffset?`（0～13，問別天：「星期天藥局有開嗎」，`weekday`／`today`／`openToday` 都改成那天；輸出帶 `dayOffset`，speak「明天（星期日）有營業時段的 N 家」，2026-12-05）, `lat?`／`lon?`（沒說地區時依位置推估縣市＋鄉鎮區：`weather.district`，真實用最近觀測站（只查測站，不抓雨量與預報）、示範用 `weather-mock.js` 內建大約中心；推估不出或只給一個座標回 `UserError`；輸出 `areaFrom: { by: 'location', station, distanceM, demo }`，文字開頭「依位置推估在「X」（最近的測站：Y），不對請說哪一區。」） | `weekday`、`pharmacies[{ code, name, phone, address, today: ['上午'…]\|null, openToday, nav.google（地圖搜尋） }]`（最多 20） |
 | `clinic_search` | `area?`、`dept?`（使用者明講的科別：`dental` 牙科、`tcm` 中醫、`peds` 小兒科、`ent` 耳鼻喉科、`eye`、`derm`、`obgyn`、`fm` 家醫科、`im` 內科、`ortho`、`rehab`、`psy` 身心科、`uro`、`surg`、`neuro`；沒說只列西醫診所）、`query?`、`dayOffset?`（0–13，問幾天後；「明天」1）、`period?`（上午／下午／晚上；問別的日子或時段時 `phase: 'planned'`，照那天那個時段排；晚上 10 點後另附 `tomorrow: { weekday, count }` 明天上午幾家）、`lat?`／`lon?`（同藥局：依位置推估縣市＋鄉鎮區） | `weekday`、`period`（上午 8–12／下午 12–18／晚上 18–22，其他 null）、`phase`（`open`／`early` 8 點前／`late` 22 點後）、`closingSoon?`（true＝這個時段剩不到 45 分鐘：診所常在結束前 20～30 分鐘停止掛號，一句話改說先打電話問還收不收；`core/closing.js`）、`total`、`openNowCount`、`laterCount`、`clinics[{ code, name, kind: western\|dental\|tcm, depts[≤4], phone, address, today, openNow, laterToday, nav.google }]`（最多 10，這個時段有登記的排前面、今天稍晚的其次）、`areaFrom?`、`city`／`otherCities?` |
 | `garbage_truck_nearby` | `lat`, `lon`, `radius`（100–1000，預設 500） | `stops[{ city, place, route, time, collectToday, days, distanceM, nav, truck? }]`、`covered`（臺北市、新北市） |
 | `fuel_price` | — | `effectiveDate`、`prices[{ name, price, unit }]`（92／95／98／超級柴油） |

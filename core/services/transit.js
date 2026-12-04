@@ -22,6 +22,8 @@ export const railLoaders = {
   // 2026-11-23 實測：DailyTrainTimetable/TrainDate、Today 都回空陣列（來源停在 11-20），定期時刻表有資料
   traGeneral: (tdx) => async (o) => nonEmpty(normGeneralTimetable(await tdx.get('/basic/v3/Rail/TRA/GeneralTrainTimetable', {}, 60, rawOpts(o)), traTypeName), '台鐵定期時刻表'),
 };
+/** 台鐵車站清單裡環島行程用的虛擬站（「臺北-環島」） */
+export const ROUND_ISLAND = /-環島$/;
 /** 台鐵車種名稱：「自強(3000)(EMU3000 型電車)」→「自強」 */
 const traTypeName = (n) => zh(n).replace(/\(.*\)/, '');
 export function railWarmSteps(tdx) {
@@ -299,7 +301,7 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
       });
       return { system: 'THSR', from: o.name, to: d.name, fares };
     },
-    traStations: () => cached('tra-stations', STATIC_TTL, railLoaders.traStations(tdx)),
+    traStations: async () => (await cached('tra-stations', STATIC_TTL, railLoaders.traStations(tdx))).filter((x) => !ROUND_ISLAND.test(x.name)), // 「臺北-環島」是環島之星的虛擬站，沒有一般班次：當成最近的車站會查到 0 班（2026-12-05 走查：西門去九份說台鐵沒有車）
     /** 台鐵定期時刻表（一天一次）；查不到回 null（不改用示範班表：假的換車走法比沒有更糟） */
     traGeneral: () => cached('tra-general', STATIC_TTL, railLoaders.traGeneral(tdx)).catch(() => null),
     async traTimetable({ from, to, date = todayTW() }) {

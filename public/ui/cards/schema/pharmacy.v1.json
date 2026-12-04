@@ -23,6 +23,12 @@
     "weekday": {
       "type": "string"
     },
+    "dayOffset": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 13,
+      "description": "問的是幾天後（沒有＝今天）；weekday、today、openToday 都是那一天的"
+    },
     "pharmacies": {
       "type": "array",
       "items": {

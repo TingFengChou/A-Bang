@@ -12,7 +12,7 @@ import { askFirst, planAsk } from './clarify-plan.js';
 import { scamPasteAsk, landmarkByName } from './clarify.js';
 import { lineCode } from '../tools/metro.js';
 import { normName, nowTW } from '../util.js';
-import { parseIntent, needsLocation, DEFAULT_FROM, contextNote, tripDepartAt, isEnglish, rainAsked, nearDefaultFrom, localStations, hasShortStation } from './demo-intent.js';
+import { parseIntent, needsLocation, DEFAULT_FROM, contextNote, tripDepartAt, isEnglish, rainAsked, nearDefaultFrom, localStations, hasShortStation, weatherCall, pickTown } from './demo-intent.js';
 import { demoSummary, nightNote } from './demo-summary.js';
 import { resolvePoint } from '../services/places.js';
 import { BUS_OFF } from '../services/trip.js';
@@ -65,11 +65,12 @@ const METRO_NEAR = 'metro_live_board';
 const PLACE_TOOL = { weather: 'weather_now', aqi: 'aqi_nearby', garbage: 'garbage_truck_nearby', youbike: 'youbike_nearby', parking: 'parking_nearby', nearby_bus: 'bus_nearby_stations', pharmacy: 'pharmacy_search' };
 export function prefetchCalls(it, j, here, placePt = null) {
   if (it.clinic) return prefetchCalls({ ...it, clinic: false }, j, here, placePt).map((c) => (c.name === 'pharmacy_search' ? { name: 'clinic_search', args: { ...c.args, ...(it.dept && { dept: it.dept }), ...(it.when && { dayOffset: it.when.dayOffset, ...(it.when.period && { period: it.when.period }) }) } } : c)); // 找診所：與藥局同一套，換成診所工具
+  if (it.intent === 'pharmacy' && !it.clinic && it.when?.dayOffset) return prefetchCalls({ ...it, when: undefined }, j, here, placePt).map((c) => (c.name === 'pharmacy_search' ? { ...c, args: { ...c.args, dayOffset: it.when.dayOffset } } : c)); // 「星期天藥局有開嗎」：問那一天
   if (it.intent === 'parking' && it.vehicle === 'motor') return prefetchCalls({ ...it, vehicle: null }, j, here, placePt).map((c) => (c.name === 'parking_nearby' ? { ...c, args: { ...c.args, vehicle: 'motor' } } : c)); // 機車停車位
   const at = here && { lat: here.lat, lon: here.lon };
   if (placePt && PLACE_TOOL[it.intent]) { // 「那裡會下雨嗎」「板橋車站附近的藥局」：地點＋那裡的資料
-    const tool = it.intent === 'weather' && it.tomorrow ? 'weather_tomorrow' : PLACE_TOOL[it.intent];
-    return it.intent === 'weather' && it.later ? [] : [{ name: 'find_place', args: { query: it.places[0] } }, { name: tool, args: { lat: placePt.lat, lon: placePt.lon } }];
+    const pt = { lat: placePt.lat, lon: placePt.lon };
+    return it.intent === 'weather' && it.later ? [] : [{ name: 'find_place', args: { query: it.places[0] } }, it.intent === 'weather' ? weatherCall(it, pt) : { name: PLACE_TOOL[it.intent], args: pt }];
   }
   // 公車路線（含「那 299 咧」「剛剛那班」）：離你最近的站多久到；一句兩件事順便看天氣
   if (it.intent === 'workday' && !it.noDate) return [{ name: 'workday_check', args: { ...(it.date ? { date: it.date } : { dayOffset: it.dayOffset || 0 }), ...(it.span && { span: true }) } }]; // 那一天上不上班：日曆先查好，模型照日曆說
@@ -104,13 +105,13 @@ export function prefetchCalls(it, j, here, placePt = null) {
   // 沒拿到位置問天氣、空品：先看預設地點，並請他說在哪（與示範模式一致；PM Q-15）
   if (!at && it.noLocation && ['weather', 'aqi'].includes(it.intent) && !it.places?.length && !it.later) {
     const p = landmarkByName(DEFAULT_FROM);
-    if (p) return [{ name: it.intent === 'weather' && it.tomorrow ? 'weather_tomorrow' : NEARBY_TOOL[it.intent], args: { lat: p.lat, lon: p.lon }, note: `［內部備註］沒拿到使用者的位置，先看「${DEFAULT_FROM}」附近；回答時先說「沒拿到您的位置，先看${DEFAULT_FROM}附近」，並請他說在哪就重查。` }];
+    if (p) return [{ ...(it.intent === 'weather' ? weatherCall(it, { lat: p.lat, lon: p.lon }) : { name: NEARBY_TOOL[it.intent], args: { lat: p.lat, lon: p.lon } }), note: `［內部備註］沒拿到使用者的位置，先看「${DEFAULT_FROM}」附近；回答時先說「沒拿到您的位置，先看${DEFAULT_FROM}附近」，並請他說在哪就重查。` }];
   }
   if (!at) return [];
   if (it.places?.length) return [];
   const intent = NEARBY_TOOL[it.intent] ? it.intent : NEARBY_TOOL[j?.intent] ? j.intent : null;
   if (intent === 'weather' && it.later) return []; // 後天以後：沒有工具查得到，交給模型說明
-  if (intent === 'weather' && it.tomorrow) return [{ name: 'weather_tomorrow', args: at }]; // 問明天：預報
+  if (intent === 'weather' && (it.tomorrow || it.todayPeriod)) return [weatherCall(it, at)]; // 問明天、今天稍晚：預報
   return intent ? [{ name: NEARBY_TOOL[intent], args: at }] : [];
 }
 
@@ -445,7 +446,8 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
   // 結果照常出現在討論串與卡片，再交給模型轉述（AGENT.md §5.2.1）
   // 出發時間＝現在（測試與示範時鐘可指定；深夜末班車判斷）
   // 說了地點的附近查詢（「那裡會下雨嗎」「那板橋車站那邊呢」）：程式先找到地點再查（與示範模式一樣，不靠模型記得先 find_place）
-  const placePt = rulesIt.places?.[0] && PLACE_TOOL[rulesIt.intent] && !(rulesIt.intent === 'pharmacy' && rulesIt.area) ? await resolvePoint(svc.places, rulesIt.places[0]).catch(() => null) : null;
+  const townPt = async (q) => { const p = pickTown(await svc.places.find({ query: q }), here); return p && { name: `${p.name}（概略位置）`, lat: p.lat, lon: p.lon }; }; // 同名的區（「大安區垃圾車」）：挑離現在位置近的
+  const placePt = rulesIt.places?.[0] && PLACE_TOOL[rulesIt.intent] && !(rulesIt.intent === 'pharmacy' && rulesIt.area) ? await (rulesIt.townAmbig ? townPt(rulesIt.places[0]) : resolvePoint(svc.places, rulesIt.places[0])).catch(() => null) : null;
   if (cl?.after && itA.intent === 'trip') ask.done = true; // 先查並問的那一題先預留（plan_trip 不另外問）
   const pre = prefetchCalls(itP, j, here || null, placePt).map((c) => (c.name === 'plan_trip' && !c.args.departAt ? { ...c, args: { ...c.args, departAt: tripDepartAt(rulesIt, now) } } : c)); // 與示範模式同一個出發時間（明天用明天早上）
   let prefetched = '';

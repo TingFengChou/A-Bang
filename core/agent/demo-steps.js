@@ -3,7 +3,7 @@
 import { DEPTS } from '../services/clinic.js';
 import { LANDMARKS } from '../services/places.js';
 import { nowTW, distanceM } from '../util.js';
-import { DEFAULT_FROM, DEFAULT_AREA, NEARBY, countyOf, nearestRail, tripDepartAt } from './demo-intent.js';
+import { DEFAULT_FROM, DEFAULT_AREA, NEARBY, countyOf, nearestRail, tripDepartAt, pickTown, weatherCall } from './demo-intent.js';
 
 const DEPTS_LABEL = Object.fromEntries(DEPTS.map((d) => [d.id, d.label]));
 const DRAMA_LIST_SAY = { hot: '熱門排行', new: '新上架短劇', completed: '已完結短劇', taiwan: '台灣自製短劇' };
@@ -70,13 +70,13 @@ export function demoSteps(it, now = Date.now()) {
     case 'garbage': {
       const place = it.places[0] || DEFAULT_FROM;
       if (it.intent === 'weather' && it.later) return []; // 後天以後：說明查不到，不拿現在的天氣充數
-      const [tool, note] = NEARBY[it.intent === 'weather' && it.tomorrow ? 'weatherTomorrow' : it.intent];
-      const extra = it.intent === 'parking' && it.vehicle === 'motor' ? { vehicle: 'motor' } : {}; // 機車停車位
-      const say = it.intent === 'parking' && it.vehicle === 'motor' ? '@停車場 附近哪裡可以停機車' : note;
+      const [tool, note] = NEARBY[it.intent === 'weather' && (it.tomorrow || it.todayPeriod) ? 'weatherTomorrow' : it.intent];
+      const extra = it.intent === 'parking' && it.vehicle === 'motor' ? { vehicle: 'motor' } : it.intent === 'weather' ? weatherCall(it, {}).args : {}; // 機車停車位；今天下午、晚上的預報
+      const say = it.intent === 'parking' && it.vehicle === 'motor' ? '@停車場 附近哪裡可以停機車' : it.intent === 'weather' && it.todayPeriod ? `@天氣 看一下今天${it.todayPeriod}的預報` : note;
       if (!it.places[0] && it.fromPoint) return [() => ({ note: say, calls: [{ name: tool, args: { ...ll(it.fromPoint), ...extra } }] })]; // 用裝置定位
       return [
         () => ({ note: `@地點 找「${place}」的位置`, calls: [{ name: 'find_place', args: { query: place } }] }),
-        (r) => (point(r, 0) ? { note: say, calls: [{ name: tool, args: { ...ll(point(r, 0)), ...extra } }] } : null),
+        (r) => { const p = it.townAmbig ? pickTown(r.find_place?.[0]?.data, it.fromPoint) : point(r, 0); return p ? { note: say, calls: [{ name: tool, args: { ...ll(p), ...extra } }] } : null; }, // 同名的區：挑離現在位置近的
       ];
     }
     case 'outing': { // 天氣＋空品一起查（同一個位置；說了地點就查那裡）
@@ -136,7 +136,7 @@ export function demoSteps(it, now = Date.now()) {
       // 診所（clinic）與藥局同一套：說了區就查那一區、說了地點用地點推估、沒說用你的位置
       const [tool, who, what, extra] = it.clinic
         ? ['clinic_search', '診所', `${it.when?.label || ''}${it.dept ? `${DEPTS_LABEL[it.dept]}` : ''}診所（${it.when ? '那個時段' : '這個時段'}有登記看診的排前面）`, { ...(it.dept && { dept: it.dept }), ...(it.when && { dayOffset: it.when.dayOffset, ...(it.when.period && { period: it.when.period }) }) }]
-        : ['pharmacy_search', '藥局', '健保藥局', {}];
+        : ['pharmacy_search', '藥局', `${it.when?.dayOffset ? it.when.label.replace(/上午|下午|晚上/, '') : ''}健保藥局`, it.when?.dayOffset ? { dayOffset: it.when.dayOffset } : {}]; // 「星期天藥局有開嗎」
       if (!it.area && it.places[0]) { // 「板橋車站附近的藥局」：用地標的座標推估在哪一區
         const place = it.places[0];
         return [

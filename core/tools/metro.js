@@ -71,7 +71,7 @@ export const metroLiveBoard = defineTool({
   async run(svc, a) {
     const line = lineCode(a.line);
     const near = !a.station && a.near ? await nearestMetro(svc, await resolvePoint(svc.places, a.near), a.system, line) : null;
-    if (!a.station && !near) throw new UserError(a.near ? `您附近 3 公里內沒有${a.line ? `${a.line}的` : ''}捷運站；請告訴我站名，例如「市政府站下一班」` : '請告訴我哪一站，例如「市政府站下一班」');
+    if (!a.station && !near) throw new UserError(a.near ? `您附近 ${a.line ? '20' : '3'} 公里內沒有${a.line ? `${a.line}的` : ''}捷運站；請告訴我站名，例如「市政府站下一班」` : '請告訴我哪一站，例如「市政府站下一班」');
     // 只給站名沒給系統：在各系統的站名裡找（台北優先；有位置時找離他近的那個系統），不預設台北（「美麗島」是高雄捷運，S5）
     const sys = near ? near.system : a.system || await systemOfStation(svc, a.station, a.near ? await resolvePoint(svc.places, a.near).catch(() => null) : null);
     const raw = await svc.metro.liveBoard({ system: sys, station: near ? near.station : a.station, ...(a.last && { last: true }) });
@@ -139,8 +139,10 @@ export async function nearestMetro(svc, pt, only, line = null) {
       if (!best || m < best.distanceM) best = { system: systems[i], station: s.name, distanceM: m };
     }
   });
-  return best && best.distanceM <= NEAR_MAX_M ? best : null;
+  return best && best.distanceM <= (line ? LINE_NEAR_MAX_M : NEAR_MAX_M) ? best : null;
 }
+/** 指名哪一條線（「文湖線停駛了嗎」）：那條線最近的站放寬到 20 公里（從西門問文湖線，最近的忠孝復興約 3.5 公里；2026-12-05 走查） */
+const LINE_NEAR_MAX_M = 20_000;
 
 const TIME_NOTE = `時間依站數估算（每站約 2 分、轉乘約 ${TRANSFER_MIN} 分），不含等車`;
 const TIME_NOTE_EN = `Times are estimated from the number of stops (about 2 min a stop, ${TRANSFER_MIN} min a transfer), not counting the wait`;
