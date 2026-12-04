@@ -79,6 +79,7 @@ function englishSummary(it, results) {
   if (it.intent === 'savedMissing') return `I don't know where your ${({ 家: 'home', 公司: 'office', 學校: 'school' })[it.missing] || 'saved place'} is yet. Set it in Settings & privacy → Saved places, or just tell me the place name (e.g. "How do I get to Banqiao Station?").`; // 「I'm at Taipei 101, about to go home」：還沒設定家
   if (it.help) return (it.greet ? `${it.greet[0].toUpperCase()}${it.greet.slice(1)}! I'm Abang. ` : '') + 'I can help you get around Taiwan (bus, MRT, train, high-speed rail, YouBike, taxi, from A to B) and check daily info (weather, air quality, earthquakes, pharmacies, garbage trucks, fuel prices, invoices, stock closing prices). Try: "How do I get to Taipei 101?"';
   if (it.clock) return `It's ${it.clock.replace(/（.）/, ' ')} in Taiwan.`;
+  if (it.er) return "Emergency rooms are at hospitals and open 24 hours; Abang doesn't have live ER data. In an emergency call 119 (free) for an ambulance. If you can travel, tell me which hospital and I'll find the way — take a taxi rather than riding.";
   if (it.intent === 'unknown' && it.topic) return `Got it — you want to ${it.topic}. Abang can't do that yet; I can help with getting around Taiwan (bus, MRT, train, YouBike, taxi), the weather and daily info. Try: "How do I get to Taipei 101?"`;
   if (it.intent === 'unknown') return 'Sorry, I didn\'t catch that. I can help with getting around Taiwan (bus, MRT, train, YouBike, taxi), the weather, and finding a pharmacy or a clinic open nearby. Try: "How do I get to Taipei 101?"';
   // 什麼都沒查到（例：車站或地點不在資料裡）：照實說，不說「Here you go」
@@ -96,6 +97,8 @@ export function nightNote(trip, { bare = false } = {}) {
 }
 
 export function demoSummary(it, results, suggestions = []) {
+  // 要去急診（2026-12-05 上線前走查）：行程照排（趕時間、少走路），先提醒緊急就撥 119
+  if (it.er && it.intent === 'trip' && !it.lang) return `如果狀況緊急，請直接撥 119 叫救護車（免費）；身體不舒服不要自己騎車或開車。${demoSummary({ ...it, er: undefined }, results, suggestions)}`;
   if (it.intent === 'scamAsk' && it.lang === 'en') return "To check a suspicious message, open Anti-fraud (Home → Anti-fraud) and paste the message, link or phone number, or take a photo of it. Until then, don't click links, transfer money, or share codes.";
   // 問藥局晚上有沒有開：補一句晚上有登記營業的（健保署只登記上午、下午、晚上時段；P3-4）
   if (it.intent === 'pharmacy' && it.evening && !it.lang) {
@@ -302,6 +305,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.sorry) return '沒關係！想查什麼直接說就好，例如「去台北 101」、「307 到哪了？」。';
   // 範圍外但聽得懂想做什麼（判斷層的 topic，core/topic.js）：照實說聽懂了什麼、阿幫還沒有這項服務（不說成「聽不懂」）
   if (it.clock) return `現在是 ${it.clock}（台灣時間）。`;
+  if (it.er) return '急診在醫院，24 小時都有；阿幫目前沒有各醫院急診的即時資料。狀況緊急請直接撥 119 叫救護車（免費），救護人員會送到適合的醫院；還可以自己移動的話，告訴我要去哪一家醫院（例如「去台大醫院急診」），我幫您查怎麼過去，建議叫車、不要自己騎車。';
   if (it.intent === 'unknown' && it.topic) return `聽懂了，您想「${it.topic}」。這個阿幫還沒有提供，沒辦法幫您查。我可以查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、天氣、空品、藥局、油價、發票、股市收盤，也可以幫您看訊息是不是詐騙。`;
   if (it.intent === 'unknown') return `${it.greet ? `${it.greet}！我是阿幫。` : ''}我可以幫您查交通（公車、捷運、台鐵、高鐵、YouBike、從 A 到 B 怎麼去）、生活資訊（天氣、空品、地震、藥局、有看診的診所、垃圾車、油價、發票、股市收盤）、去政府辦事（要帶什麼、最近的戶政事務所、護照等多久）和可疑訊息。試試看：${suggestions.slice(0, 3).map((q) => `「${q}」`).join('、')}`;
   if (it.intent === 'traffic' && it.cityOnly) return `阿幫拿到的路況開放資料只有國道（高速公路）${it.area ? `，「${String(it.area).replace(/臺/g, '台')}」一帶` : '，'}市區道路塞不塞查不到。要看國道就告訴我從哪裡到哪裡（例如「台北到新竹」）。`; // 市區路況（PR #127 審查）
