@@ -6,6 +6,7 @@ import { deptOf } from '../services/clinic.js';
 import { whenOf } from '../when.js';
 import { nextHoliday, twDate } from '../holidays.js';
 import { LANDMARKS, normPlace, TOWN_ITEMS } from '../services/places.js';
+import { nextInvoiceDraw } from '../services/life.js';
 import { nowTW, distanceM } from '../util.js';
 import { destToken, lookupToken, isAirportName, railStationAnswer } from './clarify.js';
 
@@ -283,6 +284,16 @@ const HERE_SAID = /^[你您]就在.{1,20}附近，不用排路線|^You're alread
 const CHANGE_WORD = /改|換|那.*呢|的話(?:呢|咧)?|還是|不要|不坐|不搭|^那(?:麼)?\s*(?:坐|搭|騎|叫|走路)/; // 「那坐公車要多久」（行程後）＝改坐公車
 /** 要去急診 */
 const ER_ASK = /急診/;
+/** 附近的店與設施，阿幫沒有資料（「附近有加油站嗎」原本被判斷層當成公車站牌、「附近哪裡有廁所」反問要去哪；2026-12-05 上線前走查）：照實說聽懂了、沒有這項 */
+const POI_NO_DATA = /(加油站|充電站|充電樁|便利商店|超商|7-?11|小七|全家|萊爾富|廁所|洗手間|化妝室|ATM|提款機|郵局|銀行|餐廳|咖啡廳|超市|全聯)/i;
+const POI_ASK = /附近|哪裡有|哪邊有|在哪|最近的|有沒有|嗎|[?？]/;
+/** 車被拖吊：查拖吊（阿幫沒有拖吊資料） */
+const TOW_ASK = /拖吊|被拖走|被拖了/;
+/** 颱風（警報、停班停課）：阿幫沒有颱風資料（NCDR 會員申請中），照實說去哪裡看 */
+const TYPHOON_ASK = /颱風/;
+/** 發票什麼時候開獎 */
+const DRAW_ASK = /開獎/;
+const DRAW_WHEN = /什麼時候|何時|幾號|哪一?天|幾月|日期/;
 /** 問現在幾點（只有這句） */
 const CLOCK_ASK = /^(?:請問)?\s*(?:現在|而家)?\s*(?:是)?\s*幾點(?:了|鐘|幾分)?\s*(?:啊|呢|了嗎|嗎)?\s*[?？]?$|^what\s+time\s+is\s+it(?:\s+now)?\s*\??$/i;
 /** 新的行程句子裡問時間、問錢（parseIntent 補 askWhat）；「幾點出門」要有到達時間才算得出，不在這裡 */
@@ -908,6 +919,11 @@ function parseIntentRaw(text, ctx) {
   // 要去急診、沒說去哪家醫院（「附近哪裡有夜間急診」原本被判斷層當成找藥局）：說明急診在醫院、緊急撥 119；說了醫院的照排行程（parseIntent 加狀態）
   if (ER_ASK.test(s) && !isEnglish(s) && !placesInText(s).length) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', er: true };
   if (/\bemergency room\b|\bER\b/.test(s) && isEnglish(s) && !placesInText(s).length) return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', er: true, lang: 'en' };
+  const none = { places: [], states: [], arriveBy: null, tomorrow: false };
+  if (!isEnglish(s) && TOW_ASK.test(s) && /車/.test(s)) return { ...none, intent: 'unknown', towed: true };
+  if (!isEnglish(s) && TYPHOON_ASK.test(s) && !/怎麼去|怎麼走/.test(s)) return { ...none, intent: 'unknown', typhoon: true };
+  if (!isEnglish(s) && DRAW_ASK.test(s) && DRAW_WHEN.test(s) && !/\d{8}/.test(s)) return { ...none, intent: 'unknown', draw: nextInvoiceDraw(parseNow ?? Date.now()) };
+  { const poi = !isEnglish(s) && !/怎麼去|怎麼走|怎麼到|要多久/.test(s) && POI_ASK.test(s) && POI_NO_DATA.exec(s)?.[1]; if (poi) return { ...none, intent: 'unknown', topic: `找附近的${poi}`, noData: true }; }
   if (CLOCK_ASK.test(s)) { const tw = new Date((parseNow ?? Date.now()) + 8 * 3600e3); return { places: [], states: [], arriveBy: null, tomorrow: false, intent: 'unknown', clock: `${tw.getUTCMonth() + 1}/${tw.getUTCDate()}（${'日一二三四五六'[tw.getUTCDay()]}）${tw.toISOString().slice(11, 16)}`, ...(isEnglish(s) && { lang: 'en' }) }; }
   const places = placesInText(s.replace(METRO_LINE_ALL, (m) => ' '.repeat(m.length)).replace(METRO_SYS_ALL, (m) => ' '.repeat(m.length))); // 捷運路線名不是地名（「淡水線下一班」不是淡水老街，PM Q-20）；系統名也不是（「高雄捷運」不是高雄車站，S5）
   // 「會下雨嗎」是在問、不是正在下雨（P2-4）：問句不算下雨狀態
