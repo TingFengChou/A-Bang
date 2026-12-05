@@ -5,6 +5,9 @@ import { hasNativeNotify, ensureNotifyPermission, scheduleNotify, cancelNotify, 
 import { startWatchService, stopWatchService, watchServiceStatus, updateWatchService, watchLine } from '../../js/native-watch.js';
 import { addReminder, cancelReminder, notifyState, reminderFor, canNotify, listReminders, MAX_REMINDERS } from '../../js/reminders.js';
 import { isAppLink, isStoreLink } from '../../../core/drama-say.js';
+import { addCalendar, share } from '../../js/device-actions.js';
+import { commuteFromTrip, saveCommute } from '../../js/home-data.js';
+import { loadPlaces } from '../../js/saved-places.js';
 
 // 到站提醒（L-14）：整個頁面共用一個；SPA 換頁仍繼續，網頁版關掉就停止（網頁沒有背景推播）。
 // 手機 App（M11-02）：每次查到到站時間，就把「該出門了」的本機通知排到預估的時間（同一則覆蓋更新）；
@@ -65,6 +68,8 @@ export function openApp({ app, store } = {}, { win = globalThis.window, doc = gl
 /** 目前的到站提醒（不用建 host；進行中列用） */
 export const currentArrivalWatch = () => watch.w;
 const signal = (type, detail) => { try { window.dispatchEvent(new CustomEvent(type, { detail })); } catch { /* 非瀏覽器 */ } };
+/** 取消現在的到站提醒（B 方案：改坐別的之前，舊公車的提醒不要再響；P1-5 v2） */
+export const cancelArrivalWatch = () => { if (watch.w) stopWatch(); };
 function stopWatch({ cancel = true, keepService = false } = {}) {
   clearInterval(watch.poll); clearTimeout(watch.fire);
   // keepService：App 在背景、畫面這邊先算到該提醒了——讓 Android 常駐服務自己響、自己結束（停掉它就沒人響了，審查 2026-11-23）
@@ -194,6 +199,27 @@ export async function pollWatch(callTool) {
  * @param {{ base?: string, ask?: (text: string) => void, setContext?: (text: string) => void, confirm?: (text: string) => boolean }} [opts]
  * @returns {import('./host.js').Host}
  */
+/**
+ * 出門前檢核表（T-CHECKLIST，2026-11-28 Antigravity 第七輪）：去政府辦事的應備文件勾了哪幾項，只存在這支手機。
+ * 鍵＝申辦項目 id；只存勾了第幾項（不存文件內容）；最多 20 份、30 天沒動就清掉。
+ */
+export const CHECKLIST_KEY = 'abang.checklist';
+const CHECKLIST_MAX = 20, CHECKLIST_DAYS = 30;
+function checklistStore() {
+  let all;
+  try { all = JSON.parse(localStorage.getItem(CHECKLIST_KEY) || '{}') || {}; } catch { all = {}; }
+  const fresh = Object.entries(all).filter(([, v]) => v && Array.isArray(v.done) && Date.now() - Number(v.at) < CHECKLIST_DAYS * 864e5);
+  return Object.fromEntries(fresh.sort((a, b) => b[1].at - a[1].at).slice(0, CHECKLIST_MAX));
+}
+export function checklistGet(id) { return new Set((checklistStore()[String(id)]?.done || []).filter(Number.isInteger)); }
+export function checklistSet(id, done) {
+  const all = checklistStore();
+  const list = [...done].filter(Number.isInteger).sort((a, b) => a - b);
+  if (list.length) all[String(id)] = { done: list, at: Date.now() }; else delete all[String(id)];
+  const keep = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, CHECKLIST_MAX)); // 加了新的一份之後再剪（最多 20 份）
+  try { localStorage.setItem(CHECKLIST_KEY, JSON.stringify(keep)); } catch { /* 無痕模式：這次畫面上還是勾得起來 */ }
+}
+
 export function createWebHost({ base = String(globalThis.__ABANG_API_BASE__ || '').replace(/\/+$/, ''), ask, setContext, confirm = (m) => window.confirm(m), tripContext } = {}) {
   const host = {
     kind: 'web', theme: 'light',
@@ -222,6 +248,8 @@ export function createWebHost({ base = String(globalThis.__ABANG_API_BASE__ || '
       const { date: _d, ...rest } = meta || {};
       return addReminder(when, text, rest);
     },
+    /** 出門前檢核表（T-CHECKLIST）：去政府辦事的應備文件勾了哪幾項（只存在手機） */
+    checklist: { get: (id) => checklistGet(id), set: (id, done) => checklistSet(id, done) },
     /** 這段路線目前的出門提醒（卡片重畫、重新規劃後也知道已經設了） */
     reminderFor: (key) => reminderFor(key),
     /** 提醒已經滿了（設不了新的時卡片照實說） */
@@ -270,6 +298,13 @@ export function createWebHost({ base = String(globalThis.__ABANG_API_BASE__ || '
       if (opts.confirm && !confirm(opts.confirm)) return;
       window.open(url, '_blank', 'noopener');
     },
+    /** 加到行事曆（ADR-0021）：App 開系統的新增行程畫面（使用者按加入才寫入），網頁下載 .ics */
+    addCalendar: (event) => addCalendar(event),
+    /** 分享（ADR-0021）：App 開系統分享面板（使用者自己選對象），網頁用 Web Share，不支援就複製 */
+    share: (payload) => share(payload),
+    // 查完住家↔公司的路線 →「設為固定通勤方式」（ADR-0023 §8）：先預覽去回兩趟與時段，確定才存在手機
+    commutePreview: (data, optId) => commuteFromTrip(data, optId, loadPlaces()),
+    saveCommute: (c) => (saveCommute(c) ? 'saved' : 'failed'),
     /** 開合作 App（MyDrama，ADR-0019）：先開 App 連結，沒裝（畫面一直沒離開）就到商店頁 */
     openApp: (target) => openApp(target),
     /** 阿幫伺服器上的圖（短劇封面，伺服器代抓）：只給 /api/v1/drama/cover/… 的完整網址；MCP Apps 沒有這個方法，卡片改用劇名第一個字 */

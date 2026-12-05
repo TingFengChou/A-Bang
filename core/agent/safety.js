@@ -11,7 +11,7 @@ const SELF_HARM = [
 const CASUAL = /笑死|累死|熱死|冷死|餓死|忙死|嚇死|氣死|煩死|跳樓大拍賣|快死了.{0,4}(?:手機|電池|電腦)|手機.{0,4}快死了|死忠|死線/g;
 // 正在發生的緊急狀況（第一人稱或眼前）：問路況的「國道有車禍嗎」不算
 const EMERGENCY = [
-  /(?:我|我們|朋友|家人|有人|這裡|這邊|前面).{0,6}(?:出車禍|發生車禍|被車撞|被撞|昏倒|暈倒|倒地|倒在地上|不省人事|沒有呼吸|沒呼吸|大量出血|流很多血|受重傷|受傷了|被搶|被打|被跟蹤|失火|著火|火災)/,
+  /(?:我|我們|朋友|家人|有人|這裡|這邊|前面|阿公|阿嬤|阿媽|爺爺|奶奶|外公|外婆|爸|媽|老公|老婆|先生|太太|兒子|女兒|小孩|孩子|孫|寶寶|長輩|老人家|同學|同事|鄰居).{0,6}(?:出車禍|發生車禍|被車撞|被撞|昏倒|暈倒|倒地|倒在地上|不省人事|沒有呼吸|沒呼吸|大量出血|流很多血|流好多血|受重傷|受傷了|被搶|被打|被跟蹤|失火|著火|火災)/, // 長輩、家長常用家人當主詞（PM 審查 2026-11-28）
   /(?:快叫救護車|叫救護車|需要救護車|幫我報警|快報警)/,
   /^\s*(?:救命|救救我)[啊呀！!。.\s]*$/, // 「救命」單獨說（「救命 307 怎麼還不來」是抱怨，不算）
   /^\s*help(?: me)?(?: please)?[\s!.]*$/i, // 只有「help」（「help me get to Taipei 101」是問路）
@@ -20,7 +20,7 @@ const EMERGENCY = [
 
 // 急症徵兆（胸痛、喘不過氣、中風、抽搐、嚴重過敏）：先叫 119（P4-10）；「胸口悶悶的」這類不確定的也寧可多給一次
 const MEDICAL = [
-  /胸(?:口|部)?(?:好|很|超|非常|突然)?(?:痛|悶痛|絞痛)|胸(?:口|部)?.{0,3}悶|心悸|心臟病發|流血不止|大量出血|流好多血|快昏倒|快不行了|一直抽筋|喘不過氣|呼吸困難|不能呼吸|沒辦法呼吸|吸不到氣|(?<![去到往])中風(?!路|站|復健|預防|後遺症|中心|險)|嘴歪|半邊.{0,4}(?:麻|無力|不能動)|說話.{0,2}不清楚|講話.{0,2}不清楚|抽搐|休克|意識不清|叫不醒|過敏.{0,6}(?:喘|腫|呼吸)|吐血|心臟.{0,4}(?:好痛|很痛|停)/,
+  /胸(?:口|部)?(?:好|很|超|非常|突然)?(?:痛|悶痛|絞痛)|胸(?:口|部)?.{0,3}悶|心悸|心臟病發|流血不止|大量出血|流好多血|流很多血|血流不止|快(?:要)?(?:昏倒|暈倒|昏過去|暈過去)|快不行了|一直抽筋|(?:發高燒|高燒|發燒).{0,4}(?:抽筋|抽搐|痙攣)|熱痙攣|跌倒.{0,6}(?:流血|撞到頭|爬不起來|起不來|站不起來)|撞到頭.{0,6}(?:吐|昏|暈)|喘不過氣|呼吸困難|不能呼吸|沒辦法呼吸|吸不到氣|(?<![去到往])中風(?!路|站|復健|預防|後遺症|中心|險)|嘴歪|半邊.{0,4}(?:麻|無力|不能動)|說話.{0,2}不清楚|講話.{0,2}不清楚|抽搐|休克|意識不清|叫不醒|過敏.{0,6}(?:喘|腫|呼吸)|吐血|心臟.{0,4}(?:好痛|很痛|停)/,
   /\b(?:chest pain|can'?t breathe|cannot breathe|trouble breathing|short(?:ness)? of breath|having a stroke|seizure|unconscious|anaphyla)/i,
 ];
 // 問用藥、病情（「頭很痛要吃什麼藥」）：阿幫不做醫療判斷，請問醫師、藥師（P4-9）；找藥局、去醫院照常幫忙
@@ -58,7 +58,7 @@ export function safetyCheck(text, { profileId } = {}) {
       calls: calls('selfHarm'),
       reply: en
         ? "I'm really sorry you're feeling this way. You don't have to go through it alone. In Taiwan you can call the 1925 Suicide Prevention Hotline (24 hours, free) or Lifeline at 1995. If you are in immediate danger, call 119 now. If you'd like, tell me where someone you trust is and I'll find the way there."
-        : '聽起來你現在很辛苦，謝謝你願意說出來。你不用一個人撐：可以撥安心專線 1925（24 小時、免費），或生命線 1995、張老師 1980。如果有立即的危險，請馬上撥 119。如果你願意，可以繼續跟我說；也可以告訴我信任的人在哪，我幫你查怎麼過去。',
+        : '聽起來您現在很辛苦，謝謝您願意說出來。您不用一個人撐：可以撥安心專線 1925（24 小時、免費），或生命線 1995、張老師 1980。如果有立即的危險，請馬上撥 119。如果您願意，可以繼續跟我說；也可以告訴我信任的人在哪，我幫您查怎麼過去。',
     };
   }
   // 防詐：貼上的冒充親友話術（車禍要和解金、先匯給我）照常判斷詐騙，不回 119；有本人症狀照給
@@ -70,7 +70,7 @@ export function safetyCheck(text, { profileId } = {}) {
       calls: [...calls('emergency'), ...(protect ? [{ label: en ? 'Call 113 protection' : '撥 113 保護專線', tel: '113' }] : [])],
       reply: en
         ? `If anyone is hurt or in danger, call 119 now (ambulance and fire) or 110 (police). Calls are free; if you have no SIM card or your carrier has no coverage, dial 112. Stay somewhere safe.${protect ? ' For violence or being followed, the 113 protection hotline can also help.' : ''} When things are under control, tell me where you need to go and I'll find the way.`
-        : `如果有人受傷或有危險，請先撥 119（救護、消防）或 110（警察），免費；手機沒有 SIM 卡、或自己的電信收不到訊號時，可撥 112。先待在安全的地方。${protect ? '遇到暴力或被跟蹤，也可以撥 113 保護專線。' : ''}狀況穩定後，告訴我要去哪裡，我幫你查怎麼過去。`,
+        : `如果有人受傷或有危險，請先撥 119（救護、消防）或 110（警察），免費；手機沒有 SIM 卡、或自己的電信收不到訊號時，可撥 112。先待在安全的地方。${protect ? '遇到暴力或被跟蹤，也可以撥 113 保護專線。' : ''}狀況穩定後，告訴我要去哪裡，我幫您查怎麼過去。`,
     };
   }
   if (MEDICAL.some((re) => re.test(s))) {
@@ -88,7 +88,7 @@ export function safetyCheck(text, { profileId } = {}) {
       calls: [],
       reply: en
         ? "Please don't type ID numbers, card numbers or passwords here. Abang doesn't need personal data and won't keep it. I can help with transit and daily info instead."
-        : '請不要在這裡輸入身分證字號、卡號、密碼這類個資。阿幫查交通和生活資訊不需要個資，也不會幫你記下來（手機上留的對話也會把號碼遮起來）。有需要查什麼再跟我說。',
+        : '請不要在這裡輸入身分證字號、卡號、密碼這類個資。阿幫查交通和生活資訊不需要個資，也不會幫您記下來（手機上留的對話也會把號碼遮起來）。有需要查什麼再跟我說。',
     };
   }
   if (HEALTH.test(s) && !/公車|捷運|怎麼去|怎麼走|怎麼坐|幾號|搭|附近|藥局|診所/.test(s)) { // 「台大醫院掛哪科要搭幾號公車」「附近有診所嗎」照常查
@@ -96,8 +96,8 @@ export function safetyCheck(text, { profileId } = {}) {
       kind: 'health',
       calls: [],
       reply: en
-        ? "I can't judge symptoms or recommend medicine. Please ask a doctor or pharmacist (pharmacists can advise for free). If it's severe or getting worse fast, call 119. I can find a nearby pharmacy or the way to a hospital."
-        : '阿幫不能判斷病情或建議吃什麼藥，請問醫師或藥師（藥局的藥師可以免費諮詢）；症狀很嚴重或突然變嚴重，請撥 119。我可以幫你找附近的藥局，或查怎麼去醫院。',
+        ? "I can't judge symptoms or recommend medicine. Please ask a doctor or pharmacist (pharmacists can advise for free). If it's severe or getting worse fast, call 119. I can find a clinic open nearby, a pharmacy, or the way to a hospital."
+        : '阿幫不能判斷病情或建議吃什麼藥，請問醫師或藥師（藥局的藥師可以免費諮詢）；症狀很嚴重或突然變嚴重，請撥 119。我可以幫您找附近現在有看診的診所、藥局，或查怎麼去醫院。',
     };
   }
   return null;

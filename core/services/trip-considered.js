@@ -89,7 +89,7 @@ export function consideredOf({ weather, aqi, traffic, demo = {}, today = true })
 export const effectLabel = (c, en = false) => (!c.available ? (en ? 'N/A' : '查不到') : c.effect === 'none' ? (en ? 'No effect' : '不影響') : c.effect === 'score' ? (en ? 'Delay risk' : '→ 延誤風險') : `→ ${en ? c.effect : STATES[c.effect]?.label || c.effect}`);
 
 // ───────── 只有一種方式時：說明其他方式為什麼不在 ─────────
-const MODE_NAME = { walk: '走路', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車' };
+const MODE_NAME = { walk: '走路', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };
 const MODE_ORDER = Object.keys(MODE_NAME);
 
 /**
@@ -104,7 +104,7 @@ export function missingModes({ straight, roles, skipped = [], limits }) {
   for (const role of MODE_ORDER) {
     const r = roles[role];
     if (r && r.id) continue; // 有方案
-    if (role === 'drive') continue; // 自己開車：只有設了「我有車」或說開車才比，沒列不算缺
+    if (role === 'drive' || role === 'scooter') continue; // 自己開車、騎機車：只有設了「我有車／我有機車」或說了才比，沒列不算缺
     if (role === 'intercity') continue; // 客運：多數起訖本來就沒有客運資料，沒有方案就不列、不說原因（產品負責人 2026-11-22）
     const sk = skipped.find((s) => s.role === role);
     if (sk) { const { role: _r, ...rest } = sk; out.push({ role, kind: 'skipped', ...rest }); continue; }
@@ -191,7 +191,7 @@ export function limitedOf({ roles = [], options = [], toName, fromName }) {
   const leftZh = left.length ? `先比${left.map((r) => MODE_NAME[r]).join('、')}${ride}` : '目前查不到其他方式';
   const leftEn = left.length ? `comparing ${andEn(left.map((r) => MODE_EN[r]))}${rideEn}` : 'no other way found right now';
   const to = String(toName || '').trim(), from = String(fromName || '').trim();
-  const fromSaid = from && from !== '你的位置' ? from : '';
+  const fromSaid = from && from !== '您的位置' ? from : '';
   const suggest = to ? [{ label: '過一分鐘再問一次', ask: fromSaid ? `從${fromSaid}到${to}怎麼去` : `去${to}怎麼走` }] : []; // 額度每分鐘重置
   const short = `TDX 額度用完，${what}這次查不到、沒列入`, shortEn = `TDX quota used up: no live ${whatEn} data this time`;
   return noTransit
@@ -224,7 +224,7 @@ export function singleNote({ options, missingList, straight, departMin, demo, fa
   const text = `只找到${name(only.role)}一種方式${parts.length ? `：${parts.join('；')}` : ''}${demo ? '（現在是示範資料，班次與站牌是模擬的；設定金鑰後就是即時資料）' : fallback && !parts.some((x) => /TDX/.test(x)) ? '（TDX 額度用完，有些資料這次查不到；約 1 分鐘後再問一次）' : ''}`; // 原因裡已經說了額度用完就不重複
   const to = String(toName || '').trim();
   const from = String(fromName || '').trim();
-  const fromSaid = from && from !== '你的位置' ? from : ''; // 使用者說了起點：建議也帶著，不然送出後會變成定位或預設起點
+  const fromSaid = from && from !== '您的位置' ? from : ''; // 使用者說了起點：建議也帶著，不然送出後會變成定位或預設起點
   const suggest = [];
   if (to && noSvc.length) suggest.push({ label: '改成明天早上出發', ask: fromSaid ? `明天早上 8 點從${fromSaid}到${to}` : `明天早上 8 點去${to}` });
   if (to && demo && !/台北車站|臺北車站/.test(`${fromName}${to}`)) suggest.push({ label: '改從台北車站出發比較看看', ask: `從台北車站到${to}怎麼去` });

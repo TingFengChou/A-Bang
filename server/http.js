@@ -31,7 +31,7 @@ const log = createLogger(); // 一行一個 JSON（M6-02）
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const svc = createServices({ ...(await loadEnv()), log: (m) => log.info(m) });
-const PORT = Number(process.env.PORT) || 8787;
+const PORT = process.env.PORT === '0' ? 0 : Number(process.env.PORT) || 8787; // 0：讓系統挑空的 port（測試用，啟動訊息會寫實際的 port）
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const MAX_BODY = 64 * 1024;
 
@@ -66,7 +66,7 @@ const swaggerFile = (name) => {
 };
 const DOCS_HTML = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>阿幫 API 文件</title><link rel="stylesheet" href="/api/docs/swagger-ui.css"></head><body><div id="ui"></div><script src="/api/docs/swagger-ui-bundle.js"></script><script src="/api/docs/init.js"></script></body></html>`;
 // 前端共用的核心純函式（決策圖即時重算用同一份 decide.js，UX.md §5）：只開放白名單檔案
-const SHARED_CORE = { 'decide.js': fileURLToPath(new URL('../core/decide.js', import.meta.url)), 'vision-text.js': fileURLToPath(new URL('../core/vision-text.js', import.meta.url)), 'edge-write.js': fileURLToPath(new URL('../core/edge-write.js', import.meta.url)), 'output-guards.js': fileURLToPath(new URL('../core/output-guards.js', import.meta.url)), 'health-nudge.js': fileURLToPath(new URL('../core/health-nudge.js', import.meta.url)), 'nav.js': fileURLToPath(new URL('../core/nav.js', import.meta.url)), 'landmarks.json': fileURLToPath(new URL('../core/data/landmarks.json', import.meta.url)), 'drama-say.js': fileURLToPath(new URL('../core/drama-say.js', import.meta.url)), 'suggest.js': fileURLToPath(new URL('../core/suggest.js', import.meta.url)), 'edge-ask.js': fileURLToPath(new URL('../core/edge-ask.js', import.meta.url)), 'alight.js': fileURLToPath(new URL('../core/alight.js', import.meta.url)), 'topic.js': fileURLToPath(new URL('../core/topic.js', import.meta.url)), 'judge-classify.js': fileURLToPath(new URL('../core/judge-classify.js', import.meta.url)), 'judge-classifier.json': fileURLToPath(new URL('../core/data/judge-classifier.json', import.meta.url)) }; // vision-text：阿幫會看在手機上分類讀到的字（M14-02）；edge-write：手機寫的回答的程式護欄（ADR-0017）；drama-say：短劇連結檢查與句子（ADR-0019）；edge-ask：手機上的 AI 出的題目的形狀檢查（ADR-0020）；health-nudge＋nav＋landmarks：天氣好又動得少時建議去走走，判斷在手機上（ADR-0018）
+const SHARED_CORE = { 'decide.js': fileURLToPath(new URL('../core/decide.js', import.meta.url)), 'vision-text.js': fileURLToPath(new URL('../core/vision-text.js', import.meta.url)), 'edge-write.js': fileURLToPath(new URL('../core/edge-write.js', import.meta.url)), 'output-guards.js': fileURLToPath(new URL('../core/output-guards.js', import.meta.url)), 'health-nudge.js': fileURLToPath(new URL('../core/health-nudge.js', import.meta.url)), 'nav.js': fileURLToPath(new URL('../core/nav.js', import.meta.url)), 'landmarks.json': fileURLToPath(new URL('../core/data/landmarks.json', import.meta.url)), 'drama-say.js': fileURLToPath(new URL('../core/drama-say.js', import.meta.url)), 'suggest.js': fileURLToPath(new URL('../core/suggest.js', import.meta.url)), 'edge-ask.js': fileURLToPath(new URL('../core/edge-ask.js', import.meta.url)), 'alight.js': fileURLToPath(new URL('../core/alight.js', import.meta.url)), 'topic.js': fileURLToPath(new URL('../core/topic.js', import.meta.url)), 'device-actions.js': fileURLToPath(new URL('../core/device-actions.js', import.meta.url)), 'nhi-hours.js': fileURLToPath(new URL('../core/nhi-hours.js', import.meta.url)), 'closing.js': fileURLToPath(new URL('../core/closing.js', import.meta.url)), 'home-suggest.js': fileURLToPath(new URL('../core/home-suggest.js', import.meta.url)), 'b-plan.js': fileURLToPath(new URL('../core/b-plan.js', import.meta.url)), 'catch-train.js': fileURLToPath(new URL('../core/catch-train.js', import.meta.url)), 'ask-log.js': fileURLToPath(new URL('../core/ask-log.js', import.meta.url)), 'zh-hant.js': fileURLToPath(new URL('../core/zh-hant.js', import.meta.url)), 'judge-classify.js': fileURLToPath(new URL('../core/judge-classify.js', import.meta.url)), 'judge-classifier.json': fileURLToPath(new URL('../core/data/judge-classifier.json', import.meta.url)) }; // vision-text：阿幫會看在手機上分類讀到的字（M14-02）；edge-write：手機寫的回答的程式護欄（ADR-0017）；drama-say：短劇連結檢查與句子（ADR-0019）；edge-ask：手機上的 AI 出的題目的形狀檢查（ADR-0020）；health-nudge＋nav＋landmarks：天氣好又動得少時建議去走走，判斷在手機上（ADR-0018）；device-actions：加到行事曆、分享的內容（ADR-0021）；nhi-hours：藥局、診所卡片的時段（跟伺服器同一份）；b-plan：行程中出狀況的 B 方案（P1-5 v2，在手機上用 decide.js 重算）；ask-log：您問過的問題（首頁短選項，只在手機）
 const DOCS_INIT = "window.ui = SwaggerUIBundle({ url: '/api/v1/openapi.json', dom_id: '#ui', deepLinking: true, tryItOutEnabled: true });";
 
 // 手機 App（ADR-0013）的 WebView 來源：問阿幫端點只對這些來源加 CORS（不用 *）
@@ -74,6 +74,23 @@ const APP_ORIGINS = new Set((process.env.APP_ORIGINS ?? 'capacitor://localhost,h
 const appCors = (req) => {
   const o = req.headers.origin;
   return o && APP_ORIGINS.has(o) ? { 'access-control-allow-origin': o, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600', vary: 'Origin' } : { vary: 'Origin' };
+};
+/**
+ * 問阿幫、建議驗證（會用到模型額度或伺服器運算）只收本站與 App 的 JSON 請求（V8-1 安全審查）：
+ * 別的網站用不需要預檢的跨站請求（text/plain、no-cors）讀不到回應，但模型呼叫照樣發生、會把全站每日額度用光。
+ * 有 Origin 時要是本站（同一個 host）或 APP_ORIGINS；內容要是 application/json（瀏覽器跨站送 JSON 一定先預檢，預檢不給 CORS 就擋下）。
+ * @returns {{ status: number, error: string } | null}
+ */
+const postGuard = (req) => {
+  const o = req.headers.origin;
+  if (o && !APP_ORIGINS.has(o)) {
+    let host = null;
+    try { host = new URL(o).host; } catch { /* 不是網址 */ }
+    const self = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean).flatMap((h) => String(h).split(',').map((x) => x.trim()));
+    if (!host || !self.includes(host)) return { status: 403, error: '只接受本站與阿幫 App 的請求' };
+  }
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return { status: 415, error: '請以 JSON（content-type: application/json）送出' };
+  return null;
 };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const CORS = {
@@ -83,7 +100,7 @@ const CORS = {
   'access-control-expose-headers': 'mcp-session-id, mcp-protocol-version',
 };
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname;
   const t0 = Date.now();
@@ -131,7 +148,7 @@ createServer(async (req, res) => {
       const st = hit && await stat(hit.file).catch(() => null);
       if (!st?.isFile()) return send(res, 404, { error: '這台伺服器沒有提供手機上的小模型' }, cors);
       if (!limit(req, res, 'api')) return;
-      res.writeHead(200, { 'content-type': hit.type, 'content-length': st.size, 'cache-control': 'public, max-age=86400', ...cors, ...(cors['access-control-allow-origin'] && { 'access-control-allow-methods': 'GET, OPTIONS' }) });
+      res.writeHead(200, { 'content-type': hit.type, 'content-length': st.size, 'cache-control': 'public, max-age=86400', ...SECURITY_HEADERS, ...cors, ...(cors['access-control-allow-origin'] && { 'access-control-allow-methods': 'GET, OPTIONS' }) });
       if (req.method === 'HEAD') return res.end();
       pipeline(createReadStream(hit.file), res, () => {}); // 使用者中途離開：兩邊都關掉（不留著檔案）
       return;
@@ -146,6 +163,8 @@ createServer(async (req, res) => {
       if (req.method === 'OPTIONS') return end(res, 204, cors);
       if (!hasProfile(agentId)) return send(res, 404, { error: `沒有這個 agent：${agentId}` }, cors);
       if (req.method !== 'POST') return send(res, 405, { error: '請以 POST 呼叫' }, { ...cors, allow: 'POST' });
+      const bad = postGuard(req);
+      if (bad) return send(res, bad.status, { error: bad.error }, cors);
       const lim = agent.limit(agentId, clientIp(req));
       if (!lim.ok) return send(res, 429, { error: `問太快了，請 ${lim.retryAfterSec} 秒後再試`, retryAfterSec: lim.retryAfterSec }, { ...cors, 'retry-after': String(lim.retryAfterSec) });
       for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
@@ -157,6 +176,8 @@ createServer(async (req, res) => {
       const cors = appCors(req);
       if (req.method === 'OPTIONS') return end(res, 204, cors);
       if (req.method !== 'POST') return send(res, 405, { error: '請以 POST 呼叫' }, { ...cors, allow: 'POST' });
+      const bad = postGuard(req);
+      if (bad) return send(res, bad.status, { error: bad.error }, cors);
       if (!limit(req, res, 'api')) return;
       const body = await readJson(req);
       return send(res, 200, { data: checkRequest(body, { log: (m, o) => log.info(m, o) }) }, cors); // log 只記數量，不記句子
@@ -195,17 +216,20 @@ createServer(async (req, res) => {
     }
 
     // ── 靜態檔：防目錄穿越；找不到就回 index.html（SPA）──
-    let file = normalize(join(PUBLIC, decodeURIComponent(path)));
+    let decoded;
+    try { decoded = decodeURIComponent(path); } catch { return send(res, 400, { error: '網址格式不對' }); } // 「/%E0」：原本丟錯回 502 並寫 error log（可被拿來灌 log，架構第二輪 #6）
+    let file = normalize(join(PUBLIC, decoded));
     if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'Forbidden' });
     if (!(await stat(file).catch(() => null))?.isFile()) file = join(PUBLIC, 'index.html');
-    res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': file.endsWith('sw.js') ? 'no-cache' : 'public, max-age=300' });
+    res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': file.endsWith('sw.js') ? 'no-cache' : 'public, max-age=300', ...SECURITY_HEADERS, ...(extname(file) === '.html' && FRAME_SELF) });
     res.end(await readFile(file));
   } catch (e) {
     // UserError（含 413 請求過大）回原訊息；其他錯誤只在伺服器 log，對外回通用訊息
     const status = e instanceof UserError ? e.status || 400 : e.status === 429 ? 429 : 502;
     if (!(e instanceof UserError)) log.error('request failed', e, { method: req.method, route: routeOf(path) });
     // API 與 MCP 的錯誤也要帶 CORS，跨網域的 client 才讀得到錯誤訊息；413 回完就關連線（剩下的 body 不讀）
-    const headers = { ...(path.startsWith('/api/') || path.startsWith('/mcp') ? CORS : {}), ...(path.startsWith('/api/v1/agent') && appCors(req)), ...(status === 413 && { connection: 'close' }) };
+    const appOnly = path.startsWith('/api/v1/agent') || path === '/api/v1/suggest/check'; // 只給本站與 App：錯誤也不帶 *（V8-1）
+    const headers = { ...(!appOnly && (path.startsWith('/api/') || path.startsWith('/mcp')) ? CORS : {}), ...(appOnly && appCors(req)), ...(status === 413 && { connection: 'close' }) };
     if (!res.headersSent) send(res, status, { error: publicMessage(e) }, headers);
   }
 }).listen(PORT, () => {
@@ -213,8 +237,10 @@ createServer(async (req, res) => {
   if (svc.antifraudMode === 'live') svc.antifraud.stats().then((s) => log.info('antifraud data loaded', s)).catch((e) => log.warn('antifraud data not loaded', { error: e.message }));
   // TDX 靜態資料背景預熱（每分鐘最多用 3 次，留 2 次給使用者；已存檔的跳過）；TDX_PREWARM=0 關閉
   if (svc.tdxPrewarm && process.env.TDX_PREWARM !== '0') svc.tdxPrewarm({ log: (m) => log.info(m) });
+  svc.tdxStoreCheck?.().then((warn) => warn && log.warn(warn)).catch(() => {}); // 存檔目錄（部署檢查，P0-2）
   if (svc.parking?.warm && process.env.TDX_PREWARM !== '0') svc.parking.warm().catch(() => {}); // 台北市、新北市停車場清單（免金鑰開放資料，不佔 TDX 額度）
-  log.info(`阿幫 running → http://localhost:${PORT}  (mode=${svc.mode}, agent=${agent.mode.mode}${agent.mode.model ? `:${agent.mode.model}` : ''})  MCP: http://localhost:${PORT}/mcp`, { port: PORT, version: VERSION, mode: svc.mode, agentMode: agent.mode.mode });
+  const port = server.address()?.port ?? PORT;
+  log.info(`阿幫 running → http://localhost:${port}  (mode=${svc.mode}, agent=${agent.mode.mode}${agent.mode.model ? `:${agent.mode.model}` : ''})  MCP: http://localhost:${port}/mcp`, { port, version: VERSION, mode: svc.mode, agentMode: agent.mode.mode });
 });
 
 function limit(req, res, group) {
@@ -247,12 +273,17 @@ function readJson(req) {
   });
 }
 
+/** 每個回應都帶的安全標頭（架構第二輪 #6）：不猜型別、跨站只送來源網域 */
+const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin' };
+/** 網頁不讓別的網站用 iframe 嵌入（點擊劫持）；App 用打包的檔案，不經這裡 */
+const FRAME_SELF = { 'content-security-policy': "frame-ancestors 'self'" };
+
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS, ...headers });
   res.end(JSON.stringify(body));
 }
 function sendRaw(res, status, body, type, headers = {}) {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-cache', ...headers });
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-cache', ...SECURITY_HEADERS, ...headers });
   res.end(body);
 }
 function end(res, status, headers = {}) { res.writeHead(status, headers); res.end(); }

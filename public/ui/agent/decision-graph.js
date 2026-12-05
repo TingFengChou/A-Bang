@@ -7,12 +7,14 @@ import { motion } from '../cards/motion.js';
 import { habitWhy, USUAL_LABEL } from '../../js/habits.js';
 
 /** 被排除方案的標籤：遲到（超過抵達時間）、不要（使用者說不要這種方式）、其他排除 */
-const exLabel = (why = '') => (why.includes('超過') ? '遲到' : why.startsWith('你說不要') ? '不要' : why.includes('不建議') ? '不適合' : /收班|末班已過/.test(why) ? '收班' : /沒車|沒有車|空位/.test(why) ? '沒列入' : '排除');
-const ROLE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車' };
+const exLabel = (why = '') => (why.includes('超過') ? '遲到' : why.startsWith('您說不要') ? '不要' : why.includes('不建議') ? '不適合' : /收班|末班已過/.test(why) ? '收班' : /沒車|沒有車|空位/.test(why) ? '沒列入' : '排除');
+/** 這次資料沒來（上游連不上、TDX 額度用完、查詢失敗）：跟「本來就不適用」（太遠、附近沒有站）分開標「暫缺」——讓人知道阿幫有考慮，只是資料沒來（2026-11-28 Antigravity 第四輪 T-DG-GRAY） */
+export const dataMissing = (x) => Boolean(x?.unavailable || x?.fallback === 'tdx-limit' || x?.why === '資料暫時查不到' || /連不上/.test(x?.why || ''));
+const ROLE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };
 
 const SVG = 'http://www.w3.org/2000/svg';
 const STATE_LABEL = { rush: '趕時間', traffic: '塞車中', rain: '下雨', luggage: '帶行李', budget: '想省錢', lessWalk: '少走路', badAir: '空品不佳', elder: '帶長輩', kids: '帶小孩', mobility: '行動不便', group: '多人同行', rainSoon: '可能下雨' };
-const SOURCE_LABEL = { auto: '自動', user: '你說的', picked: '你選的', usual: '你說過' };
+const SOURCE_LABEL = { auto: '自動', user: '您說的', picked: '您選的', usual: '您說過' };
 /** 自動狀態連回產生它的工具（UX.md §5 CRIT_SRC） */
 const STATE_SOURCE = { rain: '天氣', rainSoon: '天氣', traffic: '路況', badAir: '空品' };
 const ADDABLE = ['rush', 'budget', 'lessWalk', 'luggage'];
@@ -21,16 +23,17 @@ const EN = {
   state: { rush: 'In a hurry', traffic: 'Heavy traffic', rain: 'Raining', luggage: 'With luggage', budget: 'On a budget', lessWalk: 'Less walking', badAir: 'Poor air quality', elder: 'With seniors', kids: 'With kids', mobility: 'Limited mobility', group: 'Group travel', rainSoon: 'Rain likely' }, // 與 en.js trip.stateKey 相同
   source: { auto: 'Auto-detected', user: 'You said', picked: 'You chose', usual: 'You told me' },
   usual: { rush: 'Often in a hurry', luggage: 'Often carrying things', lessWalk: 'Prefer less walking' },
-  mode: { walk: 'Walk', bike: 'YouBike', bus: 'Bus', metro: 'MRT', thsr: 'High Speed Rail', tra: 'Train', intercity: 'Intercity bus', ridehail: 'Taxi', drive: 'Drive' },
-  role: { 地點: 'Places', 定位: 'Location', 天氣: 'Weather', 空品: 'Air', 路況: 'Traffic', 票價: 'Fares', 行程: 'Trip', 公車: 'Bus', 捷運: 'MRT', YouBike: 'YouBike', 高鐵: 'THSR', 台鐵: 'Train', 叫車: 'Taxi', 客運: 'Coach', 訂票: 'Booking', 車站: 'Stations', 地震: 'Quakes', 藥局: 'Pharmacy', 垃圾車: 'Garbage', 油價: 'Fuel', 發票: 'Invoices', 股市: 'Stocks', 短劇: 'Dramas', 阿幫: 'Abang', 防詐: 'Anti-fraud', 網址: 'Links', 闢謠: 'Fact check', 號碼: 'Numbers' },
+  mode: { walk: 'Walk', bike: 'YouBike', bus: 'Bus', metro: 'MRT', thsr: 'High Speed Rail', tra: 'Train', intercity: 'Intercity bus', ridehail: 'Taxi', drive: 'Drive', scooter: 'Scooter' },
+  role: { 辦事: 'Gov services', 地點: 'Places', 定位: 'Location', 天氣: 'Weather', 空品: 'Air', 路況: 'Traffic', 票價: 'Fares', 行程: 'Trip', 公車: 'Bus', 捷運: 'MRT', YouBike: 'YouBike', 高鐵: 'THSR', 台鐵: 'Train', 叫車: 'Taxi', 客運: 'Coach', 訂票: 'Booking', 車站: 'Stations', 地震: 'Quakes', 藥局: 'Pharmacy', 垃圾車: 'Garbage', 油價: 'Fuel', 發票: 'Invoices', 股市: 'Stocks', 短劇: 'Dramas', 阿幫: 'Abang', 防詐: 'Anti-fraud', 網址: 'Links', 闢謠: 'Fact check', 號碼: 'Numbers' },
   crit: { minutes: 'Time', waitMin: 'Wait', walkMin: 'Walking', cost: 'Cost', exposure: 'Outdoors', effort: 'Effort', delayRisk: 'Delays' },
-  tag: { 遲到: 'Late', 不要: 'Skip', 不適合: 'Unfit', 收班: 'No service', 未發車: 'Not yet', 沒列入: 'N/A', 排除: 'Out' },
+  tag: { 遲到: 'Late', 不要: 'Skip', 不適合: 'Unfit', 收班: 'No service', 未發車: 'Not yet', 沒列入: 'N/A', 暫缺: 'No data', 排除: 'Out' },
   cols: ['Data', 'Abang', 'Options'],
   step1: '① Gathering data', step2: '② Your situation', step3: (c) => `③ Comparing: ${c}`, step4: (n) => `④ Decision: ${n}`, decide: '④ Decision',
-  hint: 'Want another way? Tap an option and Abang recalculates', chips: 'Your situation (tap to toggle, recalculates right away)',
-  habit: (m) => `You agreed: prefer ${m}`, habitWhy: 'Why?', habitPaused: 'You told Abang your situation, so this preference is not counted this time', habitNote: 'You said yes to preferring it. When you don\'t mention your situation it gets a small bonus (up to 8 pts). Stored only on this phone; undo it in Settings.', often: 'you prefer it', habitCrit: 'Preference', premiumCrit: 'Not worth the fare', premiumStep: 'Worth the fare?', longCrit: 'Too long', longStep: 'Too long?', unsureCrit: 'Arrival unknown', unsureStep: 'Arrival known?', estCrit: 'Estimate', estStep: 'Estimated?', unsure: (n) => `${n} has no arrival time`, notWorth: (c, m) => (m > 0 ? `NT$${c} cheaper, only ${m} min slower` : `NT$${c} cheaper, no slower`), tooLong: (n, m, cap) => `${n} takes ${m} min (over ${cap})`,
+  hint: 'Want another way? Tap an option and Abang recalculates', legend: 'Numbers are scores: higher fits you better right now.', chips: 'Your situation (tap to toggle, recalculates right away)',
+  habit: (m) => `You agreed: prefer ${m}`, habitWhy: 'Why?', habitPaused: 'You told Abang your situation, so this preference is not counted this time', habitNote: 'You said yes to preferring it. When you don\'t mention your situation it gets a small bonus (up to 8 pts). Stored only on this phone; undo it in Settings.', often: 'you prefer it', habitCrit: 'Preference', premiumCrit: 'Not worth the fare', premiumStep: 'Worth the fare?', longCrit: 'Too long', longStep: 'Too long?', unsureCrit: 'Arrival unknown', unsureStep: 'Arrival known?', slowCrit: 'Too slow for the saving', slowStep: 'Worth the extra time?', slowCheap: (n, m, c) => `${m > 0 ? `${m} min faster than ${n}` : `less walking and waiting than ${n}`}, only NT$${c} more`, estCrit: 'Estimate', estStep: 'Estimated?', unsure: (n) => `${n} has no arrival time`, notWorth: (c, m) => (m > 0 ? `NT$${c} cheaper, ${m >= 15 ? '' : 'only '}${m} min slower` : `NT$${c} cheaper, no slower`), tooLong: (n, m, cap) => `${n} takes ${m} min (over ${cap})`,
   notIn: (n, w) => `${n} not included: ${w}`,
-  details: 'Comparison details', effNone: 'No effect', effNA: 'Not used', effScore: 'Delay risk', pts: (n, s) => `${n}: ${s} pts`, title: 'How Abang decided', pick: (n) => `Switch to ${n}`, ex: (n, w) => `${n}, excluded: ${w}`,
+  noData: (n, w) => `${n}: no data this time (${w})`,
+  details: 'Comparison details', whyOver: (a, b) => `Why ${a} over ${b}`, scores: 'Score breakdown', cmp: { minutes: 'Time', cost: 'Cost', walkMin: 'Walking', waitMin: 'Waiting' }, unitMin: (n) => `${n} min`, unitNT: (n) => `NT$${n}`, same: 'About the same', effNone: 'No effect', effNA: 'Not used', effScore: 'Delay risk', pts: (n, s) => `${n}: ${s} pts`, title: 'How Abang decided', pick: (n) => `Switch to ${n}`, ex: (n, w) => `${n}, excluded: ${w}`,
 };
 /** 拿掉偏好加分後第一名會不會換（同 core/decide.js habitFlipped；這個檔不 import /core，打包單檔示範版才不會斷） */
 const habitFlipped = (best, all = []) => {
@@ -46,13 +49,25 @@ const notWorthOf = (best, second) => (second?.notWorth?.vs && second.notWorth.vs
 /** 扣的分（負數）：數字用「−」（UX.md） */
 const minus = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
 /** 決策圖的扣分列與 ③ 比較最後幾步（core/decide.js：premium 不划算、tooLong 走太久騎太久、unsure 公車到站時間不明，有才出現） */
-const PENALTY = [{ key: 'premium', label: '不划算', step: '划不划算', en: 'premiumCrit', enStep: 'premiumStep' }, { key: 'tooLong', label: '太久', step: '太不太久', en: 'longCrit', enStep: 'longStep' }, { key: 'unsure', label: '時間不明', step: '到站時間明不明', en: 'unsureCrit', enStep: 'unsureStep' }, { key: 'uncertain', label: '估算', step: '是不是估算', en: 'estCrit', enStep: 'estStep' }]; // unsure：到站時間不明的公車；uncertain：時間或票價是估的，保守看（core/decide.js UNCERTAIN）
+const PENALTY = [{ key: 'premium', label: '不划算', step: '划不划算', en: 'premiumCrit', enStep: 'premiumStep' }, { key: 'tooLong', label: '太久', step: '太不太久', en: 'longCrit', enStep: 'longStep' }, { key: 'unsure', label: '時間不明', step: '到站時間明不明', en: 'unsureCrit', enStep: 'unsureStep' }, { key: 'slowCheap', label: '太慢', step: '省的錢值不值', en: 'slowCrit', enStep: 'slowStep' }, { key: 'uncertain', label: '估算', step: '是不是估算', en: 'estCrit', enStep: 'estStep' }]; // unsure：到站時間不明的公車；uncertain：時間或票價是估的，保守看（core/decide.js UNCERTAIN）
 /** 方案名稱縮短，分數一定看得到（「叫車（Uber）」→「叫車」） */
-const short = (n) => { const x = String(n).replace(/（.*?）|\(.*?\)/g, ''); return x.length > 6 ? `${x.slice(0, 5)}…` : x; };
+const short = (n) => fitName(n);
+/**
+ * 依字寬截（中文 1、英數與空白 0.6 個字寬；上限 5）：「YouBike」「公車 紅30」放得下，原本超過 6 個「字」就截（設計第三輪 #3：「YouBi…」）
+ * @param {string} n 方案名稱
+ */
+export function fitName(n, max = 5) {
+  const x = String(n).replace(/（.*?）|\(.*?\)/g, '').trim();
+  const w = (c) => (c.codePointAt(0) <= 0x24f ? 0.6 : 1);
+  if ([...x].reduce((a, c) => a + w(c), 0) <= max) return x;
+  let out = '', acc = 0;
+  for (const c of x) { if (acc + w(c) > max - 0.8) break; out += c; acc += w(c); }
+  return `${out.trimEnd()}…`;
+}
 /** 精簡模式：低階裝置或 reduced motion（UX.md §9）——只淡入、不做翻轉與 3D */
 export const lite = () => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
   || (typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
-const W = 440, OPT_X = 300, OPT_W = 128, SRC_X = 38;
+const W = 440, OPT_X = 282, OPT_W = 146, SRC_X = 38; // 方案框加寬（手機字放大後名稱放得下，設計第三輪 #3）
 
 /**
  * 「資料」欄的節點（UX.md §5）：plan_trip 判斷用到的來源（decision.considered：天氣、空品、路況）在前，其他本輪回報的小幫手在後。
@@ -80,9 +95,9 @@ function svg(tag, attrs = {}, text) {
 /**
  * @param {HTMLElement} root
  * @param {object} decision decision 事件
- * @param {{ sources: string[], decide: Function, CRITERIA: Array<{ key: string, label: string }>, onPick?: (o: object) => void }} opts sources＝本輪回報的小幫手角色；onPick：點沒被選的方案＝改選它
+ * @param {{ sources: string[], decide: Function, CRITERIA: Array<{ key: string, label: string }>, onPick?: (o: object) => void, onRanked?: (r: object) => void }} opts onRanked：使用者在圖上重算後（不含第一次畫）通知同一輪的行程卡、總結（設計第三輪 #1） sources＝本輪回報的小幫手角色；onPick：點沒被選的方案＝改選它
  */
-export function renderDecision(root, decision, { sources, decide, CRITERIA, onPick, lang = null }) {
+export function renderDecision(root, decision, { sources, decide, CRITERIA, onPick, onRanked, lang = null }) {
   const en = lang === 'en';
   const SL = en ? EN.state : STATE_LABEL; // 狀態名稱
   const SRC = en ? EN.source : SOURCE_LABEL;
@@ -97,10 +112,11 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
   const enReason = (best, second, all = []) => {
     if (!best) return null;
     if (!second) return `${nameOf(best)} is the only option.`;
-    const say = { minutes: () => `${Math.max(1, effMin(second) - effMin(best))} min faster than ${nameOf(second)}`, waitMin: () => (best.waitMin ? 'shorter wait' : 'no waiting'), walkMin: () => (best.walkMin ? 'less walking' : 'no walking'), cost: () => (best.cost < second.cost ? `NT$${second.cost - best.cost} cheaper` : 'lower cost'), exposure: () => 'less time outdoors', effort: () => 'easier', delayRisk: () => 'avoids traffic delays' };
+    const say = { minutes: () => `${Math.max(1, effMin(second) - effMin(best))} min faster than ${nameOf(second)}`, waitMin: () => (best.waitMin ? 'shorter wait' : ['bus', 'metro', 'tra', 'thsr', 'intercity'].includes(best.role) ? 'the ride comes as you arrive' : 'no waiting'), walkMin: () => (best.walkMin ? 'less walking' : 'no walking'), cost: () => (best.cost < second.cost ? `NT$${second.cost - best.cost} cheaper` : 'lower cost'), exposure: () => 'less time outdoors', effort: () => 'easier', delayRisk: () => 'avoids traffic delays' };
     const nw = notWorthOf(best, second);
     if (nw) return `${nameOf(best)} wins: ${[...(habitFlipped(best, all) ? [EN.often] : []), EN.notWorth(nw.extra, nw.slower)].join(', ')}.`;
     if (second.unsure?.vs === best.id) return `${nameOf(best)} wins: ${[...(habitFlipped(best, all) ? [EN.often] : []), EN.unsure(nameOf(second))].join(', ')}.`;
+    if (second.slowCheap?.vs === best.id) return `${nameOf(best)} wins: ${[...(habitFlipped(best, all) ? [EN.often] : []), EN.slowCheap(nameOf(second), second.slowCheap.faster, second.slowCheap.extra)].join(', ')}.`;
     if (second.tooLong?.vs === best.id) return `${nameOf(best)} wins: ${[...(habitFlipped(best, all) ? [EN.often] : []), EN.tooLong(nameOf(second), second.minutes, second.tooLong.cap)].join(', ')}.`;
     const top = [...(habitFlipped(best, all) ? [EN.often] : []), ...CRITERIA.map((c) => ({ k: c.key, d: (best.breakdown?.[c.key] ?? 0) - (second.breakdown?.[c.key] ?? 0) })).sort((a, b) => b.d - a.d).filter((x) => x.d > 0.01).slice(0, 2).map((x) => say[x.k]?.())];
     return `${nameOf(best)} wins${top.length ? `: ${top.join(', ')}` : ''}.`;
@@ -131,13 +147,13 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
       : { ranked: decision.ranked, excluded: decision.excluded, reason: decision.reason, best: { id: decision.best }, habitOn: decision.habitOn };
     habitApplied = !!r.habitOn;
     const byId = new Map(decision.options.map((o) => [o.id, o]));
-    const ranked = r.ranked.map((x) => ({ ...byId.get(x.id), score: x.score, breakdown: x.breakdown, notWorth: x.notWorth, tooLong: x.tooLong, unsure: x.unsure }));
+    const ranked = r.ranked.map((x) => ({ ...byId.get(x.id), score: x.score, breakdown: x.breakdown, notWorth: x.notWorth, tooLong: x.tooLong, unsure: x.unsure, slowCheap: x.slowCheap }));
     // 沒列入比較的方式（深夜公車、捷運收班、YouBike 沒車位、附近沒有捷運站…）：也畫出來，灰色、標籤寫「收班」或「沒列入」，原因寫在圖下（設計審查）
     // route：那一條公車今天不會來（另一條照常列入）：節點寫路線名稱（「公車 三峽-臺北市信義區」），id 帶路線才不會跟整個公車撞
-    const skipped = notIn.map((x) => ({ id: `skip-${x.role}${x.route ? `-${x.route}` : ''}`, role: x.role, name: x.route ? `公車 ${x.route}` : ROLE_NAME[x.role] || x.role, why: (en && x.whyEn) || x.why, tag: x.notYet ? '未發車' : x.closed || /收班|末班已過/.test(x.why) ? '收班' : '沒列入', skipped: true }));
+    const skipped = notIn.map((x) => ({ id: `skip-${x.role}${x.route ? `-${x.route}` : ''}`, role: x.role, name: x.route ? `公車 ${x.route}` : ROLE_NAME[x.role] || x.role, why: (en && x.whyEn) || x.why, tag: x.notYet ? '未發車' : x.closed || /收班|末班已過/.test(x.why) ? '收班' : dataMissing(x) ? '暫缺' : '沒列入', skipped: true }));
     const excluded = [...r.excluded.map((x) => ({ ...byId.get(x.id), why: x.why })), ...skipped];
     const off = states.filter((s) => !s.on && s.source === 'auto').map((s) => SL[s.key]);
-    const reason = (off.length ? `不考慮「${off.join('、')}」的話，` : '') + (habitTop && !habitOn ? '不看你的偏好的話，' : '') + r.reason;
+    const reason = (off.length ? `不考慮「${off.join('、')}」的話，` : '') + (habitTop && !habitOn ? '不看您的偏好的話，' : '') + r.reason;
 
     // FLIP（M5-11）：記下重算前各方案節點的位置，重畫後從舊位置滑到新位置（重算才做；精簡模式不做）
     const before = new Map([...root.querySelectorAll('.dg-opt[data-id]')].map((g) => [g.dataset.id, g.getBoundingClientRect().top]));
@@ -151,12 +167,15 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
       graph(ranked, excluded, active, r.best?.id),
       el('p', 'dg-why', en ? enReason(bestOpt, ranked.find((o) => o.id !== bestOpt?.id), ranked) : reason), // 英文：程式依分數組一句英文理由
       decision.single && el('p', 'dg-single', en ? decision.single.textEn : decision.single.text), // 只有一種方式：其他方式為什麼不在
-      !decision.single && notIn.length > 0 && el('ul', 'dg-missing', notIn.map((x) => el('li', null, en ? EN.notIn(x.route ? `Bus ${x.route}` : EN.mode[x.role] || x.role, x.whyEn || x.why) : `${x.route ? `公車 ${x.route}` : ROLE_NAME[x.role] || x.role}沒列入：${x.why}`))), // 手機沒有 hover：原因寫出來；route＝那一條公車
+      !decision.single && notIn.length > 0 && el('ul', 'dg-missing', notIn.map((x) => el('li', null, en ? (dataMissing(x) ? EN.noData : EN.notIn)(x.route ? `Bus ${x.route}` : EN.mode[x.role] || x.role, x.whyEn || x.why) : `${x.route ? `公車 ${x.route}` : ROLE_NAME[x.role] || x.role}${dataMissing(x) ? '這次資料暫缺' : '沒列入'}：${x.why}`))), // 手機沒有 hover：原因寫出來；route＝那一條公車
+      ranked.length > 1 && el('p', 'dg-legend', en ? EN.legend : '數字是推薦分數，越高越適合您現在的狀況。'), // 設計第三輪 #3：一般人看不懂 75、71 是什麼
       onPick && ranked.length > 1 && el('p', 'dg-hint', en ? EN.hint : '想換方式？點其他方案，阿幫會用它重算'), // 審查：手機沒有 hover，要寫出來
       details(ranked),
     ].filter(Boolean));
     root.dataset.run = String(run);
     root.dataset.best = r.best?.id ?? '';
+    // 圖上重算了（點了狀態、答了問題、點掉偏好）：同一輪的行程卡「建議」、總結跟著換，不會同一個畫面推兩個方案（設計第三輪 #1）
+    if (run > 1) onRanked?.({ changed, best: r.best?.id ?? null, bestName: bestOpt ? nameOf(bestOpt) : null, ranked: r.ranked, excluded: r.excluded, reason, states: states.filter((s) => s.on).map(({ key, source }) => ({ key, source })), labels: states.filter((s) => s.on && s.source !== 'auto').map((s) => SL[s.key]) });
     if (before.size && !lite()) flip(before);
     if (run > 1) settle();
   };
@@ -231,7 +250,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
       }
     });
     // ② 看你的狀況
-    tl.call(step(en ? EN.step2 : '② 看你的狀況'))
+    tl.call(step(en ? EN.step2 : '② 看您的狀況'))
       .fromTo(q('.dg-state'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, transformOrigin: '50% 50%', ease: 'back.out(2)', duration: 0.3, stagger: 0.08 })
       .to(q('.dg-link'), { strokeDashoffset: 0, duration: 0.3 }, '<');
     // ③ 比較：方案出現，逐項累加真實分數（breakdown），連線依累計分數變粗
@@ -289,7 +308,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
 
   function chipsBar() {
     const bar = el('div', 'dg-chips');
-    bar.setAttribute('aria-label', en ? EN.chips : '你的狀態（點一下切換，立即重算）');
+    bar.setAttribute('aria-label', en ? EN.chips : '您的狀態（點一下切換，立即重算）');
     for (const s of states) {
       const label = s.source === 'usual' ? (en ? EN.usual[s.key] : USUAL_LABEL[s.key]) || SL[s.key] : SL[s.key]; // 你說過：常帶東西
       const b = el('button', `dg-chip ${s.on ? 'on' : 'off'} src-${s.source}`, `${SRC[s.source]}：${label}`, s.on ? ' ✕' : '');
@@ -305,11 +324,11 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
     }
     if (habitTop) { // 你同意（source habit）：跟狀態 chip 同一套樣式，顏色不同；點掉＝不看偏好重算
       const name = en ? EN.mode[habitTop] : ROLE_NAME[habitTop];
-      const b = el('button', `dg-chip ${habitOn ? 'on' : 'off'} src-habit${habitOn && !habitApplied ? ' paused' : ''}`, en ? EN.habit(name) : `你同意：優先推${name}`, habitOn ? ' ✕' : '');
+      const b = el('button', `dg-chip ${habitOn ? 'on' : 'off'} src-habit${habitOn && !habitApplied ? ' paused' : ''}`, en ? EN.habit(name) : `您同意：優先推${name}`, habitOn ? ' ✕' : '');
       b.type = 'button';
       b.dataset.habit = habitTop;
       b.setAttribute('aria-pressed', String(habitOn));
-      if (habitOn && !habitApplied) b.title = en ? EN.habitPaused : '你說了狀況（或指定了方式），這次以你說的為準，習慣不加分';
+      if (habitOn && !habitApplied) b.title = en ? EN.habitPaused : '您說了狀況（或指定了方式），這次以您說的為準，習慣不加分';
       b.onclick = () => { habitOn = !habitOn; draw(); };
       const why = el('button', 'dg-chip dg-why-btn', en ? EN.habitWhy : '為什麼');
       why.type = 'button';
@@ -331,7 +350,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
   function habitNotes() {
     if (!habitTop) return [];
     const out = [];
-    if (whyOpen) out.push(el('p', 'dg-habit-note', en ? EN.habitNote : `${habitWhy(habitTop)}，你說過「好」。沒說狀況時小幅加分（最多 8 分）；只存在這支手機，可以在「設定」撤銷。`));
+    if (whyOpen) out.push(el('p', 'dg-habit-note', en ? EN.habitNote : `${habitWhy(habitTop)}，您說過「好」。沒說狀況時小幅加分（最多 8 分）；只存在這支手機，可以在「設定」撤銷。`));
     return out;
   }
 
@@ -343,7 +362,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
     const ys = (n, i) => (n <= 1 ? C.y : 40 + (i * (H - 90)) / (n - 1)); // 底下留給來源名稱
     const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dg-svg', role: 'img', 'aria-labelledby': 'dg-title dg-desc' });
     s.append(svg('title', { id: 'dg-title' }, en ? EN.title : '決策圖'),
-      svg('desc', { id: 'dg-desc' }, en ? `Data: ${data.map((d) => `${roleOf(d.role)}${d.value ? ` ${d.value}` : ''}`).join(', ')}. Situation: ${active.map((k) => SL[k]).join(', ') || 'none'}. Options by score: ${ranked.map((o) => `${nameOf(o)} ${o.score}`).join(', ')}.` : `資料：${data.map((d) => `${d.role}${d.value ? ` ${d.value}（${effOf(d)}）` : ''}`).join('、')}；狀態：${active.map((k) => SL[k]).join('、') || '無'}；方案依分數：${ranked.map((o) => `${o.name} ${o.score}`).join('、')}${excluded.length ? `；排除：${excluded.map((o) => `${o.name}（${tagOf(o) === '不要' ? '你說不要' : tagOf(o) === '遲到' ? '會遲到' : o.skipped ? `${tagOf(o)}：${o.why}` : '排除'}）`).join('、')}` : ''}`));
+      svg('desc', { id: 'dg-desc' }, en ? `Data: ${data.map((d) => `${roleOf(d.role)}${d.value ? ` ${d.value}` : ''}`).join(', ')}. Situation: ${active.map((k) => SL[k]).join(', ') || 'none'}. Options by score: ${ranked.map((o) => `${nameOf(o)} ${o.score}`).join(', ')}.` : `資料：${data.map((d) => `${d.role}${d.value ? ` ${d.value}（${effOf(d)}）` : ''}`).join('、')}；狀態：${active.map((k) => SL[k]).join('、') || '無'}；方案依分數：${ranked.map((o) => `${o.name} ${o.score}`).join('、')}${excluded.length ? `；排除：${excluded.map((o) => `${o.name}（${tagOf(o) === '不要' ? '您說不要' : tagOf(o) === '遲到' ? '會遲到' : o.skipped ? `${tagOf(o)}：${o.why}` : '排除'}）`).join('、')}` : ''}`));
     (en ? EN.cols : ['資料', '阿幫', '方案']).forEach((t, i) => s.append(svg('text', { x: [SRC_X, C.x, OPT_X + 4][i], y: 16, class: 'dg-col', 'text-anchor': i === 2 ? 'start' : 'middle' }, t)));
     const edges = svg('g', { class: 'dg-edges' }), nodes = svg('g', { class: 'dg-nodes' });
     s.append(edges, nodes);
@@ -397,12 +416,12 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
       const isEx = i >= ranked.length;
       const win = o.id === bestId;
       edges.append(svg('path', { d: `M${C.x + 30},${C.y} C${C.x + 62},${C.y} ${OPT_X - 40},${y} ${OPT_X},${y}`,
-        class: `dg-edge dg-out-edge ${isEx ? 'step4 excluded' : 'step3'}${isEx && ['不要', '收班', '未發車', '沒列入'].includes(tagOf(o)) ? ' avoided-edge' : ''}${win ? ' win' : ''}`, 'data-id': o.id, style: `stroke-width:${isEx ? 1 : (1 + 7 * (o.score / max)).toFixed(1)}px` })); // 連線粗細＝分數（inline，CSS 的 stroke-width 才蓋不掉）
-      const avoided = isEx && ['不要', '收班', '未發車', '沒列入'].includes(tagOf(o)), unfit = isEx && tagOf(o) === '不適合';
+        class: `dg-edge dg-out-edge ${isEx ? 'step4 excluded' : 'step3'}${isEx && ['不要', '收班', '未發車', '沒列入', '暫缺'].includes(tagOf(o)) ? ' avoided-edge' : ''}${win ? ' win' : ''}`, 'data-id': o.id, style: `stroke-width:${isEx ? 1 : (1 + 7 * (o.score / max)).toFixed(1)}px` })); // 連線粗細＝分數（inline，CSS 的 stroke-width 才蓋不掉）
+      const avoided = isEx && ['不要', '收班', '未發車', '沒列入', '暫缺'].includes(tagOf(o)), unfit = isEx && tagOf(o) === '不適合';
       const n = node(OPT_X, y, short(nameOf(o)), `dg-opt ${isEx ? 'step4 excluded' : 'step3'}${avoided ? ' avoided' : ''}${unfit ? ' unfit' : ''}${win ? ' win dg-best' : ''}`, o.role, win, isEx ? exText(o.why, o.tag) : String(o.score));
       n.style.setProperty('--i', String(i));
       n.dataset.id = o.id;
-      if (isEx) n.setAttribute('aria-label', en ? EN.ex(nameOf(o), o.skipped ? o.why : exText(o.why, o.tag)) : `${o.name}，${o.skipped ? '沒列入' : '已排除'}：${o.why}`); // 讀屏念原因（「你說不要叫車」「…會遲到」）
+      if (isEx) n.setAttribute('aria-label', en ? EN.ex(nameOf(o), o.skipped ? o.why : exText(o.why, o.tag)) : `${o.name}，${o.skipped ? (o.tag === '暫缺' ? '這次資料暫缺' : '沒列入') : '已排除'}：${o.why}`); // 讀屏念原因（「你說不要叫車」「…會遲到」）
       if (onPick && !isEx && !win) { // 點方案＝「改成這個」（沿用起訖點重算；公車會自動盯到站）
         n.classList.add('pickable');
         n.setAttribute('role', 'button');
@@ -423,7 +442,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
     if (ic) ic.style.color = onBrand ? '#fff' : (MODE_COLOR[modeOf(icon)] || 'currentColor');
     g.append(svg('rect', { width: OPT_W, height: 30, rx: 15 }), ...(ic ? [ic] : []),
       ...(cls.includes('step3') ? [svg('rect', { class: 'dg-hit', x: -6, y: -8, width: OPT_W + 12, height: 46, fill: 'transparent' })] : []), // 點擊範圍 ≥ 44px
-      svg('text', { x: ic ? 30 : 12, y: 19, class: 'dg-name' }, label.length > 7 ? `${label.slice(0, 6)}…` : label),
+      svg('text', { x: ic ? 30 : 12, y: 19, class: 'dg-name' }, shortName(label)),
       svg('text', { x: OPT_W - 12, y: 19, 'text-anchor': 'end', class: 'dg-score' }, score));
     return g;
   }
@@ -437,10 +456,26 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
       .sort((a, b) => b.d - a.d).slice(0, 2).filter((x) => x.d > 0.01).map((x) => crit[x.k]);
   }
 
-  /** 明細：每個方案各比較項目得分（× 權重）長條，標示最影響結果的兩項 */
+  /**
+   * 明細（設計第二輪：原本 5 個方案 × 8 項長條帶小數，手機上一個半畫面）：先只比第一名和第二名，寫成白話差距（快 7 分、省 205 元、少走 3 分）
+   * 與一張兩欄小表；各方案的分數長條收進「看分數明細」。
+   */
   function details(ranked) {
     const d = el('details', 'dg-details');
     d.append(el('summary', null, en ? EN.details : '看比較細節'));
+    const [a, b] = ranked;
+    if (a && b) {
+      const ROWS = [['minutes', '時間'], ['cost', '費用'], ['walkMin', '走路'], ['waitMin', '等車']].filter(([k]) => Number.isFinite(a[k]) && Number.isFinite(b[k]));
+      const val = (k, v) => (k === 'cost' ? (en ? EN.unitNT(Math.round(v)) : `${Math.round(v)} 元`) : (en ? EN.unitMin(Math.round(v)) : `${Math.round(v)} 分`));
+      const tbl = el('table', 'dg-cmp');
+      tbl.append(el('thead', null, el('tr', null, el('th', null, ''), el('th', 'win', nameOf(a)), el('th', null, nameOf(b)))),
+        el('tbody', null, ...ROWS.map(([k, zh]) => el('tr', null, el('th', null, en ? EN.cmp[k] : zh), el('td', 'win', val(k, a[k])), el('td', null, val(k, b[k]))))));
+      d.append(el('p', 'dg-cmp-title', en ? EN.whyOver(nameOf(a), nameOf(b)) : `為什麼選「${a.name}」不選「${b.name}」`),
+        el('p', 'dg-cmp-say', plainDiff(a, b, en) || (en ? EN.same : '兩個差不多，看您習慣')), tbl);
+    }
+    const more = el('details', 'dg-more');
+    more.append(el('summary', null, en ? EN.scores : '看分數明細'));
+    d.append(more);
     for (const o of ranked) {
       const top = new Set(Object.entries(o.breakdown || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k));
       d.append(el('div', 'dg-row', el('b', null, en ? EN.pts(nameOf(o), o.score) : `${o.name}：${o.score} 分`),
@@ -452,6 +487,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
         }),
         ...PENALTY.filter((p) => o.breakdown?.[p.key] < 0).map((p) => el('div', `dg-crit penalty ${p.key}`, el('span', 'dg-crit-name', en ? EN[p.en] : p.label), Object.assign(el('span', 'dg-bar'), { style: `width:${Math.max(2, -o.breakdown[p.key] * 200)}%` }), el('span', 'dg-crit-v', minus(o.breakdown[p.key] * 100)))),
         o.breakdown?.habit > 0 && el('div', 'dg-crit habit', el('span', 'dg-crit-name', en ? EN.habitCrit : '偏好'), Object.assign(el('span', 'dg-bar'), { style: `width:${Math.max(2, o.breakdown.habit * 200)}%` }), el('span', 'dg-crit-v', `+${(o.breakdown.habit * 100).toFixed(1)}`))));
+      more.append(d.lastChild); // 分數長條放進「看分數明細」
     }
     return d;
   }
@@ -460,6 +496,8 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
   const played = intro();
   return {
     states: () => states, redraw: draw, played,
+    /** 現在排第一的方案 id（重算後會變；加到行事曆、分享用，ADR-0021） */
+    best: () => root.dataset.best || null,
     /** 收起（長對話）：停掉持續的光點；CSS 的流動在 display:none 時本來就不跑 */
     pause() { paused = true; stopLoops(); },
     resume() { if (!paused) return; paused = false; if (settled) { stopLoops(); settle(); } },
@@ -471,6 +509,26 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
     /** 使用者剛同意優先推的方式（{ metro: 0.8 }）：加上「你同意」chip 後重算 */
     setHabit(h) { if (!h) return; habit = h; habitTop = topOf(h); habitOn = true; draw(); },
   };
+}
+
+/** 節點上的方案名稱：有括號先拿掉括號（「叫車（Uber）」→ 叫車），還太長才截（設計第二輪：「捷運 淡水…」） */
+export const shortName = (label) => {
+  const s = String(label || '');
+  if (s.length <= 7) return s;
+  const bare = s.replace(/（.*?）|\(.*?\)/g, '').trim();
+  return bare.length <= 7 ? bare : `${bare.slice(0, 6)}…`;
+};
+
+/** 第一名比第二名：白話差距（快 7 分、省 205 元、少走 3 分、少等 2 分）；差不到 2 分、2 元不說 */
+export function plainDiff(a, b, en = false) {
+  const out = [];
+  const d = (k) => (Number.isFinite(a?.[k]) && Number.isFinite(b?.[k]) ? Math.round(b[k] - a[k]) : 0);
+  const m = d('minutes'), c = d('cost'), w = d('walkMin'), t = d('waitMin');
+  if (Math.abs(m) >= 2) out.push(en ? `${Math.abs(m)} min ${m > 0 ? 'faster' : 'slower'}` : `${m > 0 ? '快' : '慢'} ${Math.abs(m)} 分`);
+  if (Math.abs(c) >= 2) out.push(en ? `NT$${Math.abs(c)} ${c > 0 ? 'cheaper' : 'more'}` : `${c > 0 ? '省' : '多花'} ${Math.abs(c)} 元`);
+  if (Math.abs(w) >= 2) out.push(en ? `${Math.abs(w)} min ${w > 0 ? 'less' : 'more'} walking` : `${w > 0 ? '少走' : '多走'} ${Math.abs(w)} 分`);
+  if (Math.abs(t) >= 2) out.push(en ? `${Math.abs(t)} min ${t > 0 ? 'less' : 'more'} waiting` : `${t > 0 ? '少等' : '多等'} ${Math.abs(t)} 分`);
+  return out.join(en ? ', ' : '、');
 }
 
 /** 小幫手角色的英文（討論串 @點名、頭像讀屏、決策圖共用；沒有就照原文） */

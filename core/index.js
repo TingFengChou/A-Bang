@@ -12,6 +12,8 @@ import { markFallback } from './metrics.js';
 import { createTransitServices } from './services/transit.js';
 import { createMockTransitServices } from './services/transit-mock.js';
 import { createPlaceServices } from './services/places.js';
+import { createGeocodeServices, createMockGeocodeServices } from './services/geocode.js';
+import { METRO_SYSTEMS } from './services/metro.js';
 import { createMetroServices } from './services/metro.js';
 import { createMockMetroServices } from './services/metro-mock.js';
 import { createTrafficServices } from './services/traffic.js';
@@ -35,6 +37,14 @@ import { createStockServices, createLiveStockFetchers } from './services/stock.j
 import { createMockStockServices } from './services/stock-mock.js';
 import { createDramaServices, createLiveDramaFetchers } from './services/drama.js';
 import { createMockDramaServices } from './services/drama-mock.js';
+import { createGovServices, createLiveGovFetchers } from './services/govservice.js';
+import { createMockGovServices } from './services/govservice-mock.js';
+import { createGovOfficeServices, createLiveGovOfficeFetchers } from './services/govoffice.js';
+import { createMockGovOfficeServices } from './services/govoffice-mock.js';
+import { createPassportServices, createLivePassportFetchers } from './services/passport.js';
+import { createMockPassportServices } from './services/passport-mock.js';
+import { createClinicServices, createLiveClinicFetchers } from './services/clinic.js';
+import { createMockClinicServices } from './services/clinic-mock.js';
 
 /**
  * @param {{ clientId?: string, clientSecret?: string, cwaKey?: string, moenvKey?: string, openData?: boolean, forceMock?: boolean, log?: Function, demo?: { traffic?: 'smooth'|'jam', weather?: 'clear'|'rain', air?: 'good'|'bad', bus?: 'off'|'offLive' }, drama?: { apiBase?: string, links?: object, coverHosts?: string[] } }} [opts]
@@ -76,10 +86,11 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
   const live = Boolean(clientId && clientSecret) && !forceMock;
   const picked = (tdxCfg.cities || []).map((c) => resolveCity(c)?.city).filter(Boolean); // 只收認得的縣市（會放進 TDX 網址路徑）
   const cities = picked.length ? [...new Set(picked)] : INDEX_CITIES;
+  const tdxStore = live && tdxCfg.cacheDir ? createFileStore(tdxCfg.cacheDir, { log }) : null;
   const tdx = live ? createTdxClient({
     clientId, clientSecret, log,
     limit: { ...TDX_LIMIT, perMinute: tdxCfg.perMinute > 0 ? tdxCfg.perMinute : 5 },
-    store: tdxCfg.cacheDir ? createFileStore(tdxCfg.cacheDir, { log }) : null,
+    store: tdxStore,
   }) : null;
   const quota = { at: 0 }; // 最近一次 TDX 額度用完（429）的時間
   const transit = live ? withTdxFallback(createTransitServices(tdx, { cities }), createMockTransitServices(), quota) : createMockTransitServices({ bus: demo.bus });
@@ -104,6 +115,11 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
   // 短劇（ADR-0019）：MyDrama 公開讀取端點，網址只在環境變數；沒設定（或 DEMO_MODE=1）用虛構示範片庫
   const dramaFx = dramaCfg.apiBase && !forceMock ? createLiveDramaFetchers({ od: createOpenDataClient(), base: dramaCfg.apiBase, coverHosts: dramaCfg.coverHosts }) : null;
   const drama = dramaFx ? createDramaServices(dramaFx, { links: dramaCfg.links }) : createMockDramaServices({ links: dramaCfg.links });
+  // 去政府辦事（M16-04a）：我的E政府申辦服務資料（免金鑰），跟著 openData；沒有時用真實資料的片段
+  const gov = od ? createGovServices(createLiveGovFetchers({ od })) : createMockGovServices();
+  const passport = od ? createPassportServices(createLivePassportFetchers({ od })) : createMockPassportServices(); // 護照現場等待人數（M16-04c）
+  const clinic = od ? createClinicServices(createLiveClinicFetchers({ od })) : createMockClinicServices(); // 現在有看診的診所（健保署，與藥局同一個來源）
+  const govOffice = od ? createGovOfficeServices(createLiveGovOfficeFetchers({ od })) : createMockGovOfficeServices(); // 最近的戶政事務所、辦公日曆（M16-04b）
 
   return {
     mode: live ? 'live' : 'demo',
@@ -113,6 +129,7 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
     aqiMode: antifraudLive && moenvKey ? 'live' : 'demo',
     quakeMode: antifraudLive && cwa ? 'live' : 'demo',
     dramaMode: dramaFx ? 'live' : 'demo', // 短劇（MyDrama 公開片庫）
+    govMode: od ? 'live' : 'demo', // 去政府辦事（我的E政府申辦服務）
     demoForced: Boolean(forceMock), // 伺服器設定成只用示範資料（DEMO_MODE）：試判斷說明為什麼是示範資料
     tdxLimitedAt: () => quota.at || null, // 最近一次 TDX 額度用完（改用示範）的時間；沒有回 null
     // TDX 背景預熱（伺服器啟動後呼叫；示範模式為 null）：先台北的公車與 YouBike、北捷車站，再新北、桃園、台鐵高鐵
@@ -122,6 +139,15 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
       if (per <= 2) { (opts.log || log || (() => {}))(`[tdx] 每分鐘上限 ${per} 次（≤ 2），背景預熱停用（要留 2 次給使用者）`); return null; }
       return startTdxPrewarm(tdx, prewarmSteps(tdx, cities), opts);
     } : null,
+    /**
+     * 部署檢查（伺服器啟動時呼叫；示範模式為 null）：靜態資料存檔目錄有沒有設、寫不寫得進去。
+     * 沒有存檔的話，每次重啟後第一批使用者的問題要重新下載站表與站序（一題十幾次），每分鐘 5 次的額度撐不住（P0-2 量測）。
+     * @returns {Promise<string | null>} 有問題回一句說明，沒問題回 null
+     */
+    tdxStoreCheck: live ? async () => {
+      if (!tdxStore) return '沒有設定 TDX 靜態資料存檔目錄（TDX_CACHE_DIR=off）：重啟後要重新下載站表與站序，第一批使用者會很慢、容易用光額度';
+      try { await tdxStore.check(); return null; } catch (e) { return `TDX 靜態資料存檔目錄寫不進去（${e?.code || e?.message || e}）：請確認 TDX_CACHE_DIR 可寫（Docker 要掛 volume）`; }
+    } : null,
     tdxStats: () => (tdx ? { ...tdx.stats(), quota: tdx.quota() } : null), // 除錯：累計上游次數（只有端點類別）與這分鐘的額度
     ...transit, // bus, bike, rail
     ...metro, // metro
@@ -129,13 +155,17 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
     ...intercity, // intercity（依賴 traffic 算延誤）
     ...parking, // parking（自己開車時目的地附近的停車場）
     ...weather, // weather（中央氣象署，金鑰獨立）
-    places: createPlaceServices(), // 內建地標，live 與示範相同
+    places: createPlaceServices({ metro: metro.metro, metroSystems: Object.keys(METRO_SYSTEMS), bus: transit.bus, geocode: live ? createGeocodeServices(tdx) : createMockGeocodeServices() }), // 內建地標，live 與示範相同；地標沒有的「X站」查捷運站
     ...booking, // booking：導訂票（⛔ 權限前 live 回「尚未開通」）
     ...createRidehailServices(), // ridehail：只產生官方連結，live 與示範相同（ADR-0011）
     ...life, // life：空品、地震、藥局、垃圾車、油價、發票（M10）
+    ...clinic, // clinics：現在有看診的診所（健保署特約診所）
     ...stock, // stock：上市櫃收盤行情與指數（finance 工具包）
     ...antifraud, // antifraud：165 開放資料（免金鑰；DEMO_MODE=1 時用示範片段，M7）
     ...drama, // drama：MyDrama 短劇排行、搜尋、簡介（ADR-0019）
+    gov, // gov：去政府辦事的申辦說明（我的E政府，M16-04a）
+    govOffice, // 最近的戶政事務所、今天是不是上班日（M16-04b）
+    passport, // 護照現場等待人數（M16-04c）
   };
 }
 

@@ -1,9 +1,10 @@
-// 意圖判斷 29 類（2026-11-23 產品負責人：阿幫會的每一件事都要有意圖；範圍內的就採用，範圍外的至少了解意圖）
+// 意圖判斷 31 類（2026-11-23 產品負責人：阿幫會的每一件事都要有意圖；範圍內的就採用，範圍外的至少了解意圖；2026-11-27 加 calendar、share，ADR-0021）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createJudge, JUDGE_INTENTS, finer } from '../core/agent/judge.js';
-import { parseIntent, demoSummary } from '../core/agent/demo-intent.js';
+import { parseIntent } from '../core/agent/demo-intent.js';
+import { demoSummary } from '../core/agent/demo-summary.js';
 import { runDemo, judgeInfo } from '../core/agent/run.js';
 import { INTENT_TOOLS, FIXED_REPLY_INTENTS } from '../core/agent/model-loop.js';
 import { cleanTopic } from '../core/topic.js';
@@ -12,10 +13,10 @@ import { intentLabel } from '../public/js/ai-info.js';
 import { aiT } from '../public/js/pages/ai-i18n.js';
 import { createServices } from '../core/index.js';
 
-const NEW = ['intercity', 'ridehail', 'booking', 'place', 'outing', 'drama', 'exercise', 'scam', 'reminder', 'settings', 'help', 'chat', 'emergency'];
+const NEW = ['intercity', 'ridehail', 'booking', 'place', 'outing', 'drama', 'exercise', 'scam', 'reminder', 'settings', 'calendar', 'share', 'help', 'chat', 'emergency'];
 
-test('29 類：伺服器、手機、iOS（@Generable 選項）、畫面字典同一份', async () => {
-  assert.equal(Object.keys(JUDGE_INTENTS).length, 29);
+test('32 類：伺服器、手機、iOS（@Generable 選項）、畫面字典同一份', async () => {
+  assert.equal(Object.keys(JUDGE_INTENTS).length, 32);
   assert.deepEqual([...EDGE_INTENTS].sort(), Object.keys(JUDGE_INTENTS).sort());
   for (const k of NEW) assert.ok(JUDGE_INTENTS[k], k);
   const swift = await readFile(new URL('../ios/App/App/AbangEdgeAIPlugin.swift', import.meta.url), 'utf8');
@@ -45,8 +46,8 @@ test('判斷層指定新意圖：接上既有的處理', () => {
   assert.equal(p('幫我訂票', 'booking').intent, 'limits', '說不出起訖：說明只給官方連結');
   assert.deepEqual([p('今天適合散步嗎', 'exercise').intent, p('今天適合散步嗎', 'exercise').walk], ['outing', true]);
   assert.equal(p('對方要我加他的line', 'scam').intent, 'scamAsk');
-  for (const k of ['reminder', 'settings', 'emergency']) assert.equal(p('隨便一句', k).intent, k);
-  assert.equal(p('你會做什麼', 'help').help, true);
+  for (const k of ['reminder', 'settings', 'emergency', 'calendar', 'share']) assert.equal(p('隨便一句', k).intent, k);
+  assert.equal(p('您會做什麼', 'help').help, true);
   assert.equal(p('哈哈', 'chat').chat, true);
 });
 
@@ -69,9 +70,9 @@ test('意圖標得更細：規則聽出指定客運／叫車、散步運動', ()
 
 test('打招呼是 chat、問能做什麼是 help（以前都是 unknown）', async () => {
   const j = createJudge();
-  assert.equal((await j('你好')).intent, 'chat');
+  assert.equal((await j('您好')).intent, 'chat');
   assert.equal((await j('早安阿幫')).intent, 'chat');
-  assert.equal((await j('你是誰')).intent, 'help');
+  assert.equal((await j('您是誰')).intent, 'help');
 });
 
 test('範圍外的主題：整理、擋個資', () => {
@@ -96,7 +97,7 @@ test('範圍外：判斷層帶主題、回答說聽懂了什麼；畫面顯示�
   const es = [];
   await runDemo(createServices({ forceMock: true }), { messages: [{ role: 'user', content: '幫我訂一間餐廳' }], deviceJudge: { intent: 'unknown', states: [], engine: 'apple', topic: '訂餐廳' } }, (e) => es.push(e), { judge: createJudge() });
   const text = es.filter((e) => e.type === 'text').map((e) => e.delta).join('');
-  assert.match(text, /聽懂了，你想「訂餐廳」/);
+  assert.match(text, /聽懂了，[你您]想「訂餐廳」/);
   assert.equal(es.find((e) => e.type === 'tool_start'), undefined, '不查工具');
   const t = aiT('zh');
   assert.equal(intentLabel({ intent: 'unknown', topic: '訂餐廳' }, t), '其他：訂餐廳');
@@ -115,4 +116,48 @@ test('判斷層說新意圖：端到端照新意圖處理（手機判斷，示�
   assert.match((await run('等等車到的時候跟我說一聲', { intent: 'reminder' })).text, /提醒/);
   assert.match((await run('有個阿伯倒在路邊', { intent: 'emergency' })).text, /119/);
   assert.match((await run('我想改一下我住的地方', { intent: 'settings' })).text, /常用地點/);
+});
+
+test('規則保底（2026-11-25 Gemini Nano 實測不穩的兩類）：加 LINE、投資群組是詐騙；設提醒是提醒，手機說別的也照規則', async () => {
+  for (const q of ['加line帳號', '有人叫我加他的賴', '對方給我line ID', '我想加入投資群組']) assert.equal(parseIntent(q, { history: [] }).intent, 'scamAsk', q);
+  for (const q of ['公車快到時提醒我', '到站叫我', '取消提醒', '明天八點提醒我出門']) assert.equal(parseIntent(q, { history: [] }).intent, 'reminder', q);
+  for (const q of ['line 怎麼更新', '去台北101，出門前提醒我']) assert.notEqual(parseIntent(q, { history: [] }).intent, 'reminder', q);
+  assert.notEqual(parseIntent('line 怎麼更新', { history: [] }).intent, 'scamAsk');
+  const j = createJudge();
+  const r = await j('公車快到時提醒我', [], { device: { intent: 'bus_route', states: [], engine: 'gemini-nano' } });
+  assert.deepEqual([r.intent, r.source], ['reminder', 'rules']);
+  const es = [];
+  await runDemo(createServices({ forceMock: true }), { messages: [{ role: 'user', content: '加line帳號' }], deviceJudge: { intent: 'chat', states: [], engine: 'gemini-nano' } }, (e) => es.push(e), { judge: createJudge() });
+  assert.match(es.filter((e) => e.type === 'text').map((e) => e.delta).join(''), /防詐/);
+});
+
+test('手機的指示：unknown 一定寫主題、不出題；主題在題目前面（iOS 依屬性順序產生、Android JSON 範本）', async () => {
+  const { EDGE_INSTRUCTIONS } = await import('../public/js/edge-judge.js');
+  const { EDGE_ASK_GUIDE } = await import('../core/edge-ask.js');
+  assert.match(EDGE_INSTRUCTIONS, /unknown 時一定要寫 topic/);
+  assert.match(EDGE_ASK_GUIDE, /unknown 一律不問/);
+  const swift = await readFile(new URL('../ios/App/App/AbangEdgeAIPlugin.swift', import.meta.url), 'utf8');
+  const st = swift.slice(swift.indexOf('struct EdgeJudgement'));
+  assert.ok(st.indexOf('var topic') < st.indexOf('var ask'), 'iOS：topic 在 ask 前面');
+  const java = await readFile(new URL('../android/app/src/main/java/tw/abang/app/AbangEdgeAIPlugin.java', import.meta.url), 'utf8');
+  assert.ok(java.indexOf('\\"topic\\"') < java.indexOf('\\"ask\\":null'), 'Android：topic 在 ask 前面');
+});
+
+test('設定的規則保底（Apple Intelligence 把「設定我家在板橋」判成找地點）；問怎麼去不算', async () => {
+  for (const q of ['設定我家在板橋', '把公司設成常用地點', '我有車', '把語言改成英文', '關掉通知', '常用地點怎麼設']) assert.equal(parseIntent(q, { history: [] }).intent, 'settings', q);
+  assert.equal(parseIntent('我家在板橋，怎麼去101', { history: [] }).intent, 'trip');
+  assert.notEqual(parseIntent('設定鬧鐘', { history: [] }).intent, 'settings');
+  const r = await createJudge()('設定我家在板橋', [], { device: { intent: 'place', states: [], engine: 'apple' } });
+  assert.deepEqual([r.intent, r.source], ['settings', 'rules']);
+});
+
+test('Apple Intelligence 用精簡的指示：沒有會被安全護欄擋的描述（詐騙、急病、救護車）；Gemini Nano 用完整版', async () => {
+  const { EDGE_JUDGE_INSTRUCTIONS, EDGE_JUDGE_INSTRUCTIONS_APPLE, judgeInstructions } = await import('../public/js/edge-judge.js');
+  assert.doesNotMatch(EDGE_JUDGE_INSTRUCTIONS_APPLE, /救護車|急病|假冒檢警|詐騙嗎|人名、電話/);
+  assert.match(EDGE_JUDGE_INSTRUCTIONS, /scam 可疑簡訊/);
+  assert.ok(EDGE_JUDGE_INSTRUCTIONS_APPLE.length < EDGE_JUDGE_INSTRUCTIONS.length);
+  assert.match(EDGE_JUDGE_INSTRUCTIONS_APPLE, /unknown 時一定要寫 topic/);
+  assert.equal(judgeInstructions({ getPlatform: () => 'ios' }), EDGE_JUDGE_INSTRUCTIONS_APPLE);
+  assert.equal(judgeInstructions({ getPlatform: () => 'android' }), EDGE_JUDGE_INSTRUCTIONS);
+  assert.equal(judgeInstructions(null), EDGE_JUDGE_INSTRUCTIONS);
 });

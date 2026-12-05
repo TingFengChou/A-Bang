@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "abang/cards/parking.v1.json",
+  "title": "parking（parking_nearby）",
+  "type": "object",
+  "required": ["lat", "lon", "radius", "lots"],
+  "properties": {
+    "lat": { "type": "number" },
+    "lon": { "type": "number" },
+    "radius": { "type": "integer", "minimum": 1 },
+    "noData": { "type": "boolean" },
+    "vehicle": { "enum": ["car", "motor"] },
+    "demo": { "type": "boolean" },
+    "lots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "distanceM", "available", "full", "nav"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "lat": { "type": "number" },
+          "lon": { "type": "number" },
+          "distanceM": { "type": "integer", "minimum": 0 },
+          "available": { "type": ["integer", "null"], "minimum": 0 },
+          "total": { "type": "integer", "minimum": 0 },
+          "full": { "type": "boolean" },
+          "fare": { "type": "string" },
+          "address": { "type": "string" },
+          "nav": { "$ref": "#/$defs/nav" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nav": { "type": ["object", "null"], "required": ["google", "apple"], "properties": { "google": { "type": "string" }, "apple": { "type": "string" } } }
+  }
+}

@@ -25,7 +25,7 @@ test('S3 判斷層：沒有模型、嵌入沒把握時，規則的明確意圖�
     ['從桃園火車站到台北101', { intent: 'rail', confidence: 0.45 }, 'trip'],
     ['國道塞車嗎 台北到新竹', { intent: 'rail', confidence: 0.74 }, 'traffic'],
     ['我在等939', { intent: 'unknown', confidence: 0.27 }, 'bus_route'],
-    [SCAM, { intent: 'bus_route', confidence: 0.42 }, 'unknown'], // 規則是防詐（判斷層沒有這個意圖），嵌入 < 0.5：不亂選
+    [SCAM, { intent: 'bus_route', confidence: 0.42 }, 'scam'], // 規則是防詐（2026-11-25 起判斷層有 scam 這個意圖）：照規則，不亂選
   ]) {
     const r = await j(a)(text);
     assert.equal(r.intent, want, text);
@@ -162,7 +162,7 @@ test('S8 在等某一路公車；末班車：有路線就查、沒路線就問',
 test('貼上的詐騙樣式簡訊：轉防詐（帶著這一句），不拿裡面的數字查公車', async () => {
   assert.ok(looksScamPaste(SCAM));
   assert.ok(!looksScamPaste('307 還要多久'));
-  assert.ok(!looksScamPaste('看一下 https://abang.tw 的說明'), '沒有催促、沒有要你做事');
+  assert.ok(!looksScamPaste('看一下 https://abang.tw 的說明'), '沒有催促、沒有要您做事');
   const it = parseIntent(SCAM);
   assert.deepEqual([it.intent, it.pasted], ['scamAsk', true]);
   const ask = scamPasteAsk('life', null, SCAM, { pasted: true });
@@ -190,13 +190,13 @@ test('「桃園」人在桃園市區＝桃園車站；在台北照舊；說了�
   assert.equal(full.from, '高鐵桃園站');
 });
 
-test('地端模型亂加的「要幫你叫車嗎」「要幫你訂票嗎」：不相關就拿掉', () => {
-  assert.equal(dropStrayOffers('最近有車的是臺中車站，還有 35 台。要幫你叫車嗎？', null, { intent: 'youbike' }), '最近有車的是臺中車站，還有 35 台。');
-  assert.equal(dropStrayOffers('下一班 14:08 出發。要幫你訂票嗎？', null, { intent: 'rail' }), '下一班 14:08 出發。');
-  assert.equal(dropStrayOffers('下一班 14:08 出發。要幫你訂票嗎？', null, { intent: 'rail', book: true }), '下一班 14:08 出發。要幫你訂票嗎？', '使用者要訂票');
+test('地端模型亂加的「要幫您叫車嗎」「要幫您訂票嗎」：不相關就拿掉', () => {
+  assert.equal(dropStrayOffers('最近有車的是臺中車站，還有 35 台。要幫您叫車嗎？', null, { intent: 'youbike' }), '最近有車的是臺中車站，還有 35 台。');
+  assert.equal(dropStrayOffers('下一班 14:08 出發。要幫您訂票嗎？', null, { intent: 'rail' }), '下一班 14:08 出發。');
+  assert.equal(dropStrayOffers('下一班 14:08 出發。要幫您訂票嗎？', null, { intent: 'rail', book: true }), '下一班 14:08 出發。要幫您訂票嗎？', '使用者要訂票');
   const trip = { best: 'r', options: [{ id: 'r', role: 'ridehail' }] };
-  assert.match(dropStrayOffers('建議叫車。需要我幫你叫車嗎？', trip, { intent: 'trip' }), /叫車嗎/, '建議就是叫車');
-  assert.equal(dropStrayOffers('要幫你叫車嗎？', null, { intent: 'youbike' }), '要幫你叫車嗎？', '整段都是追問：不動');
+  assert.match(dropStrayOffers('建議叫車。需要我幫您叫車嗎？', trip, { intent: 'trip' }), /叫車嗎/, '建議就是叫車');
+  assert.equal(dropStrayOffers('要幫您叫車嗎？', null, { intent: 'youbike' }), '要幫您叫車嗎？', '整段都是追問：不動');
 });
 
 test('m01／n02 總結：捷運兩個方向都說；附近站牌列出路線', async () => {
@@ -273,4 +273,21 @@ test('審查建議 9：英文的國道路況與起訖回答用英文句', () => 
   const say = resolvePending({ slot: 'od', lang: 'en' }, 'Taipei to Hsinchu');
   assert.match(say, /^Is the freeway jammed from .+ to .+\?$/);
   assert.equal(parseIntent(say).intent, 'traffic');
+});
+
+test('末班車：同一個方向只留最晚的一班（區間車不是末班）；開走的標 gone，都開走了照實說', async () => {
+  const { lastTrainsSay } = await import('../core/services/metro.js');
+  const all = [true, true, true, true, true, true, true];
+  const table = [
+    { lineId: 'BL', direction: 0, dest: '南港展覽館', days: all, times: ['06:00', '00:05'] },
+    { lineId: 'BL', direction: 1, dest: '頂埔', days: all, times: ['06:02', '23:55'] },
+    { lineId: 'BL', direction: 1, dest: '昆陽', days: all, times: ['19:39'] },
+  ];
+  const at = (iso) => lastFromTimetable(table, Date.parse(iso));
+  assert.deepEqual(at('2026-12-04T22:00:00+08:00').map((x) => [x.destination, x.time, !!x.gone]), [['頂埔', '23:55', false], ['南港展覽館', '00:05', false]]);
+  assert.deepEqual(at('2026-12-05T00:00:00+08:00').map((x) => [x.destination, !!x.gone]), [['頂埔', true], ['南港展覽館', false]]);
+  const late = at('2026-12-05T00:27:00+08:00');
+  assert.ok(late.every((x) => x.gone));
+  assert.match(lastTrainsSay('台北車站', late), /^台北車站今天的末班車都開走了（最晚一班是往南港展覽館 00:05/);
+  assert.match(lastTrainsSay('台北車站', at('2026-12-05T00:00:00+08:00')), /往南港展覽館 00:05；另外 1 個方向今天的末班已經開走。$/);
 });

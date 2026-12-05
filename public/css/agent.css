@@ -1,5 +1,6 @@
 /* 問阿幫（M5-08，UX.md §2–§4）：淺色、手機優先、觸控目標 ≥ 44px */
 :root { --place: #1d4ed8; --bike: #b45309; --rail: #c2410c; --tra: #9a3412; --fare: #7c3aed; --car: #475569; --walk: #57534e; }
+:root[data-theme="dark"] { --place: #93c5fd; --bike: #fbbf24; --rail: #fb923c; --tra: #fdba74; --fare: #c4b5fd; --car: #cbd5e1; --walk: #d6d3d1; } /* 深色模式（ADR-0024）：當文字、框線時要亮一點 */
 .chat { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
 .msg { max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.5; }
 .msg.user { align-self: flex-end; background: var(--brand); color: var(--brand-ink); border-bottom-right-radius: 4px; }
@@ -17,7 +18,7 @@
 .bubble.failed .say { color: var(--muted); }
 .bubble .src { grid-column: 2; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .say.typing { color: var(--muted); }
-.avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--brand); flex: none; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--brand-ink); background: var(--brand); flex: none; }
 .avatar svg { width: 18px; height: 18px; }
 .avatar.mascot { background: none; }
 .avatar.mascot img { width: 32px; height: 32px; display: block; }
@@ -29,9 +30,9 @@
 .decision-lite { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; }
 .decision-lite .why { margin: 4px 0 0; }
 .chips-row, .suggest, .mention-bar { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 12px; min-height: 36px; font-size: 13px; cursor: pointer; color: inherit; }
+.chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 14px; min-height: 44px; font-size: 14px; cursor: pointer; color: inherit; }
 .mention-bar .chip { color: #fff; border: 0; }
-.chat-dock { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); background: var(--bg); padding: 8px 0 32px; /* 下方留給分頁列中央鍵 */ display: flex; flex-direction: column; gap: 6px; }
+.chat-dock { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); background: var(--bg); padding: 8px 0 calc(env(safe-area-inset-bottom) + 12px); /* 沒有分頁列了（ADR-0023）：只留安全區 */ display: flex; flex-direction: column; gap: 6px; }
 .suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
 .suggest .chip { white-space: nowrap; }
 .chat-form { display: flex; gap: 8px; }
@@ -47,7 +48,7 @@
 .dg-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .dg-chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 10px; min-height: 36px; font-size: 13px; cursor: pointer; color: inherit; }
 .dg-chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
-.dg-chip.on.src-auto { background: #e8effc; border-color: var(--place); color: var(--place); }
+.dg-chip.on.src-auto { background: color-mix(in srgb, var(--place) 12%, var(--card)); border-color: var(--place); color: var(--place); }
 .dg-chip.off { color: var(--muted); text-decoration: line-through; }
 .dg-chip.add { color: var(--muted); border-style: dashed; }
 .dg-svg { width: 100%; height: auto; display: block; font-size: 12px; }
@@ -56,9 +57,9 @@
 .dg-node text { fill: var(--text); }
 .dg-src > rect { fill: var(--off-soft); }
 .dg-state > rect, .dg-hub > rect { fill: var(--brand-soft); stroke: var(--brand); }
-.dg-state.src-auto > rect { fill: #e8effc; stroke: var(--place); }
+.dg-state.src-auto > rect { fill: color-mix(in srgb, var(--place) 12%, var(--card)); stroke: var(--place); }
 .dg-opt.win > rect, .dg-best > rect { fill: var(--brand); stroke: var(--brand); }
-.dg-opt.win text, .dg-best text { fill: #fff; font-weight: 700; }
+.dg-opt.win text, .dg-best text { fill: var(--brand-ink); font-weight: 700; }
 /* 立體與動態：勝出節點有厚度陰影、建議節點呼吸光暈、勝出路徑上的資料沿線流動 */
 .dg-opt.win > rect, .dg-best > rect { filter: drop-shadow(0 3px 0 #0a4f49) drop-shadow(0 6px 8px rgba(15,118,110,.35)); }
 .dg-src > rect, .dg-opt > rect { filter: drop-shadow(0 2px 0 rgba(0,0,0,.08)); }
@@ -92,8 +93,17 @@ html.lite-motion .dg-edge.win, html.lite-motion .dg-best > rect, html.lite-motio
 @keyframes dg-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dg-dim { to { opacity: .3; } }
 .dg-why { margin: 6px 0 0; background: var(--brand-soft); border-radius: 10px; padding: 8px 10px; }
+.dg-change { margin: 0 0 8px; padding: 8px 10px 8px 12px; border-left: 3px solid var(--warn); border-radius: 8px; background: var(--warn-soft); color: var(--warn-text); font-size: 14px; line-height: 1.5; } /* 重算後第一名換人：說哪裡變了（rank-change.js） */
 .dg-details summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; min-height: 32px; }
 .dg-row { margin: 6px 0; }
+.dg-cmp-title { margin: 4px 0 2px; font-weight: 700; font-size: 14px; }
+.dg-cmp-say { margin: 0 0 6px; font-size: 14px; }
+.dg-cmp { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.dg-cmp th, .dg-cmp td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+.dg-cmp th:first-child { text-align: left; color: var(--muted); font-weight: 400; }
+.dg-cmp thead th { font-weight: 700; }
+.dg-cmp .win { color: var(--brand); font-weight: 700; }
+.dg-more summary { cursor: pointer; color: var(--muted); font-size: 13px; min-height: 44px; display: flex; align-items: center; }
 .dg-crit { display: grid; grid-template-columns: 4.5em 1fr 3em; gap: 6px; align-items: center; font-size: 12px; }
 .dg-bar { height: 8px; border-radius: 4px; background: var(--off); }
 .dg-bar.top { background: var(--brand); }
@@ -157,13 +167,13 @@ html.lite-motion .bubble, html.lite-motion .bubble > .avatar, html.lite-motion .
 .bubble.data-note .say { font-size: 13.5px; }
 .dg-hub-c { fill: var(--card); stroke: var(--brand); stroke-width: 2; filter: drop-shadow(0 3px 0 rgba(15,118,110,.25)) drop-shadow(0 6px 10px rgba(15,118,110,.2)); }
 .dg-state > rect { fill: var(--card); stroke: var(--brand); }
-.dg-state.src-auto > rect { fill: #eef4fe; stroke: var(--place); }
+.dg-state.src-auto > rect { fill: color-mix(in srgb, var(--place) 10%, var(--card)); stroke: var(--place); }
 .dg-state text { font-size: 10.5px; font-weight: 700; fill: var(--brand); }
 .dg-state.src-auto text { fill: var(--place); }
 .dg-tag { font-weight: 400; font-size: 9.5px; fill: var(--muted); }
 .dg-name { font-size: 12px; font-weight: 600; }
 .dg-score { font-size: 12px; font-weight: 800; fill: var(--muted); font-variant-numeric: tabular-nums; }
-.dg-opt.win .dg-score, .dg-opt.win .dg-name { fill: #fff; }
+.dg-opt.win .dg-score, .dg-opt.win .dg-name { fill: var(--brand-ink); }
 .dg-opt.excluded .dg-name { text-decoration: line-through; fill: var(--muted); }
 .dg-opt.excluded .dg-score { fill: var(--bad); font-size: 10px; }
 .dg-out-edge { stroke: #b9cfca; }
@@ -212,6 +222,14 @@ html.lite-motion .bubble, html.lite-motion .bubble > .avatar, html.lite-motion .
 .dg-opt.pickable:focus, .dg-opt.pickable:focus-visible { outline: none; } /* 點了不要出現瀏覽器的橘色焦點框；鍵盤焦點用上面的邊框 */
 .dg-node > rect.dg-hit { fill: transparent !important; stroke: none !important; }
 .dg-hint { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.dg-legend { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+/* 手機：圖是 440 單位寬、縮到約 0.78 倍，標籤原本只剩 8px（設計第三輪 #3）→ 窄螢幕把圖裡的字放大 */
+@media (max-width: 520px) {
+  .dg-col { font-size: 13px; } .dg-lbl { font-size: 12.5px; } .dg-eff { font-size: 11.5px; }
+  .dg-state text { font-size: 12.5px; } .dg-tag { font-size: 11.5px; } .dg-pkt text { font-size: 12px; }
+  .dg-name { font-size: 14px; } .dg-score { font-size: 14px; } .dg-opt.excluded .dg-score { font-size: 12px; }
+  .dg-step, .dg-hint, .dg-why { font-size: 14px; }
+}
 
 /* 「重來」分隔線、前面的對話變淡（不清空）；接著問時沒變的天氣空品卡片收合（2026-11-21 設計審查） */
 .thread-reset { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; color: var(--muted); font-size: 13px; }
@@ -259,7 +277,7 @@ html.lite-motion .bubble, html.lite-motion .bubble > .avatar, html.lite-motion .
 .think-core .tc-orb { flex: none; width: 44px; height: 44px; border-radius: 14px; box-shadow: 0 2px 10px rgba(15, 118, 110, .28); }
 .think-core svg { display: block; }
 .think-core .tc-text { display: flex; flex-direction: column; min-width: 0; }
-.think-core .tc-text b { font-size: 15px; color: #0b4f49; }
+.think-core .tc-text b { font-size: 15px; color: var(--teal-ink); }
 .think-core .tc-text small { font-size: 13px; color: var(--muted); line-height: 1.45; }
 .think-core .tc-text small:empty { display: none; }
 .think-core .tc-text small.tc-new { animation: ab-fade .3s ease-out both; }
@@ -295,7 +313,7 @@ html.lite-motion .chat-mic.prep::after { animation: none; }
 .voice-panel .vc-orb { flex: none; width: 52px; height: 52px; border-radius: 15px; box-shadow: 0 2px 12px rgba(15, 118, 110, .3); }
 .voice-panel svg { display: block; }
 .voice-panel .vc-body { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.voice-panel .vc-title { font-size: 15px; color: #0b4f49; }
+.voice-panel .vc-title { font-size: 15px; color: var(--teal-ink); }
 .voice-panel .vc-heard { margin: 0; font-size: 17px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .voice-panel .vc-heard.placeholder { color: var(--muted); font-size: 14px; }
 .voice-panel .vc-heard:empty, .voice-panel small:empty { display: none; }
@@ -325,8 +343,8 @@ html.lite-motion .voice-panel .vc-core, html.lite-motion .voice-panel .vc-halo {
   -webkit-mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>') center / contain no-repeat;
   mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>') center / contain no-repeat; }
 /* 長按中央鍵：不跳選字放大鏡；在聽的時候鍵外圈亮起 */
-.tab-key { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
-.tab-key.listening .key-disc { box-shadow: 0 0 0 4px rgba(251, 191, 36, .55), 0 6px 18px rgba(15, 118, 110, .35); }
+.fab-key { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.fab-key.listening .key-disc { box-shadow: 0 0 0 4px rgba(251, 191, 36, .55), 0 6px 18px rgba(15, 118, 110, .35); }
 
 /* 長對話（UX.md §4.17）：一輪＝提問＋回答；舊的輪收成一行摘要（按鈕），換話題分隔線，「這次問過」目錄，「回到最新」 */
 .round { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 76px; }
@@ -363,43 +381,47 @@ html.lite-motion .voice-panel .vc-core, html.lite-motion .voice-panel .vc-halo {
 .to-latest:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
 /* 底部對話面板空間小：收合規則一樣，目錄與「回到最新」只在整頁 */
 .sheet-body .chat-index, .sheet-body .to-latest { display: none; }
+/* 底部對話面板：起點說明、資料來源、由誰回答只在整頁（設計第二輪 #5：佔掉對話空間；卡片上本來就標資料來源） */
+.sheet-body .here-hint, .sheet-body .agent-mode, .sheet-body .chat-foot { display: none; }
 @media (min-width: 900px) { .chat-index { max-width: 640px; margin: 0 auto 10px; } } /* 桌面：跟對話同寬置中 */
 /* 個人化（2026-11-21）：「你同意：優先推捷運」chip（source habit，紫色）、「你說過：常帶東西」（source usual）、為什麼 */
-.dg-chip.on.src-habit { background: #f1edfb; border-color: #6d4fc2; color: #5b3fb0; }
+.dg-chip.on.src-habit { background: var(--ask-bg); border-color: var(--ask-fill); color: var(--ask-head); }
 .dg-chip.on.src-habit.paused { border-style: dashed; color: var(--muted); }
-.dg-chip.dg-why-btn { color: #5b3fb0; border-color: transparent; text-decoration: underline; padding: 4px 6px; }
+.dg-chip.dg-why-btn { color: var(--ask-head); border-color: transparent; text-decoration: underline; padding: 4px 6px; }
 .dg-habit-note { margin: 0 0 6px; font-size: 12.5px; color: var(--muted); }
-.dg-chip.on.src-usual { background: #fdf6e7; border-color: var(--warn); color: #8a4a06; }
-.dg-crit.habit .dg-bar { background: #6d4fc2; }
+.dg-chip.on.src-usual { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-text); }
+.dg-crit.habit .dg-bar { background: var(--ask-fill); }
 /* 預設大眾運輸（ADR-0010 2026-11-22）：叫車不划算、走太久騎太久時扣的分（負數，橘色） */
 .dg-crit.penalty .dg-bar { background: var(--warn); }
 .dg-crit.penalty .dg-crit-v { color: var(--warn); }
 
 /* 阿幫問你（ADR-0016）：問句＋選項按鈕；最可能的選項在第一個、標「猜的」；可略過；不搶焦點 */
-.ask { background: #f1edfb; border: 1px solid #d9cff5; border-radius: 14px; padding: 8px 12px 10px; margin: 0 0 8px; }
-.ask-head { margin: 0; font-size: 12px; font-weight: 700; color: #5b3fb0; }
+.ask { background: var(--ask-bg); border: 1px solid var(--ask-line); border-radius: 14px; padding: 8px 12px 10px; margin: 0 0 8px; }
+.ask-head { margin: 0; font-size: 12px; font-weight: 700; color: var(--ask-head); }
 .ask-q { margin: 2px 0 8px; font-size: 15px; font-weight: 600; color: var(--text); }
 .ask-opts { display: flex; flex-wrap: wrap; gap: 8px; }
-.ask-opt { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid #6d4fc2; background: var(--card); color: #4a2f9e; font-size: 14px; font-weight: 600; cursor: pointer; }
-.ask-opt.guess { background: #6d4fc2; color: #fff; }
+.ask-opt { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--ask-fill); background: var(--card); color: var(--ask-ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.ask-opt.guess { background: var(--ask-fill); color: #fff; }
 .ask-guess { font-size: 11px; font-weight: 400; opacity: .85; }
 .ask-skip { min-height: 44px; padding: 6px 10px; border: 0; background: none; color: var(--muted); text-decoration: underline; font-size: 13px; cursor: pointer; }
 .ask-why { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-.ask-done { margin: 2px 0 0; font-size: 13.5px; color: #3f2d80; outline: none; }
+.ask-done { margin: 2px 0 0; font-size: 13.5px; color: var(--ask-ink); outline: none; }
+/* 決策圖重算後總結補的一句（設計第三輪 #1）：跟總結同一個泡泡，小一號、品牌色 */
+.regraph-note { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: var(--teal-ink); }
 @media (prefers-reduced-motion: no-preference) { .ask:not(.answered) { animation: ask-in .3s ease-out; } }
 @keyframes ask-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .habit-agreed { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 6px; }
 .habit-agreed li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
 /* 散步建議（ADR-0018）：回答下面在手機上補的一句（不進對話紀錄） */
 .bubble.health-say { margin-top: 8px; }
-.bubble.health-say .say { background: #ecfdf3; border: 1px solid #bbf7d0; }
+.bubble.health-say .say { background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 30%, var(--line)); }
 .bubble.health-say .hs-note, .bubble.health-say .hs-acts { grid-column: 2; }
 .bubble.health-say .hs-note { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
 .bubble.health-say .hs-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .bubble.health-say .hs-done { font-size: 13px; color: var(--muted); }
 
 /* 等車推短劇（ADR-0019）：到站卡片下方的小提示，比卡片小、顏色淡（交通資訊是主角）；可以「不用了」收掉，設定頁可以關 */
-.drama-hint { display: flex; gap: 10px; align-items: flex-start; margin: -2px 4px 0; padding: 9px 12px; border-radius: 12px; background: #fbf7fb; border: 1px solid #efe2ee; font-size: 14px; color: var(--text); transition: opacity .2s ease; }
+.drama-hint { display: flex; gap: 10px; align-items: flex-start; margin: -2px 4px 0; padding: 9px 12px; border-radius: 12px; background: color-mix(in srgb, #a23b78 8%, var(--card)); border: 1px solid color-mix(in srgb, #a23b78 25%, var(--line)); font-size: 14px; color: var(--text); transition: opacity .2s ease; }
 .drama-hint .dh-icon { flex: none; width: 26px; height: 26px; margin-top: 1px; color: #a23b78; }
 .drama-hint .dh-icon svg { display: block; width: 100%; height: 100%; }
 .drama-hint .dh-cover { position: relative; width: 44px; height: 59px; margin-top: 2px; border-radius: 8px; overflow: hidden; background: #efe2ee; box-shadow: 0 1px 4px rgba(15, 23, 42, .15); } /* 短劇封面（伺服器代抓）＋右下角播放 */
@@ -415,3 +437,26 @@ html.lite-motion .voice-panel .vc-core, html.lite-motion .voice-panel .vc-halo {
 /* 到站提醒＋短劇（wait-drama.js）：提醒列下方，每一頁都看得到 */
 .wait-drama { padding: 6px 12px 0; }
 .wait-drama .drama-hint { margin: 0; }
+
+/* 問阿幫的開場（第十四輪）：阿幫一句話、你可能想問、我可以幫你；第一個問題送出就收起來 */
+.agent-opening { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; animation: op-in .4s ease-out both; }
+@keyframes op-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .agent-opening { animation: none; } }
+.op-hello { display: flex; align-items: flex-start; gap: 10px; }
+.op-hello img { flex: none; width: 52px; height: 52px; }
+.op-say { margin: 6px 0 0; padding: 10px 12px; background: var(--card, #fff); border-radius: 4px 14px 14px 14px; box-shadow: var(--shadow); font-size: 15.5px; line-height: 1.55; font-weight: 600; }
+.op-tips { list-style: none; margin: 0 0 0 62px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.op-tips li { font-size: 13.5px; color: var(--warn, #b45309); background: var(--warn-soft, #fdf1e3); border-radius: 10px; padding: 6px 10px; }
+.op-h { margin: 8px 2px 0; font-size: 13px; color: var(--muted); font-weight: 700; }
+.op-asks { display: flex; flex-direction: column; gap: 8px; }
+.op-ask { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card, #fff); color: var(--text); font-size: 15px; text-align: left; cursor: pointer; box-shadow: var(--shadow); }
+.op-ask span { flex: none; width: 24px; height: 24px; color: var(--brand); }
+.op-ask span svg { width: 22px; height: 22px; }
+.op-ask b { flex: 1; font-weight: 600; }
+.op-ask i { font-style: normal; color: var(--muted); font-size: 18px; }
+.op-ask.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.op-ask.primary span, .op-ask.primary i { color: var(--brand-ink); }
+.op-can { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.op-can-i { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 92px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card, #fff); color: var(--text); text-align: left; cursor: pointer; }
+.op-can-i b { font-size: 15px; }
+.op-can-i small { font-size: 12px; color: var(--muted); line-height: 1.4; }

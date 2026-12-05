@@ -38,7 +38,7 @@ test('其他意圖：公車、YouBike、高鐵、捷運、生活服務都以卡�
     assert.equal(es.filter((e) => e.type === 'tool_result').at(-1).card, card, q);
     assert.ok(!es.some((e) => e.type === 'decision'), q);
   }
-  assert.deepEqual(types(await collect('你好')), ['status', 'text', 'done']);
+  assert.deepEqual(types(await collect('您好')), ['status', 'text', 'done']);
 });
 
 test('使用者點選的狀態：帶進 plan_trip 並在 decision 標為 picked', async () => {
@@ -53,12 +53,12 @@ test('execTools：白名單外的 tool 與上游錯誤都回 ok=false，訊息�
   svc.weather = { now: async () => { throw new Error('/Users/secret 上游爆炸'); } };
   const es = [];
   let n = 0;
-  const out = await execTools(svc, [{ name: 'weather_now', args: { lat: 25.04, lon: 121.5 } }, { name: 'rail_stations', args: { system: 'THSR' } }], (e) => es.push(e),
+  const out = await execTools(svc, [{ name: 'weather_now', args: { lat: 25.04, lon: 121.5 } }, { name: 'bus_search_routes', args: { keyword: '307' } }], (e) => es.push(e),
     { profile: getProfile(), nextId: () => `x${++n}` });
   assert.deepEqual(out.map((o) => o.ok), [false, false]);
-  assert.match(out[0].error, /暫時無法取得/);
+  assert.match(out[0].error, /現在連不上/);
   assert.ok(!JSON.stringify(es).includes('/Users/secret'));
-  assert.match(out[1].error, /不能使用 rail_stations/);
+  assert.match(out[1].error, /不能使用 bus_search_routes/);
   assert.deepEqual(types(es).slice(0, 2), ['tool_start', 'tool_start']);
 });
 
@@ -73,7 +73,7 @@ test('validateRequest：長度、則數、最後一則必須是使用者', () =>
 test('deviceLocation：台灣範圍內才採用；拒絕或無效回 null；沒回傳 undefined', async () => {
   const { deviceLocation } = await import('../core/agent/run.js');
   const r = (x) => deviceLocation({ clientToolResults: x });
-  assert.deepEqual(r([{ id: 'loc1', ok: true, result: { lat: 25.04, lon: 121.5 } }]), { name: '你的位置', lat: 25.04, lon: 121.5 });
+  assert.deepEqual(r([{ id: 'loc1', ok: true, result: { lat: 25.04, lon: 121.5 } }]), { name: '您的位置', lat: 25.04, lon: 121.5 });
   assert.equal(r([{ id: 'loc1', ok: true, result: { lat: 35.6, lon: 139.7 } }]), null); // 東京
   assert.equal(r([{ id: 'loc1', ok: false }]), null);
   assert.equal(r(undefined), undefined);

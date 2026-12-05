@@ -26,7 +26,7 @@ test('實測：西門町→台北101 沒有狀況推捷運；叫車多 260 元�
   // 會問：「叫車快 5 分但多 260 元，你趕時間嗎？」
   const q = keyQuestion(XIMEN_101, {});
   assert.equal(q.state, 'rush');
-  assert.equal(q.text, '叫車（Uber）快 5 分但多 260 元，你趕時間嗎？');
+  assert.equal(q.text, '叫車（Uber）快 5 分但多 260 元，您趕時間嗎？');
 });
 
 test('有理由才推叫車：趕時間、帶行李、少走路、長輩、小孩、行動不便、下雨、空品不佳 → 叫車（照權重，與 2026-11-21 相同）', () => {
@@ -37,7 +37,7 @@ test('有理由才推叫車：趕時間、帶行李、少走路、長輩、小�
     assert.equal(r.ranked[0].breakdown.premium, undefined, `${k}：不扣分`);
     assert.match(r.reason, new RegExp(`因為${STATES[k].say}`), k);
   }
-  assert.match(decide(XIMEN_101, { states: ['rush'] }).reason, /^選「叫車（Uber）」：因為你趕時間，比捷運 板南線快 5 分/);
+  assert.match(decide(XIMEN_101, { states: ['rush'] }).reason, /^選「叫車（Uber）」：因為[你您]趕時間，比捷運 板南線快 5 分/);
 });
 
 test('不是叫車的理由：塞車中、想省錢、可能下雨、多人同行照樣檢查划不划算', () => {
@@ -59,7 +59,7 @@ test('邊界：叫車快 25 分以上、價差小時值得 → 推叫車；同�
   assert.equal(decide([bus, ride(15 + 181)]).best.id, 'bus', '多 181 元：不划算');
   const r = decide([bus, ride(300)]);
   assert.equal(r.best.id, 'bus');
-  assert.equal(r.reason, '選「公車」：省 285 元、只慢 25 分。');
+  assert.equal(r.reason, '選「公車」：省 285 元、慢 25 分。');
 });
 
 test('沒有大眾運輸（深夜收班、附近沒有站）：不檢查，照權重——只剩走路、YouBike、叫車時照樣可以推叫車', () => {
@@ -82,7 +82,7 @@ test('指定方式、說不要、偏好：叫車照使用者的；使用者同�
   assert.ok(noMetro.ranked.find((o) => o.id === 'bike').breakdown.tooLong < 0);
   const liked = decide(XIMEN_101, { habit: { ridehail: 1 } });
   assert.equal(liked.best.id, 'ridehail');
-  assert.match(liked.reason, /你想優先叫車/);
+  assert.match(liked.reason, /[你您]想優先叫車/);
 });
 
 test('體感時間：走路、等車算 2 倍、每轉乘一次多 5 分（分段或捷運轉乘）', () => {
@@ -147,4 +147,52 @@ test('叫車讓位不推更貴的方案：叫車 60 分 300 元、高鐵 45 分 
   // 高鐵快很多、值得多付（跨城）：照分數推高鐵
   const far = [O('ride', 'ridehail', 260, 6, 0, 6000, 0, 0, 0.3), O('thsr', 'thsr', 120, 10, 10, 1490), O('tra', 'tra', 260, 10, 8, 840)];
   assert.equal(decide(far).best.id, 'thsr');
+});
+
+test('理由用字（PM 第二輪 #6）：前兩名只差一點點提第二名；公車等 0 分說「走到站就有車」', async () => {
+  const { decide } = await import('../core/decide.js');
+  const opt = (id, role, name, minutes, cost, extra = {}) => ({ id, role, name, minutes, cost, waitMin: 0, walkMin: 3, exposure: 0, effort: 0.3, delayRisk: role === 'bus' ? 0.3 : 0, legs: [], ...extra });
+  const r = decide([opt('m', 'metro', '捷運', 25, 25), opt('b', 'bus', '公車', 25, 15)], {});
+  const [a, b] = r.ranked;
+  if (a.score - b.score < 2) assert.match(r.reason, /也差不多，看[你您]習慣/);
+  const bus = decide([opt('b', 'bus', '公車 601', 20, 15), opt('w', 'walk', '步行', 60, 0, { walkMin: 60, waitMin: 0, exposure: 1, effort: 1 })], {});
+  assert.doesNotMatch(bus.reason, /不用等車/);
+});
+
+// 大眾運輸之間也用同一把尺（2026-11-28 Antigravity 第五輪）：示範資料台北車站→淡水推了公車 307（慢 27 分、只省 25 元）
+const MAIN_TAMSUI = [
+  { id: 'bus-307', role: 'bus', name: '公車 307', minutes: 80, waitMin: 6, walkMin: 6, cost: 15, exposure: 0.2, effort: 0.2, delayRisk: 0.2 },
+  { id: 'metro', role: 'metro', name: '捷運 淡水信義線', minutes: 53, waitMin: 4, walkMin: 16, cost: 40, exposure: 0.1, effort: 0.2, delayRisk: 0 },
+  { id: 'ridehail', role: 'ridehail', name: '叫車（Uber）', minutes: 28, waitMin: 6, walkMin: 0, cost: 650, exposure: 0, effort: 0, delayRisk: 0.2 },
+];
+
+test('大眾運輸之間：便宜但慢的，對方省下的體感時間 × 時間價值 > 多花的錢 → 不排在前面（slowCheap）；叫車也不會因此跑到前面', () => {
+  const r = decide(MAIN_TAMSUI);
+  assert.equal(r.best.id, 'metro');
+  const b307 = r.ranked.find((o) => o.id === 'bus-307');
+  assert.ok(b307.breakdown.slowCheap < 0, '扣分放在 breakdown.slowCheap（跟叫車的 premium 分開）');
+  assert.deepEqual(b307.slowCheap, { vs: 'metro', extra: 25, faster: 27 });
+  assert.ok(b307.score < r.ranked[0].score);
+  assert.ok((feltMinutes(b307) - feltMinutes(MAIN_TAMSUI[1])) * VALUE_OF_TIME.perMin > 25, '捷運省的體感時間值超過 25 元');
+  for (const o of r.ranked) assert.equal(o.score, Math.round(Object.values(o.breakdown).reduce((a, b) => a + b, 0) * 100));
+  // 理由：第二名是讓位的公車時說「比公車快 20 分、只多 40 元」（兩個方案時公車照權重原本會贏）
+  const bus = { id: 'bus', role: 'bus', name: '公車 307', minutes: 70, waitMin: 6, walkMin: 6, cost: 15, exposure: 0.2, effort: 0.2, delayRisk: 0.2 };
+  const metro = { id: 'metro', role: 'metro', name: '捷運', minutes: 50, waitMin: 4, walkMin: 10, cost: 55, exposure: 0.1, effort: 0.2, delayRisk: 0 };
+  const two = decide([bus, metro]);
+  assert.equal(two.reason, '選「捷運」：比公車 307快 20 分、只多 40 元。');
+  assert.deepEqual(two.ranked[1].slowCheap, { vs: 'metro', extra: 40, faster: 20 });
+});
+
+test('大眾運輸之間：說「想省錢」照權重（便宜的可以贏）；差的錢比省的時間值錢就不動；到站時間不明的不當對方', () => {
+  const budget = decide(MAIN_TAMSUI, { states: ['budget'] });
+  assert.equal(budget.best.id, 'bus-307');
+  assert.equal(budget.ranked.find((o) => o.id === 'bus-307').slowCheap, undefined);
+  // 高鐵貴 230 元、只快 20 分：不壓台鐵
+  const rail = [
+    { id: 'tra', role: 'tra', name: '台鐵自強', minutes: 150, waitMin: 10, walkMin: 4, cost: 375, exposure: 0, effort: 0.1, delayRisk: 0 },
+    { id: 'thsr', role: 'thsr', name: '高鐵', minutes: 130, waitMin: 10, walkMin: 4, cost: 605, exposure: 0, effort: 0.1, delayRisk: 0 },
+  ];
+  assert.equal(decide(rail).ranked.find((o) => o.id === 'tra').slowCheap, undefined);
+  const unknownMetro = MAIN_TAMSUI.slice(0, 2).map((o) => (o.id === 'metro' ? { ...o, etaUnknown: true } : o));
+  assert.equal(decide(unknownMetro).ranked.find((o) => o.id === 'bus-307').slowCheap, undefined);
 });

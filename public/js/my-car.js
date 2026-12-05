@@ -7,3 +7,12 @@ export function hasCar() {
 export function setHasCar(on) {
   try { if (on) localStorage.setItem(CAR_KEY, '1'); else localStorage.removeItem(CAR_KEY); } catch { /* 無痕模式 */ }
 }
+
+// 我有機車（2026-11-29）：設定頁開了，行程比較才加入「騎機車」（目的地附近的機車格一起列）；問阿幫送 userState.scooter: true
+export const SCOOTER_KEY = 'abang.scooter';
+export function hasScooter() {
+  try { return localStorage.getItem(SCOOTER_KEY) === '1'; } catch { return false; }
+}
+export function setHasScooter(on) {
+  try { if (on) localStorage.setItem(SCOOTER_KEY, '1'); else localStorage.removeItem(SCOOTER_KEY); } catch { /* 無痕模式 */ }
+}

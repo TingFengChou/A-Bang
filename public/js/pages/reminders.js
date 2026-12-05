@@ -19,15 +19,15 @@ export default {
   render({ main, toast, onCleanup }) {
     main.innerHTML = `
       <section aria-labelledby="rem-h">
+        <div class="rem-perm" id="rem-perm" role="status" hidden></div>
         <div class="section-title"><h2 id="rem-h" tabindex="-1">進行中的提醒</h2><span id="rem-count"></span></div>
         <div id="rem-list"></div>
-        <p class="note rem-perm" id="rem-perm" hidden></p>
       </section>
       <section aria-labelledby="how-h" class="rem-how">
-        <div class="section-title"><h2 id="how-h">阿幫可以在這些時候叫你</h2></div>
+        <div class="section-title"><h2 id="how-h">阿幫可以在這些時候叫您</h2></div>
         <div class="card list">
-          <a href="#/bus"><span class="ab-token sm" style="--c:#1d4ed8" aria-hidden="true">${icons.bus}</span><div class="grow"><div class="title">公車快到站</div><div class="sub wrap">查公車、點你上車的站，按「到站前 3 分提醒我」</div></div>${chev}</a>
-          <a href="#/bus"><span class="ab-token sm" style="--c:#0f766e" aria-hidden="true">${icons.bell}</span><div class="grow"><div class="title">快到站該下車</div><div class="sub wrap">上車後在公車頁選下車站，快到時提醒你</div></div>${chev}</a>
+          <a href="#/bus"><span class="ab-token sm" style="--c:#1d4ed8" aria-hidden="true">${icons.bus}</span><div class="grow"><div class="title">公車快到站</div><div class="sub wrap">查公車、點您上車的站，按「到站前 3 分提醒我」</div></div>${chev}</a>
+          <a href="#/bus"><span class="ab-token sm" style="--c:#0f766e" aria-hidden="true">${icons.bell}</span><div class="grow"><div class="title">快到站該下車</div><div class="sub wrap">上車後在公車頁選下車站，快到時提醒您</div></div>${chev}</a>
           <a href="#/agent?q=${encodeURIComponent('去台北 101')}"><span class="ab-token sm" style="--c:#b45309" aria-hidden="true">${icons.route}</span><div class="grow"><div class="title">該出門了</div><div class="sub wrap">問阿幫怎麼去，在行程卡按「提醒我出門」</div></div>${chev}</a>
         </div>
       </section>`;
@@ -42,7 +42,7 @@ export default {
       main.querySelector('#rem-count').textContent = items.length ? `${items.length} 個` : '';
       box.replaceChildren();
       if (!items.length) {
-        box.innerHTML = `<div class="card rem-empty"><img src="/brand/abang-default.svg" alt="" width="72" height="72"><div><b>目前沒有提醒</b><p>設了提醒，阿幫會在時間到的時候叫你；手機 App 關著也會響（網頁版要開著才會響）。下面教你怎麼設。</p></div></div>`;
+        box.innerHTML = `<div class="card rem-empty"><img src="/brand/abang-default.svg" alt="" width="72" height="72"><div><b>目前沒有提醒</b><p>設了提醒，阿幫會在時間到的時候叫您；手機 App 關著也會響（網頁版要開著才會響）。下面教您怎麼設。</p></div></div>`;
         return;
       }
       const list = document.createElement('div');
@@ -75,11 +75,19 @@ export default {
     for (const ev of EVENTS) addEventListener(ev, paint);
     onCleanup(() => { for (const ev of EVENTS) removeEventListener(ev, paint); });
     // 通知被拒：提醒只會在畫面上說（照實寫）
+    // 設計第二輪：提示移到列表上方、做成提示條；App 加「打開通知設定」（AbangSystem.openSettings，跟定位失敗同一個）
     notifyState().then((st) => {
       const p = main.querySelector('#rem-perm');
       if (!p || st !== 'denied') return;
+      const c = globalThis.Capacitor;
+      const app = c?.isNativePlatform?.() && typeof c.nativePromise === 'function';
       p.hidden = false;
-      p.textContent = globalThis.Capacitor?.isNativePlatform?.() ? '通知權限被關掉了：提醒只會在阿幫開著時出現。要改到手機的「設定 → Abang → 通知」。' : '通知權限被關掉了：提醒只會在這一頁開著時出現。要改到瀏覽器的網站設定，把「通知」改成允許。';
+      p.replaceChildren(Object.assign(document.createElement('p'), { textContent: app ? '通知關著，提醒只會在阿幫開著時跳出來。' : '通知關著，提醒只會在這一頁開著時跳出來。要改到瀏覽器的網站設定，把「通知」改成允許。' }));
+      if (app) {
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn small', textContent: '打開通知設定' });
+        b.addEventListener('click', async () => { try { await c.nativePromise('AbangSystem', 'openSettings', { target: 'app' }); } catch { toast('打不開設定，請自己到手機的「設定 → Abang → 通知」開啟。'); } });
+        p.append(b);
+      }
     }).catch(() => {});
   },
 };

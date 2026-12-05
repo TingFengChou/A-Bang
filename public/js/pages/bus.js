@@ -1,6 +1,9 @@
 import { api, state as apiState } from '../api.js';
 import { icons } from '../icons.js';
-import { esc, loading, errorBox, empty, etaBadge, fmtTime, favs, prefs, chev, staleNote, savedWhen } from '../ui.js';
+import { esc, loading, errorBox, empty, etaBadge, fmtTime, fmtDist, favs, prefs, chev, staleNote, savedWhen, locate } from '../ui.js';
+import { recentList, nextRecent, busPicks, focusStop, markMine, nearStations, nextArrivals, LIVE_MAX } from '../bus-picks.js';
+import { loadCommute } from '../home-data.js';
+import { locationGranted } from '../agent/client.js';
 import { createWebHost } from '../../ui/cards/host-web.js';
 import { modeSvg } from '../../ui/cards/mode-icons.js';
 import { tFor, withLocale } from '../../ui/cards/i18n/index.js';
@@ -20,13 +23,9 @@ const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: re
 const CITY_CHIPS = [['Taipei', '臺北'], ['NewTaipei', '新北'], ['Taoyuan', '桃園'], ['Taichung', '臺中'], ['Tainan', '臺南'], ['Kaohsiung', '高雄'], ['Keelung', '基隆'], ['Hsinchu', '新竹']];
 const REFRESH = 20000;
 const cityName = (c) => CITY_CHIPS.find(([v]) => v === c)?.[1] || '';
-/** 存在手機的最近查過（壞掉的資料當作沒有） */
-const recentList = (v) => (Array.isArray(v) ? v.filter((r) => r && typeof r.city === 'string' && typeof r.route === 'string') : []);
-/** 記下最近查過的路線（最多 6 條，最新的在前；偏好 pref:bus:recent） */
-export function rememberRoute(city, route, saved = prefs.get('bus:recent', [])) {
-  const list = recentList(saved);
-  if (!/^[A-Za-z]+$/.test(city)) return list; // 只記縣市代碼（網址被改過就不記）
-  const next = [{ city, route }, ...list.filter((r) => !(r.city === city && r.route === route))].slice(0, 6);
+/** 記下查過的路線（最多 8 條，最新的在前、次數加一、有上車站一起記；偏好 pref:bus:recent，只在這支手機） */
+export function rememberRoute(city, route, { stop = null, dir = null, visit = true } = {}, saved = prefs.get('bus:recent', [])) {
+  const next = nextRecent(saved, { city, route, stop, dir, visit });
   prefs.set('bus:recent', next);
   return next;
 }
@@ -50,33 +49,36 @@ export function busLabels(lang) {
   };
 }
 
-/** 路線搜尋 */
+/** 路線搜尋＋「您常坐的」「您附近」（2026-11-29：依常用公車與所在位置建議；bus-picks.js） */
 export const busSearch = {
   title: '公車',
   hero: () => 'bus',
-  render({ main, query }) {
+  render({ main, query, onCleanup }) {
     let city = prefs.get('city', 'Taipei');
+    let pos = null, near = null, cityAuto = true; // cityAuto：還沒自己選縣市＝搜尋縣市跟著您所在的地方（只換一次）
     main.innerHTML = `
       <form class="form" id="f">
         <div class="chips" id="cities">${CITY_CHIPS.map(([v, n]) => `<button type="button" class="chip" data-c="${v}">${n}</button>`).join('')}</div>
         <div class="row"><input class="field" name="q" placeholder="輸入路線，例如 307、紅30" value="${esc(query.q || '')}" enterkeyhint="search" autocomplete="off"><button class="btn">搜尋</button></div>
       </form>
-      <div id="res"></div>`;
-    const res = main.querySelector('#res');
+      <div id="res"></div>
+      <div id="picks"></div>
+      <div id="near"></div>
+      <div id="recent"></div>
+      <div class="updated" id="upd"></div>`;
+    const $ = (sel) => main.querySelector(sel);
+    const res = $('#res');
     const chips = main.querySelectorAll('#cities .chip');
     const paint = () => chips.forEach((c) => c.classList.toggle('on', c.dataset.c === city));
-    chips.forEach((c) => c.addEventListener('click', () => { city = c.dataset.c; prefs.set('city', city); paint(); search(); }));
+    chips.forEach((c) => c.addEventListener('click', () => { city = c.dataset.c; cityAuto = false; prefs.set('city', city); paint(); search(); }));
     paint();
+    const typed = () => $('[name=q]').value.trim();
+    const showHome = (on) => { for (const id of ['#picks', '#near', '#recent', '#upd']) $(id).hidden = !on; };
 
     async function search() {
-      const q = main.querySelector('[name=q]').value.trim();
-      if (!q) { // 沒輸入：最近查過的路線（只存在這支手機）
-        const recent = recentList(prefs.get('bus:recent', []));
-        res.innerHTML = recent.length
-          ? `<div class="section-title"><h2>最近查過</h2></div><div class="chips recent">${recent.map((r) => `<a class="chip" href="#/bus/${encodeURIComponent(r.city)}/${encodeURIComponent(r.route)}">${esc(r.route)}<small>${esc(cityName(r.city))}</small></a>`).join('')}</div>`
-          : empty('輸入路線號碼開始查詢');
-        return;
-      }
+      const q = typed();
+      showHome(!q);
+      if (!q) { res.innerHTML = ''; return; }
       res.innerHTML = loading();
       try {
         const rows = await api.busRoutes(city, q);
@@ -89,7 +91,115 @@ export const busSearch = {
       } catch (e) { res.innerHTML = errorBox(e); }
     }
     main.querySelector('#f').addEventListener('submit', (e) => { e.preventDefault(); search(); });
+    $('[name=q]').addEventListener('input', () => { if (!typed()) search(); });
+
+    const picks = busPicks({ commute: loadCommute(), favs: favs.list(), recent: prefs.get('bus:recent', []) });
+    const routeHref = (p) => {
+      const qs = new URLSearchParams({ ...(p.stop && { stop: p.stop }), ...(p.dir != null && { dir: String(p.dir) }) });
+      return `#/bus/${encodeURIComponent(p.city)}/${encodeURIComponent(p.route)}${qs.size ? `?${qs}` : ''}`;
+    };
+    const live = new Map(); // 「city|route」→ 這次查到的站與到站（查不到就不放：不寫成 0）
+    const checked = new Set(); // 用您的位置查過的（查到或沒有停靠站都算；不再寫「查詢中」）
+
+    function paintPicks() {
+      const box = $('#picks');
+      if (!picks.length) {
+        box.innerHTML = `<div class="section-title"><h2>您常坐的</h2></div><p class="note bus-pick-empty">查過、收藏或設成固定通勤方式的公車會列在這裡，並直接顯示離您最近那一站的到站時間。</p>`;
+        return;
+      }
+      box.innerHTML = `<div class="section-title"><h2>您常坐的</h2></div><div class="card list bus-picks">${picks.map((p, i) => {
+        const f = live.get(`${p.city}|${p.route}`);
+        const by = !f && near?.all ? near.all.find((s) => (s.routes || []).includes(p.route)) : null; // 沒查即時的：附近哪個站牌有停（不另外查）
+        const where = f ? `${f.near ? `離您最近：${f.stopName}（${fmtDist(f.distM)}）` : f.stopName}・${f.label}`
+          : by ? `附近的「${by.name}」有停（${fmtDist(by.distance)}）` : p.stop ? `${p.stop}・點進去看到站`
+            : i < LIVE_MAX && pos ? (checked.has(`${p.city}|${p.route}`) ? '您附近沒有停靠站・點進去看各站' : '查詢中…') : '點進去看各站到站';
+        return `<a href="${routeHref(f ? { ...p, stop: f.stopName, dir: f.direction } : p)}">
+          <div class="grow"><div class="title">${esc(p.route)} <small class="bus-why">${esc(p.why)}・${esc(cityName(p.city))}</small></div><div class="sub">${esc(where)}</div></div>
+          ${f ? etaBadge(f) : chev}
+        </a>`;
+      }).join('')}</div>`;
+    }
+
+    function paintNear() {
+      const box = $('#near');
+      if (!near) return;
+      if (near.need) {
+        box.innerHTML = `<div class="section-title"><h2>您附近的站牌</h2></div><button type="button" class="btn ghost bus-near-btn" id="near-go">${icons.pin.replace('<svg', '<svg aria-hidden="true" style="width:16px;height:16px;vertical-align:-3px"')} 用目前位置找附近站牌</button>`;
+        $('#near-go').addEventListener('click', () => loadNear(true).then(loadPicks));
+        return;
+      }
+      if (near.loading) { box.innerHTML = `<div class="section-title"><h2>您附近的站牌</h2></div>${loading('取得位置中…')}`; return; }
+      if (near.error) { box.innerHTML = `<div class="section-title"><h2>您附近的站牌</h2></div>${errorBox(near.error)}`; return; }
+      if (!near.stations.length) { box.innerHTML = `<div class="section-title"><h2>您附近的站牌</h2></div>${empty('附近 400 公尺內沒有公車站')}`; return; }
+      const [first, ...rest] = near.stations;
+      const arr = near.arrivals;
+      const stHref = (s) => `#/bus-station/${s.city}/${encodeURIComponent(s.stationId)}?name=${encodeURIComponent(s.name)}`;
+      const mineLine = (s) => (s.mine.length ? `<span class="bus-mine">${s.mine.map(esc).join('、')} 您常坐</span>` : '');
+      box.innerHTML = `<div class="section-title"><h2>您附近的站牌</h2><span class="sub">${esc(pos?.label || '')}</span></div>
+        <a class="card bus-near-top" href="${stHref(first)}">
+          <div class="bus-near-head"><div class="grow"><div class="title">${esc(first.name)}</div><div class="sub">走路約 ${Math.max(1, Math.round(first.distance / 70))} 分・${fmtDist(first.distance)}</div></div>${chev}</div>
+          ${arr == null ? `<p class="note">查詢這一站的公車…</p>` : arr.length
+            ? `<ul class="bus-next" aria-label="最快來的公車">${arr.map((r) => `<li><b>${esc(r.routeName)}</b>${etaBadge(r)}</li>`).join('')}</ul>`
+            : `<p class="note">這一站現在沒有即將到站的公車</p>`}
+          ${mineLine(first)}
+        </a>
+        ${rest.length ? `<div class="card list">${rest.map((s) => `<a href="${stHref(s)}"><div class="grow"><div class="title">${esc(s.name)}</div><div class="sub">${s.routes.slice(0, 8).map(esc).join('・')}${s.routes.length > 8 ? '…' : ''}</div>${mineLine(s)}</div><span class="dist">${fmtDist(s.distance)}</span>${chev}</a>`).join('')}</div>` : ''}
+        <a class="more-link" href="#/nearby">看更多附近站牌與 YouBike ›</a>`;
+    }
+
+    function paintRecent() {
+      const shown = new Set(picks.map((p) => `${p.city}|${p.route}`));
+      const recent = recentList(prefs.get('bus:recent', [])).filter((r) => !shown.has(`${r.city}|${r.route}`));
+      $('#recent').innerHTML = recent.length
+        ? `<div class="section-title"><h2>最近查過</h2></div><div class="chips recent">${recent.map((r) => `<a class="chip" href="${routeHref(r)}">${esc(r.route)}<small>${esc(cityName(r.city))}</small></a>`).join('')}</div>`
+        : '';
+    }
+
+    /** 常坐的前兩條：記得的上車站，或離您最近的那一站的到站（每條一次查詢） */
+    async function loadPicks() {
+      await Promise.all(picks.slice(0, LIVE_MAX).map(async (p) => {
+        if (!p.stop && !pos) return;
+        try {
+          const f = focusStop(await api.busEta(p.city, p.route), { stop: p.stop, dir: p.dir, pos });
+          if (pos) checked.add(`${p.city}|${p.route}`);
+          if (f && !apiState.staleAt) live.set(`${p.city}|${p.route}`, f); else live.delete(`${p.city}|${p.route}`);
+        } catch { live.delete(`${p.city}|${p.route}`); }
+      }));
+      paintPicks();
+    }
+
+    /** 附近站牌：已經允許定位才自動找（不在這頁跳權限框）；按「用目前位置」才問 */
+    async function loadNear(ask = false) {
+      if (!ask && !pos) {
+        let ok;
+        try { ok = await locationGranted(); } catch { ok = false; }
+        if (!ok) { near = { need: true }; paintNear(); return; }
+      }
+      if (!pos) { near = { loading: true }; paintNear(); }
+      try {
+        const p = await locate({ fresh: ask });
+        if (!p || !Number.isFinite(p.lat) || p.label?.includes('預設')) { near = { need: true }; paintNear(); return; }
+        pos = p;
+        const all = await api.busNearby(p.lat, p.lon);
+        const stations = markMine(nearStations(all), picks);
+        if (cityAuto && stations[0]?.city) { cityAuto = false; if (stations[0].city !== city && CITY_CHIPS.some(([v]) => v === stations[0].city)) { city = stations[0].city; paint(); } } // 搜尋預設用您所在的縣市
+        near = { stations, all: [...all].sort((a, b) => a.distance - b.distance), arrivals: near?.stations?.[0]?.stationId === stations[0]?.stationId ? near.arrivals : null };
+        paintNear();
+        if (stations[0]) {
+          try { near.arrivals = nextArrivals(await api.busStationEta(stations[0].city, stations[0].stationId)); } catch { near.arrivals = []; }
+          paintNear();
+        }
+        $('#upd').textContent = `更新於 ${fmtTime()}・每 30 秒自動更新`;
+      } catch (e) { near = { error: e }; paintNear(); }
+    }
+
+    paintPicks();
+    paintRecent();
     search();
+    const refresh = async () => { await loadNear(); await loadPicks(); };
+    refresh();
+    const t = setInterval(() => document.visibilityState === 'visible' && !typed() && refresh(), 30_000);
+    onCleanup?.(() => clearInterval(t));
   },
 };
 
@@ -123,7 +233,7 @@ export const busRoute = {
     const lang = pageLang(query), en = lang === 'en';
     const T = busT(lang), cardT = tFor(lang), L = busLabels(lang);
     setTitle(T('title', { route }));
-    rememberRoute(city, route);
+    rememberRoute(city, route, { stop: query.stop || null, dir: query.dir != null ? Number(query.dir) : null });
     starAction(setAction, toast, { id: `route:${city}:${route}`, type: 'route', title: `${route} 公車`, sub: '路線', href: location.hash.split('?')[0] }, T); // 收藏頁是中文：存的標題照舊
     // ?stop=&dir=：問阿幫選公車後「開公車頁看動態」帶來的上車站（L-14）；也可以在時間軸點站名設定（到站提醒、下車提醒都從這裡開始）
     let myStop = query.stop || null;
@@ -158,7 +268,7 @@ export const busRoute = {
         main.querySelector('#upd').textContent = stale ? (en ? T('stale', { time: savedWhen(stale, Date.now(), (hm) => T('yesterday', { time: hm })) }) : staleNote(stale)) : T('updated', { time: fmtTime() });
       } catch (e) { main.querySelector('#stops').innerHTML = en ? `<div class="error">${esc(/^(TypeError|AbortError|TimeoutError)$/.test(e?.name) ? T('netError') : T('loadFail', { route }))}</div>` : errorBox(e); } // 英文：伺服器的錯誤訊息是中文，改說英文
     }
-    const setUrl = () => { const qs = new URLSearchParams({ ...(myStop && { stop: myStop }), dir: String(data?.directions[dir]?.direction ?? dir), ...(en && { lang: 'en' }) }); history.replaceState(null, '', `${location.hash.split('?')[0]}?${qs}`); };
+    const setUrl = () => { const qs = new URLSearchParams({ ...(myStop && { stop: myStop }), dir: String(data?.directions[dir]?.direction ?? dir), ...(en && { lang: 'en' }) }); history.replaceState(null, '', `${location.hash.split('?')[0]}?${qs}`); if (myStop) rememberRoute(city, route, { stop: myStop, dir: data?.directions[dir]?.direction ?? null, visit: false }); }; // 點了上車站：下次在「您常坐的」直接看這一站
     function paint({ fresh = false } = {}) {
       // 每 20 秒重畫：記下焦點在哪個站名或方向按鈕，畫完放回去（鍵盤與讀屏不會掉到頁首）
       const act = document.activeElement;

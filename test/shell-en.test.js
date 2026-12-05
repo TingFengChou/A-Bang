@@ -19,7 +19,7 @@ test('外殼字典：中英同鍵、佔位符相同、英文不含中文', () =>
 test('外殼中文：分頁列（首頁／服務／問阿幫／提醒／我的）與其他外殼文字', () => {
   const zh = shellT(null);
   assert.deepEqual(['skip', 'back', 'tab.home', 'tab.services', 'tab.ask', 'tab.reminders', 'tab.me', 'fab', 'fabChat', 'fabUnread', 'sheetTitle', 'sheetFull', 'sheetClose', 'bubbleOk'].map((k) => zh(k)),
-    ['跳到主要內容', '返回', '首頁', '服務', '問阿幫', '提醒', '我的', '問阿幫', '問阿幫（對話還在）', '問阿幫（阿幫有話跟你說）', '問阿幫', '放大成整頁', '收起對話（對話會保留）', '知道了']);
+    ['跳到主要內容', '返回', '首頁', '服務', '問阿幫', '提醒', '我的', '問阿幫', '問阿幫（對話還在）', '問阿幫（阿幫有話跟您說）', '問阿幫', '放大成整頁', '收起對話（對話會保留）', '知道了']);
   // 中央鍵的讀屏名稱都以看得到的字「問阿幫」開頭（WCAG 2.5.3 label in name）
   for (const k of ['fab', 'fabChat', 'fabUnread']) assert.match(zh(k), /^問阿幫/, k);
   for (const k of ['fab', 'fabChat', 'fabUnread']) assert.match(shellT('en')(k), /^Ask Abang/, k);
@@ -76,11 +76,11 @@ test('問阿幫頁英文一輪：外殼英文、元素標 lang="en"，整頁 <ht
   assert.ok(doc.texts.every((x) => !('lang' in x.attrs)), '回中文拿掉標記');
 });
 
-test('外殼用到的鍵都在字典裡（app.js、分頁列 tabs.js、新頁面的標題）；index.html 預設 zh-Hant-TW', async () => {
+test('外殼用到的鍵都在字典裡（app.js、tabs.js、總覽頁的標題）；index.html 預設 zh-Hant-TW', async () => {
   const read = (f) => readFile(new URL(`../public/js/${f}`, import.meta.url), 'utf8');
   const src = [await read('app.js'), await read('tabs.js'), await read('pages/services.js'), await read('pages/reminders.js'), await read('pages/me.js')].join('\n');
   const keys = [...src.matchAll(/data-shell(?:-label)?="([\w.]+)"/g), ...src.matchAll(/zh\('([\w.]+)'\)/g), ...src.matchAll(/key: '(tab\.\w+)'/g), ...src.matchAll(/shellTitle: '([\w.]+)'/g)].map((m) => m[1]);
-  for (const t of ['tab.home', 'tab.services', 'tab.ask', 'tab.reminders', 'tab.me', 'title.services', 'title.reminders', 'title.me']) assert.ok(keys.includes(t), t);
+  for (const t of ['fab', 'back', 'skip', 'title.services', 'title.reminders', 'title.me']) assert.ok(keys.includes(t), t); // 分頁列拿掉了（ADR-0023）：分頁名稱不再用到
   assert.ok(keys.length >= 10, keys.join(','));
   for (const k of keys) assert.ok(k in ZH, k);
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');

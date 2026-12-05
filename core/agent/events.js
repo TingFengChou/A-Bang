@@ -9,11 +9,12 @@ export const EVENT_TYPES = ['status', 'agent_note', 'tool_start', 'tool_result',
 /** 小幫手角色（討論串中被 @ 點名的名字） */
 export const TOOL_ROLES = {
   find_place: '地點', plan_trip: '行程', bus_route_eta: '公車', bus_nearby_stations: '公車', bus_station_eta: '公車', bus_search_routes: '公車',
-  youbike_nearby: 'YouBike', metro_live_board: '捷運', metro_stations: '捷運', metro_route: '捷運', thsr_timetable: '高鐵', tra_timetable: '台鐵', rail_stations: '車站',
+  youbike_nearby: 'YouBike', metro_live_board: '捷運', metro_stations: '捷運', metro_route: '捷運', thsr_timetable: '高鐵', tra_timetable: '台鐵', rail_stations: '車站', workday_check: '辦公日曆',
   rail_fare: '票價', intercity_bus: '客運', traffic_status: '路況', weather_now: '天氣', weather_tomorrow: '天氣', outing_advice: '天氣', rail_booking_link: '訂票', ridehail_link: '叫車',
-  aqi_nearby: '空品', earthquake_recent: '地震', pharmacy_search: '藥局', garbage_truck_nearby: '垃圾車', fuel_price: '油價', invoice_lottery: '發票', invoice_check_batch: '發票', stock_quote: '股市',
+  aqi_nearby: '空品', earthquake_recent: '地震', pharmacy_search: '藥局', clinic_search: '診所', parking_nearby: '停車場', garbage_truck_nearby: '垃圾車', fuel_price: '油價', invoice_lottery: '發票', invoice_check_batch: '發票', stock_quote: '股市',
   scam_check_message: '防詐', scam_lookup_url: '網址', scam_myth_search: '闢謠', sms_sender_check: '號碼',
   drama_picks: '短劇', drama_search: '短劇', drama_series: '短劇',
+  gov_service_info: '辦事', gov_office_nearby: '辦事', passport_waiting: '辦事', gov_official_link: '辦事',
 };
 
 const need = (type, obj, keys) => {
@@ -72,6 +73,7 @@ export const ev = {
         if (!ASK_ACTIONS.includes(a?.name)) throw new Error(`事件 ask 的 action 不對：${a?.name}`);
         if (a.name === 'openLink' && !/^https:\/\//.test(String(a.url))) throw new Error('事件 ask 的 openLink 只能是 https 連結');
         if (a.name === 'navigate' && !/^#\/[a-z0-9/_-]{1,40}$/.test(String(a.to))) throw new Error('事件 ask 的 navigate 只能是 App 內的頁面（#/…）');
+        if (a.name === 'addCalendar' || a.name === 'share') return { ...base, action: { name: a.name } }; // 不帶內容：手機用畫面上的行程卡片產生（ADR-0021）
         if (a.name === 'handOff') { if (a.agent !== 'antifraud' || typeof a.text !== 'string' || !a.text.trim()) throw new Error('事件 ask 的 handOff 只能帶一句話到防詐'); return { ...base, action: { name: 'handOff', agent: 'antifraud', text: a.text.slice(0, 500) } }; }
         return { ...base, action: a };
       }

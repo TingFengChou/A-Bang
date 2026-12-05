@@ -24,7 +24,7 @@ export function timeOf(now = Date.now()) {
 
 /** 去掉像座標的數字（使用者把座標打進問題裡也不放進情境）：成對的小數 2 位以上（25.04,121.51）、單獨的小數 3 位以上 */
 export const scrub = (s, n = 40) => String(s || '').replace(/-?\d{1,3}\.\d{2,}\s*[,，、\s]\s*-?\d{1,3}\.\d{2,}/g, '…').replace(/-?\d{1,3}\.\d{3,}/g, '…').replace(/\s+/g, ' ').trim().slice(0, n);
-const here = (name) => (!name || /你的位置|現在位置|^現在|^目前/.test(name) ? '' : scrub(name, 20));
+const here = (name) => (!name || /[你您您]的位置|現在位置|^現在|^目前/.test(name) ? '' : scrub(name, 20));
 const routeOf = (name) => /^公車\s*([紅藍綠棕橘小幹]?\d{1,4}[區副]?)/.exec(String(name || ''))?.[1] || null;
 
 /** 一輪的結果 → 一句摘要（只取名稱與數字，不取座標） */
@@ -34,15 +34,15 @@ export function resultFacts(results = [], decision = null) {
   const trip = by('plan_trip');
   if (trip) {
     const best = (decision?.options || trip.options || []).find((o) => o.id === (decision?.best || trip.best));
-    out.push(`行程 ${here(trip.from?.name) || '你的位置'}→${here(trip.to?.name)}${best?.name ? `，建議${scrub(best.name, 16)}` : ''}`);
+    out.push(`行程 ${here(trip.from?.name) || '您的位置'}→${here(trip.to?.name)}${best?.name ? `，建議${scrub(best.name, 16)}` : ''}`);
   }
   const bus = by('bus_route_eta');
   if (bus) out.push(`公車 ${scrub(bus.routeName, 8)}${bus.focus?.stopName ? ` 在${scrub(bus.focus.stopName, 16)}${bus.focus.etaSec != null ? ` ${Math.round(bus.focus.etaSec / 60)} 分到` : ''}` : ''}`);
   const w = by('weather_now') || trip?.weather;
-  if (w) out.push(`天氣 ${w.raining ? '正在下雨' : '沒下雨'}${w.tempC != null ? ` ${w.tempC}°C` : ''}${w.pop3h != null ? `、降雨機率 ${w.pop3h}%` : ''}`);
+  if (w) out.push(`天氣 ${w.raining ? '正在下雨' : w.rainKnown === false ? '雨量查不到' : '沒下雨'}${w.tempC != null ? ` ${w.tempC}°C` : ''}${w.pop3h != null ? `、降雨機率 ${w.pop3h}%` : ''}`);
   const aqi = by('aqi_nearby')?.nearest?.aqi ?? trip?.air?.aqi;
   if (aqi != null) out.push(`AQI ${aqi}`);
-  const named = { youbike_nearby: 'YouBike', bus_nearby_stations: '附近公車站', metro_live_board: '捷運到站', thsr_timetable: '高鐵時刻', tra_timetable: '台鐵時刻', weather_tomorrow: '明天天氣', outing_advice: '出門建議', earthquake_recent: '地震', pharmacy_search: '藥局', garbage_truck_nearby: '垃圾車', fuel_price: '油價', invoice_lottery: '發票', stock_quote: '股市收盤' };
+  const named = { youbike_nearby: 'YouBike', bus_nearby_stations: '附近公車站', metro_live_board: '捷運到站', thsr_timetable: '高鐵時刻', tra_timetable: '台鐵時刻', weather_tomorrow: '明天天氣', outing_advice: '出門建議', earthquake_recent: '地震', pharmacy_search: '藥局', clinic_search: '診所', garbage_truck_nearby: '垃圾車', fuel_price: '油價', invoice_lottery: '發票', stock_quote: '股市收盤' };
   for (const r of results) if (named[r.tool] && !out.includes(named[r.tool])) out.push(named[r.tool]);
   return out.join('；').slice(0, 160);
 }

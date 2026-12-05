@@ -21,20 +21,20 @@ export const CRITERIA = [
 /** 使用者狀態：顯示名稱與對權重的影響（倍數） */
 export const STATES = {
   // reason：本身就是叫車的理由（產品負責人：趕時間、帶行李、行動不便、下雨…）；有這種狀態時不做「花錢換時間要划算」的檢查（VALUE_OF_TIME），照權重
-  rush: { label: '趕時間', say: '你趕時間', boost: { minutes: 2, waitMin: 1.5, delayRisk: 2 }, reason: true },
+  rush: { label: '趕時間', say: '您趕時間', boost: { minutes: 2, waitMin: 1.5, delayRisk: 2 }, reason: true },
   traffic: { label: '塞車中', say: '路上正在塞車', boost: { delayRisk: 6, minutes: 1.2 } },
   rain: { label: '下雨', say: '正在下雨', boost: { exposure: 13, walkMin: 1.5 }, reason: true },
-  luggage: { label: '帶行李', say: '你帶著行李', boost: { effort: 8 }, reason: true },
-  budget: { label: '想省錢', say: '你想省錢', boost: { cost: 3 } }, // ×5 時「想省錢」會推走路 100 分鐘（2026-11-21 權重調整）
-  lessWalk: { label: '少走路', say: '你想少走路、輕鬆一點', boost: { walkMin: 1.5, effort: 6 }, reason: true },
+  luggage: { label: '帶行李', say: '您帶著行李', boost: { effort: 8 }, reason: true },
+  budget: { label: '想省錢', say: '您想省錢', boost: { cost: 3 } }, // ×5 時「想省錢」會推走路 100 分鐘（2026-11-21 權重調整）
+  lessWalk: { label: '少走路', say: '您想少走路、輕鬆一點', boost: { walkMin: 1.5, effort: 6 }, reason: true },
   // 空品不佳（AQI > 100，對敏感族群不健康以上）：少待戶外、少做費力的騎車與長距離步行（M10）
   badAir: { label: '空品不佳', say: '空氣品質不佳', boost: { exposure: 10, effort: 4 }, reason: true },
   // 同行者與行動能力（A1，2026-11-21）：exclude＝不適合的方式直接排除（原因寫明）
-  elder: { label: '帶長輩', say: '你帶著長輩', boost: { walkMin: 2, effort: 6, waitMin: 1.3 }, exclude: ['bike'], reason: true },
-  kids: { label: '帶小孩', say: '你帶著小孩', boost: { walkMin: 1.5, effort: 6 }, exclude: ['bike'], reason: true },
-  mobility: { label: '行動不便', say: '你行動不便', boost: { walkMin: 3, effort: 8 }, exclude: ['bike', 'walk'], reason: true },
+  elder: { label: '帶長輩', say: '您帶著長輩', boost: { walkMin: 2, effort: 6, waitMin: 1.3 }, exclude: ['bike', 'scooter'], reason: true },
+  kids: { label: '帶小孩', say: '您帶著小孩', boost: { walkMin: 1.5, effort: 6 }, exclude: ['bike', 'scooter'], reason: true },
+  mobility: { label: '行動不便', say: '您行動不便', boost: { walkMin: 3, effort: 8 }, exclude: ['bike', 'walk', 'scooter'], reason: true },
   // 第二批（A1b，2026-11-21）：都由程式自動判斷（plan_trip 依 prefs.party、天氣預報），不靠模型
-  group: { label: '多人同行', say: '你們好幾個人一起', boost: { effort: 2.6 } }, // 叫車車資已換成每人分攤（trip.js），這裡只略看重好不好帶隊
+  group: { label: '多人同行', say: '好幾個人一起同行', boost: { effort: 2.6 } }, // 叫車車資已換成每人分攤（trip.js），這裡只略看重好不好帶隊
   rainSoon: { label: '可能下雨', say: '等一下可能下雨', boost: { exposure: 7 } }, // 現在沒下、3 小時降雨機率 ≥ 60%
 };
 
@@ -82,7 +82,7 @@ export function feltMinutes(o) {
  *  max：最多加幾分（滿分 1＝100 分）；full：常選比例到這裡就加滿（60% 捷運＋40% 公車 → 捷運 +8、公車 +5.3，混著選的人差距自然變小）
  *  只有「沒指定方式、使用者沒說狀況」才看習慣；比最快的方案慢太多（超過 2 倍且多 20 分以上）的不加分（走路 100 分鐘不會因為習慣勝出） */
 export const HABIT = { max: 0.08, full: 0.6 };
-const HABIT_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '搭捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車' };
+const HABIT_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '搭捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車', scooter: '騎機車' };
 
 /** 習慣只在使用者確認後才送來（public/js/habits.js 先問「以後要我優先推捷運嗎？」）：未確認的推測不加分（2026-11-21 互動確認） */
 /** 每個方案的習慣加分（0～HABIT.max）；不適用時回 0 */
@@ -117,7 +117,7 @@ export function decide(options, ctx = {}) {
   const avoid = new Set(ctx.avoid || []);
   const pool = options.filter((o) => {
     if (avoid.has(o.role)) {
-      excluded.push({ ...o, why: `你說不要${MODE_NAME[o.role] || o.name}` });
+      excluded.push({ ...o, why: `您說不要${MODE_NAME[o.role] || o.name}` });
       return false;
     }
     // 狀態不適合的方式（帶長輩不騎 YouBike…）；使用者明講要這種方式時照他選（理由補一句提醒）
@@ -184,7 +184,20 @@ export function decide(options, ctx = {}) {
       const cost = (x) => val(x.o, 'cost');
       /** 從 a 換成 b 省下的體感時間值多少錢（VALUE_OF_TIME） */
       const worth = (a, b) => (feltMinutes(a.o) - feltMinutes(b.o)) * VALUE_OF_TIME.perMin;
-      // 1. 花錢換時間要划算：叫車比便宜的大眾運輸多付的錢要 ≤ 省下的體感時間 × 時間價值；
+      // 1. 大眾運輸之間也用同一把尺（2026-11-28 Antigravity 第五輪；ADR-0010）：比較便宜但比較慢的，
+      //    若對方省下的體感時間 × 時間價值 > 多花的錢，就不排在對方前面（breakdown.slowCheap；跟叫車的 premium 分開，方向相反）。
+      //    例：台北車站→淡水，公車 80 分 15 元 vs 捷運 53 分 40 元：捷運省 19 分體感（×5＝95 元）> 多 25 元 → 捷運在前。
+      //    說「想省錢」時照權重（學生、想省的人；叫車照樣檢查）；到站時間不明的不拿來當對方。
+      //    先做：叫車的「划不划算」要拿調整後的大眾運輸排序來比（否則叫車讓位給慢的公車後，又跟捷運同分排到前面）
+      if (!states.includes('budget')) {
+        for (const x of transit) {
+          const ref = top(transit.filter((y) => y !== x && !y.o.etaUnknown && cost(y) > cost(x) && worth(x, y) > cost(y) - cost(x) && pt(y) <= pt(x)));
+          if (!ref) continue;
+          lower(x, ref, 'slowCheap');
+          x.slowCheap = { vs: ref.o.id, extra: cost(ref) - cost(x), faster: Math.max(0, Math.round(effMinutes(x.o) - effMinutes(ref.o))) };
+        }
+      }
+      // 2. 花錢換時間要划算：叫車比便宜的大眾運輸多付的錢要 ≤ 省下的體感時間 × 時間價值；
       //    不划算就排到「不划算的那些大眾運輸」裡分數最高的後面 1 分（breakdown.premium），理由句「省 X 元、只慢 Y 分」
       for (const s of scored) {
         if (!PREMIUM_ROLES.has(s.o.role)) continue;
@@ -199,7 +212,7 @@ export function decide(options, ctx = {}) {
           x.notWorth = { vs: ref.o.id, extra: cost(x) - cost(ref), worth: Math.max(0, Math.round(worth(ref, x))) };
         }
       }
-      // 2. 走太久、騎太久（LONG_MIN：步行 25 分、YouBike 30 分）不排在最好的大眾運輸前面（breakdown.tooLong），理由句「YouBike 要 43 分（超過 30 分）」
+      // 3. 走太久、騎太久（LONG_MIN：步行 25 分、YouBike 30 分）不排在最好的大眾運輸前面（breakdown.tooLong），理由句「YouBike 要 43 分（超過 30 分）」
       for (const x of scored) {
         const cap = LONG_MIN[x.o.role];
         if (!cap || val(x.o, 'minutes') <= cap) continue;
@@ -210,11 +223,11 @@ export function decide(options, ctx = {}) {
       }
     }
   }
-  const ranked = scored.map(({ o, breakdown, notWorth, tooLong, unsure }) => {
+  const ranked = scored.map(({ o, breakdown, notWorth, tooLong, unsure, slowCheap }) => {
     const bonus = habitOn ? habitBonus(o, ctx.habit, fastest) : 0;
     if (bonus > 0) breakdown.habit = bonus;
     const score = Object.values(breakdown).reduce((a, b) => a + b, 0);
-    return { ...o, score: Math.round(score * 100), breakdown, ...(notWorth && { notWorth }), ...(tooLong && { tooLong }), ...(unsure && { unsure }) };
+    return { ...o, score: Math.round(score * 100), breakdown, ...(notWorth && { notWorth }), ...(tooLong && { tooLong }), ...(unsure && { unsure }), ...(slowCheap && { slowCheap }) };
   }).sort((a, b) => b.score - a.score || notWorthLast(a, b) || effMinutes(a) - effMinutes(b));
 
   // 4. 使用者指定交通方式（「改坐公車」）：分數與排名照算，建議改成該方式裡分數最高的（沒有這種方式就照分數）
@@ -223,18 +236,18 @@ export function decide(options, ctx = {}) {
     const top = ranked[0];
     const note = picked === top ? '' : `（分數 ${picked.score}；分數最高的是${top.name} ${top.score}）`;
     const careful = states.find((k) => STATES[k].exclude?.includes(ctx.mode));
-    return { weights, ranked, excluded, best: picked, mode: ctx.mode, reason: `照你說的選「${picked.name}」${note}。${careful ? `${STATES[careful].label}要多注意安全。` : ''}` };
+    return { weights, ranked, excluded, best: picked, mode: ctx.mode, reason: `照您說的選「${picked.name}」${note}。${careful ? `${STATES[careful].label}要多注意安全。` : ''}` };
   }
   const best = ranked[0] || null;
   const reason = explain(best, ranked[1], states, excluded, ranked);
   if (habitOn) return { weights, ranked, excluded, best, reason, habitOn };
   // 指定的交通方式沒有可行方案：照分數建議，但要明說（使用者才不會以為已經改成功）
-  if (ctx.mode) return { weights, ranked, excluded, best, modeUnavailable: ctx.mode, reason: `${MODE_NAME[ctx.mode] || '你指定的方式'}這次沒有可行的方案；${reason}` };
+  if (ctx.mode) return { weights, ranked, excluded, best, modeUnavailable: ctx.mode, reason: `${MODE_NAME[ctx.mode] || '您指定的方式'}這次沒有可行的方案；${reason}` };
   return { weights, ranked, excluded, best, reason };
 }
 
-const MODE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車' };
-const MODE_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '坐捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車' };
+const MODE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };
+const MODE_DO = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '坐捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車', scooter: '騎機車' };
 
 /** 產生一句理由：最佳方案贏在哪裡（取貢獻差最大的項目）＋生效的狀態 */
 function explain(best, second, states, excluded, ranked = []) {
@@ -242,18 +255,22 @@ function explain(best, second, states, excluded, ranked = []) {
     const said = excluded.some((e) => !e.why.includes('超過')), late = excluded.some((e) => e.why.includes('超過'));
     // 行動不便時沒有可行方案（短程只有步行、YouBike，或叫車被說不要）：主動建議叫車／無障礙計程車
     const help = excluded.some((e) => e.why.startsWith('行動不便')) ? '可以叫車，或預約各縣市的無障礙計程車（復康巴士）。' : '';
-    return (said && late ? '排除不適合或你說不要的方式後，其他方案都會遲到。' : late ? '所有方案都趕不上指定時間。' : said ? '排除不適合或你說不要的方式後，沒有其他可行的方案。' : '沒有可比較的方案。') + help;
+    return (said && late ? '排除不適合或您說不要的方式後，其他方案都會遲到。' : late ? '所有方案都趕不上指定時間。' : said ? '排除不適合或您說不要的方式後，沒有其他可行的方案。' : '沒有可比較的方案。') + help;
   }
   const why = [];
   if (states.length) why.push(`因為${states.map((s) => STATES[s].say).join('、')}`);
-  const often = habitFlipped(best, ranked) ? [`你想優先${HABIT_DO[best.role] || `選${best.name}`}`] : []; // 只有拿掉偏好加分會換第一名時才說（否則不是因為偏好）
+  const often = habitFlipped(best, ranked) ? [`您想優先${HABIT_DO[best.role] || `選${best.name}`}`] : []; // 只有拿掉偏好加分會換第一名時才說（否則不是因為偏好）
   if (second?.notWorth?.vs === best.id) {
     // 叫車多付的錢換不到夠多的時間（VALUE_OF_TIME）：照實說省多少錢、慢多少（或沒比較慢）
     const slower = effMinutes(best) - effMinutes(second);
-    why.push([...often, `省 ${second.notWorth.extra} 元`, slower > 0 ? `只慢 ${slower} 分` : '也不會比較慢'].join('、'));
+    why.push([...often, `省 ${second.notWorth.extra} 元`, slower > 0 ? `${slower >= 15 ? '' : '只'}慢 ${slower} 分` : '也不會比較慢'].join('、')); // 慢 15 分以上不說「只」（PM 第二輪 #6：「只慢 52 分」）
   } else if (second?.unsure?.vs === best.id) {
     // 到站時間不明的公車讓位（unsure）：照實說
     why.push([...often, `${second.name} 到站時間不明`].join('、'));
+  } else if (second?.slowCheap?.vs === best.id) {
+    // 便宜但慢的大眾運輸讓位（slowCheap）：照實說快多少、只多多少錢
+    const { faster, extra } = second.slowCheap;
+    why.push([...often, faster > 0 ? `比${second.name}快 ${faster} 分` : `比${second.name}少走路、少等車`, `只多 ${extra} 元`].join('、'));
   } else if (second?.tooLong?.vs === best.id) {
     // 走太久、騎太久（LONG_MIN）：照實說要多久、上限多少
     why.push([...often, `${second.name}要 ${second.minutes} 分（超過 ${second.tooLong.cap} 分）`].join('、'));
@@ -261,9 +278,11 @@ function explain(best, second, states, excluded, ranked = []) {
     const diffs = CRITERIA.map((c) => ({ c, d: best.breakdown[c.key] - second.breakdown[c.key] })).sort((a, b) => b.d - a.d);
     const top = diffs.filter((x) => x.d > 0.01).slice(0, 2).map((x) => PHRASE[x.c.key](best, second, states));
     if (often.length || top.length) why.push([...often, ...top].join('、'));
+    // 一般比較、只差一點點：不要讓人以為第二名差很多（PM 第二輪 #6）；叫車讓位、到站不明、走太久是刻意排後面，不說差不多
+    if (Number.isFinite(best.score) && Number.isFinite(second.score) && best.score - second.score < CLOSE_SCORE) why.push(`「${second.name}」也差不多，看您習慣`);
   } else if (often.length) why.push(often[0]);
-  const said = excluded.filter((e) => e.why.startsWith('你說不要')), unfit = excluded.filter((e) => e.why.includes('不建議')), late = excluded.filter((e) => e.why.includes('超過'));
-  if (said.length) why.push(`${said.map((e) => e.name).join('、')}照你說的不列入`);
+  const said = excluded.filter((e) => e.why.startsWith('您說不要')), unfit = excluded.filter((e) => e.why.includes('不建議')), late = excluded.filter((e) => e.why.includes('超過'));
+  if (said.length) why.push(`${said.map((e) => e.name).join('、')}照您說的不列入`);
   if (unfit.length) why.push([...new Set(unfit.map((e) => e.why))].join('、'));
   if (late.length) why.push(`${late.map((e) => e.name).join('、')}會遲到已排除`);
   return `選「${best.name}」${why.length ? '：' + why.join('，') : ''}。`;
@@ -276,9 +295,13 @@ export function habitFlipped(best, ranked = []) {
   return ranked.some((o) => o.id !== best.id && base(o) > base(best));
 }
 
+/** 要走到站搭的（等車時間 0＝走到站剛好有車，不是「不用等」） */
+const STATION_ROLES = new Set(['bus', 'metro', 'tra', 'thsr', 'intercity']);
+/** 前兩名分數差不到這麼多：理由加一句第二名也差不多 */
+export const CLOSE_SCORE = 2;
 const PHRASE = {
   minutes: (b, s) => `比${/快$/.test(s.name) ? `「${s.name}」` : s.name}快 ${Math.max(1, effMinutes(s) - effMinutes(b))} 分`, // 車種「區間快」：加引號，不寫成「區間快快」（健檢 x03）
-  waitMin: (b) => (b.waitMin ? `只要等 ${b.waitMin} 分` : '不用等車'),
+  waitMin: (b) => (b.waitMin ? `只要等 ${b.waitMin} 分` : STATION_ROLES.has(b.role) ? '走到站就有車' : '不用等車'), // 公車捷運：「不用等車」接著「8 分後到」會讓人誤會（PM 第二輪 #6）
   walkMin: (b) => (b.walkMin ? `只走 ${b.walkMin} 分` : '不用走路'),
   cost: (b, s) => (b.cost < s.cost ? `省 ${s.cost - b.cost} 元` : '費用較低'),
   exposure: (_b, _s, states = []) => (states.includes('badAir') && !states.includes('rain') ? '少待在戶外' : '比較不會淋雨'),
@@ -294,7 +317,7 @@ export const ASK_MIN = { minutes: 5, cost: 50 };
 export const ASK_WALK_MAX = 15;
 /** 帶行李、少走路的問題：每少走 1 分鐘，最多值得多花多少元 */
 export const ASK_COMFORT_NT = 50;
-const MODE_EN = { walk: 'Walking', bike: 'YouBike', bus: 'The bus', metro: 'The MRT', thsr: 'High speed rail', tra: 'The train', intercity: 'The coach', ridehail: 'A taxi', drive: 'Driving' };
+const MODE_EN = { walk: 'Walking', bike: 'YouBike', bus: 'The bus', metro: 'The MRT', thsr: 'High speed rail', tra: 'The train', intercity: 'The coach', ridehail: 'A taxi', drive: 'Driving', scooter: 'A scooter' };
 
 /**
  * 關鍵問題（2026-11-21 互動確認，ADR-0010）：答案取決於使用者時，直接問一句，不默默推測。
@@ -334,7 +357,7 @@ export function keyQuestion(options, ctx = {}, only = ASK_STATES) {
   const more = dCost > 0 ? `多 ${dCost} 元` : '', moreEn = dCost > 0 ? `NT$${dCost} more` : '';
   const en = MODE_EN[alt.role] || alt.name;
   const text = {
-    rush: `${alt.name}快 ${dMin} 分${more ? `但${more}` : ''}，你趕時間嗎？`,
+    rush: `${alt.name}快 ${dMin} 分${more ? `但${more}` : ''}，您趕時間嗎？`,
     budget: `${alt.name}省 ${-dCost} 元${dMin < 0 ? `但慢 ${-dMin} 分` : ''}，想省錢嗎？`,
     luggage: `有帶行李或大包小包嗎？有的話${alt.name}比較輕鬆${more ? `（${more}）` : ''}。`,
     lessWalk: `想少走路嗎？${alt.name}少走 ${dWalk} 分${more ? `（${more}）` : ''}。`,

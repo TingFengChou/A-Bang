@@ -84,7 +84,7 @@ test('parsePop3h：同名鄉鎮以縣市區分（臺北市與基隆市都有中�
 
 test('cwa-client：授權碼無效、連線失敗都不把授權碼帶進錯誤', async () => {
   const bad = createCwaClient({ apiKey: 'SECRET-KEY', fetchImpl: async () => new Response('no', { status: 401 }) });
-  await assert.rejects(bad.get('O-A0001-001'), (e) => e instanceof CwaError && /授權碼無效/.test(e.message));
+  await assert.rejects(bad.get('O-A0001-001'), (e) => e instanceof CwaError && /授權碼無效/.test(e.message) && /阿幫這邊的設定有問題/.test(e.publicMsg) && !/CWA_API_KEY|稍後再試/.test(e.publicMsg)); // 給使用者的不說環境變數、不說等一下會好
   const down = createCwaClient({ apiKey: 'SECRET-KEY', fetchImpl: async (url) => { throw new TypeError('fetch failed', { cause: new Error(`connect to ${url}`) }); } });
   await assert.rejects(down.get('O-A0001-001'), (e) => {
     assert.ok(e instanceof CwaError);
@@ -251,4 +251,44 @@ test('現在天氣借附近站的氣溫時，縣市與鄉鎮仍照最近的站�
   const st = (name, town, dLat, tempC, weather) => ({ name, town, county: '臺北市', lat: 25 + dLat, lon: 121.5, tempC, weather });
   const r = pickNowStation([st('臺灣大學', '大安區', 0.012, null, '陰'), st('公館', '中正區', 0.03, 22.8, null)], 25, 121.5);
   assert.deepEqual([r.name, r.town, r.tempC, r.weather], ['公館', '大安區', 22.8, '陰']);
+});
+
+test('雨量站與降雨機率都查不到：不說「沒下雨」，說查不到（P0-2 B 降級盤點、Antigravity 第四輪）', async () => {
+  const { buildWeather } = await import('../core/services/weather.js');
+  const { SPEAK_EN } = await import('../core/tools/speak-en.js');
+  const { impactOf } = await import('../core/agent/impact.js');
+  const { weatherNow } = await import('../core/tools/weather.js');
+  const { t } = await import('../public/ui/cards/i18n/zh-TW.js');
+  const card = (await import('../public/ui/cards/cards/weather.js')).default;
+  const st = { name: '中正', town: '中正區', county: '臺北市', lat: 25.04, lon: 121.51, tempC: 22.5, weather: '陰' };
+  const w = buildWeather(st, null, null, 25.04, 121.51);
+  assert.equal(w.raining, false);
+  assert.equal(w.rainKnown, false);
+  assert.equal(weatherNow.speak(w), '中正區22.5°C，下不下雨這次查不到（附近的雨量站和降雨機率都沒有資料）。');
+  assert.doesNotMatch(SPEAK_EN.weather_now(w), /Not raining/);
+  assert.match(impactOf('weather_now', w).text, /查不到/);
+  assert.match(String(card.body), /rainKnown === false \? t\('weather\.rainUnknown'\)/, '卡片不顯示「現在沒下雨」');
+  assert.equal(t('weather.rainUnknown'), '下不下雨這次查不到');
+  assert.equal((await import('../public/ui/cards/i18n/en.js')).MESSAGES['weather.rainUnknown'], "Couldn't get rain data this time");
+  // 只要有一個查得到，就照原本判斷
+  assert.equal(buildWeather(st, null, 10, 25.04, 121.51).rainKnown, true);
+  assert.equal(weatherNow.speak(buildWeather(st, { rainMm1h: 0, name: '雨量站' }, null, 25.04, 121.51)), '中正區現在沒下雨，22.5°C。');
+});
+
+test('parseTomorrow 今天稍晚、時段（「今天下午會下雨嗎」「明天下午」；2026-12-05 走查）：只看那一段，今天已過的時段不算', async () => {
+  const { parseTomorrow } = await import('../core/services/weather.js');
+  const now = Date.parse('2026-11-21T07:00:00+08:00'); // 台灣 11/21 07:00
+  const t = (start, v) => ({ StartTime: start, EndTime: start, ElementValue: [v] });
+  const pops = [['2026-11-21T03:00:00+08:00', 95], ['2026-11-21T06:00:00+08:00', 10], ['2026-11-21T12:00:00+08:00', 70], ['2026-11-21T15:00:00+08:00', 40], ['2026-11-21T18:00:00+08:00', 30], ['2026-11-22T12:00:00+08:00', 55], ['2026-11-22T18:00:00+08:00', 5]];
+  const json = { records: { Locations: [{ LocationsName: '臺北市', Location: [{ LocationName: '中正區', WeatherElement: [
+    { ElementName: '3小時降雨機率', Time: pops.map(([s, p]) => t(s, { ProbabilityOfPrecipitation: String(p) })) },
+    { ElementName: '溫度', Time: [t('2026-11-21T13:00:00+08:00', { Temperature: '27' }), t('2026-11-21T20:00:00+08:00', { Temperature: '19' })] },
+  ] }] }] } };
+  const pm = parseTomorrow(json, '中正區', now, '臺北市', { day: 'today', period: '下午' });
+  assert.deepEqual([pm.date, pm.day, pm.period, pm.pop, pm.minT, pm.maxT], ['2026-11-21', 'today', '下午', 70, 27, 27]);
+  assert.equal(parseTomorrow(json, '中正區', now, '臺北市', { day: 'today' }).pop, 70, '今天稍晚：凌晨 3 點（已過）的 95% 不算');
+  assert.deepEqual([parseTomorrow(json, '中正區', now, '臺北市', { day: 'today', period: '晚上' }).pop, parseTomorrow(json, '中正區', now, '臺北市', { day: 'today', period: '晚上' }).minT], [30, 19]);
+  assert.equal(parseTomorrow(json, '中正區', now, '臺北市', { period: '下午' }).pop, 55, '明天下午');
+  const r = await callTool(createServices({ forceMock: true }), 'weather_tomorrow', { lat: 25.0478, lon: 121.517, day: 'today', period: '晚上' });
+  assert.match(r.speak, /^今天晚上 /);
 });

@@ -13,8 +13,8 @@ import { EDGE_ENGINE_NAME, EDGE_REASON } from './edge-judge.js';
  */
 export function edgeLine(st, enabled = true) {
   if (!st) return { tone: 'wait', label: '手機上的 AI', text: '檢查中…' };
-  if (st.available && enabled) return { tone: 'on', label: `手機上的 AI・${EDGE_ENGINE_NAME[st.engine] || '手機內建模型'}`, text: '先在手機上聽懂你要做什麼，判斷留在手機' };
-  if (st.available) return { tone: 'off', label: '手機上的 AI・已關閉', text: '你關掉了，現在由阿幫伺服器判斷' };
+  if (st.available && enabled) return { tone: 'on', label: `手機上的 AI・${EDGE_ENGINE_NAME[st.engine] || '手機內建模型'}`, text: '先在手機上聽懂您要做什麼，判斷留在手機' };
+  if (st.available) return { tone: 'off', label: '手機上的 AI・已關閉', text: '您關掉了，現在由阿幫伺服器判斷' };
   if (st.reason === 'web') return { tone: 'off', label: '網頁版', text: '由阿幫伺服器判斷；手機 App 可以用手機上的 AI' };
   if (st.reason === 'downloading' || st.reason === 'needs-wifi') return { tone: 'off', label: '手機上的 AI・準備中', text: `${EDGE_REASON[st.reason]}，先由阿幫伺服器判斷` };
   return { tone: 'off', label: '手機上的 AI・不能用', text: `${EDGE_REASON[st.reason] || '目前不能使用'}，由阿幫伺服器判斷` };
@@ -53,21 +53,31 @@ export const peekNow = (now = Date.now()) => (cache && now - cache.at < TTL ? ca
  * @param {{ callTool: Function, granted: () => Promise<boolean>, locate: () => Promise<{lat:number,lon:number}|null>, fallback: { lat: number, lon: number } }} deps
  * @returns {Promise<{ weather: object|null, aqi: object|null, place: string, offline: boolean, pos?: { lat: number, lon: number } }>}
  */
-export async function loadNow({ callTool, granted, locate, fallback }, now = Date.now()) {
+export async function loadNow({ callTool, granted, locate, fallback, fallbackName = '台北車站附近' }, now = Date.now()) {
   if (globalThis.navigator?.onLine === false) return { weather: null, aqi: null, place: '', offline: true };
   let ok;
   try { ok = !!(await granted()); } catch { ok = false; } // 沒給過權限就不問（不在首頁跳權限框）
-  if (peekNow(now) && (cache.located || !ok)) return cache.v;
+  if (peekNow(now) && (cache.located || !ok) && (cache.located || cache.fb === fallbackName)) return cache.v; // 預設地區換了：不沿用舊地區的天氣
   let pos = null;
   try { if (ok) pos = await locate(); } catch { pos = null; }
-  const place = pos ? '你附近' : '台北車站附近';
+  const place = pos ? '您附近' : fallbackName; // 沒定位：有預設地區就用那一區（T-HOMEAREA），不然台北車站附近
   const p = pos || fallback;
-  const get = (name) => callTool(name, { lat: p.lat, lon: p.lon }).then((r) => r?.data || null, () => null);
-  const [weather, aqi] = await Promise.all([get('weather_now'), get('aqi_nearby')]);
-  const v = { weather, aqi, place, offline: false, ...(pos && { pos: { lat: pos.lat, lon: pos.lon } }) }; // pos：只在有定位時（散步小卡找附近的公園，ADR-0018；只在記憶體）
-  if (weather && aqi) cache = { at: now, located: !!pos, v };
+  const get = (name, extra = {}) => callTool(name, { lat: p.lat, lon: p.lon, ...extra }).then((r) => r?.data || null, () => null);
+  // 今天上不上班（「今天」卡：補班日、連假）：辦公日曆在 gov_office_nearby 的 today；查不到就照星期推
+  const [weather, aqi, office] = await Promise.all([get('weather_now'), get('aqi_nearby'), get('gov_office_nearby', { limit: 1 })]);
+  const day = office?.today && !office.today.calendarFailed ? { workday: office.today.workday, known: !!office.today.known, note: office.today.note || null, ...(Number.isInteger(office.today.dow) && { dow: office.today.dow }) } : null; // dow：快取跨過午夜時認得出是昨天的答案
+  const area = pos ? officeArea(office?.offices?.[0]) : null; // 首頁「目前位置・信義區」：最近的戶政事務所在 3 公里內才用它的區名
+  const v = { weather, aqi, day, place, offline: false, ...(pos && { pos: { lat: pos.lat, lon: pos.lon } }), ...(area && { area }) }; // pos：只在有定位時（散步小卡找附近的公園，ADR-0018；只在記憶體）
+  if (weather && aqi) cache = { at: now, located: !!pos, fb: fallbackName, v };
   else cache = null; // 少一個：下次重查
   return v;
+}
+/** 戶政事務所名稱 → 區名（「臺北市大安區戶政事務所」→ 大安區；「新北市板橋戶政事務所」→ 板橋區）；太遠或認不得回 null */
+export function officeArea(o) {
+  if (!o || !(o.distanceM < 3000)) return null;
+  const m = /^(.{2,3}?[市縣])(.+?)(?:第.)?戶政事務所/.exec(String(o.name || '').trim());
+  if (!m) return null;
+  return /市$/.test(m[1]) && !/[區鄉鎮市]$/.test(m[2]) ? `${m[2]}區` : m[2];
 }
 /** 測試用 */
 export const _resetNow = () => { cache = null; };

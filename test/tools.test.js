@@ -9,7 +9,7 @@ const svc = createServices({ forceMock: true });
 
 test('每個 tool 都有 pack、tier、描述與 JSON Schema', () => {
   const tools = listTools();
-  assert.equal(tools.length, 36);
+  assert.equal(tools.length, 43);
   for (const t of tools) {
     assert.match(t.name, /^[a-z][a-z0-9_]*$/);
     assert.ok(t.description.length > 10, t.name);
@@ -17,7 +17,7 @@ test('每個 tool 都有 pack、tier、描述與 JSON Schema', () => {
     const d = describeTool(t);
     assert.equal(d.inputSchema.type, 'object', t.name);
   }
-  assert.deepEqual(listPacks(), ['transit', 'weather', 'ridehail', 'antifraud', 'life', 'finance', 'drama']);
+  assert.deepEqual(listPacks(), ['transit', 'weather', 'ridehail', 'antifraud', 'life', 'finance', 'drama', 'gov']);
   assert.equal(listTools({ packs: ['nope'] }).length, 0);
 });
 
@@ -65,7 +65,8 @@ test('高鐵／台鐵：查今天時說「下一班」（現在之後），其�
   const trains = [['0603', '06:03', '06:54'], ['0915', '09:15', '10:06'], ['1031', '10:31', '11:20']].map(([trainNo, depart, arrive]) => ({ trainNo, depart, arrive, minutes: 50 }));
   const today = { system: 'THSR', from: '台北', to: '台中', date: '2026-11-18', trains };
   assert.deepEqual(upcomingTrains(today, NOW).map((t) => t.trainNo), ['0915', '1031']);
-  assert.equal(railSpeak(today, NOW), '今天還有 2 班，下一班 09:15 出發、10:06 到台中。');
+  assert.equal(railSpeak(today, NOW), '今天還有 2 班，下一班 09:15 出發、10:06 到台中；末班 10:31 出發、11:20 到。', '末班也講（地端模型曾把末班的到站時間說成出發）');
+  assert.equal(railSpeak(today, Date.parse('2026-11-18T10:00:00+08:00')), '今天還有 1 班，下一班 10:31 出發、11:20 到台中。', '只剩一班：下一班就是末班，不重複');
   const text = railText(today, '高鐵', NOW);
   assert.match(text, /現在 09:12.*下一班 09:15/);
   assert.ok(!text.includes('06:03'), '已開出的班次不給模型看');
@@ -76,4 +77,15 @@ test('高鐵／台鐵：查今天時說「下一班」（現在之後），其�
   assert.match(railText(today, '高鐵', late), /請改查明天/);
   assert.match(railText({ ...today, trains: [] }, '高鐵', NOW), /沒有直達班次/);
   assert.match(railSpeak({ ...today, system: 'TRA', trains: [{ ...trains[2], type: '自強' }] }, NOW), /下一班 10:31 出發（自強）、11:20 到台中/);
+});
+
+test('問末班（「最晚一班」「最後一班」「末班」）：直接答末班幾點出發、幾點到；今天的末班開走了要說（2026-11-30 走查）', async () => {
+  const { parseIntent } = await import('../core/agent/demo-intent.js');
+  const { runDemo } = await import('../core/agent/run.js');
+  const { createServices } = await import('../core/index.js');
+  for (const q of ['台北到台中高鐵最晚一班幾點', '台北到台中高鐵末班車幾點', '台北到花蓮火車最後一班']) assert.equal(parseIntent(q, { history: [] }).lastTrain, true, q);
+  assert.equal(parseIntent('台北到台中高鐵下一班', { history: [] }).lastTrain, undefined);
+  const out = [];
+  await runDemo(createServices({ forceMock: true }), { messages: [{ role: 'user', content: '台北到台中高鐵最晚一班幾點' }] }, (e) => out.push(e));
+  assert.match(out.filter((e) => e.type === 'text').map((e) => e.delta).join(''), /^台北到台中的高鐵(?:今天)?末班是 \d\d:\d\d 出發、\d\d:\d\d 到台中。/);
 });

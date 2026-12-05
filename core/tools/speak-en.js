@@ -55,6 +55,7 @@ export const SPEAK_EN = {
     const pop = d.pop3h != null ? `, ${d.pop3h}% chance of rain in the next 3 hours` : '';
     if (d.rainMm1h > 0) return `It's raining now${pop}.`;
     if (d.raining) return `Not raining yet${pop}; rain is likely.`;
+    if (d.rainKnown === false) return `${d.tempC != null ? `${d.tempC}°C. ` : ''}I couldn't get rain data this time (no rain gauge or forecast nearby).`;
     return `Not raining${d.tempC != null ? `, ${d.tempC}°C` : ''}${pop}.${d.tempC == null ? ' No weather station within 15 km reported the temperature.' : ''}`;
   },
   weather_tomorrow: (d) => {
@@ -62,11 +63,39 @@ export const SPEAK_EN = {
     const pop = d.pop != null ? `, ${d.pop}% chance of rain` : '';
     const p = d.dayPop ?? d.pop;
     const umbrella = p >= 50 ? ', bring an umbrella' : p >= 30 ? ', a folding umbrella would be wise' : '';
-    return `Tomorrow (${DAY(d.date)})${t}${pop}${umbrella}.`;
+    const part = { 上午: ' morning', 下午: ' afternoon', 晚上: ' evening' }[d.period] || '';
+    return `${d.day === 'today' ? `Later today${part ? ` (${part.trim()})` : ''}` : `Tomorrow${part} (${DAY(d.date)})`}${t}${pop}${umbrella}.`;
   },
   aqi_nearby: (d) => `${d.nearest.downSite ? `${d.nearest.downSite} station is under maintenance; ` : ''}AQI ${d.nearest.aqi ?? '—'}${AQI_LEVEL[d.nearest.level] ? ` (${AQI_LEVEL[d.nearest.level]})` : ''} at ${d.nearest.site} station${d.nearest.pm25 != null ? `, PM2.5 ${d.nearest.pm25}` : ''}.`,
   outing_advice: (d) => { const first = outingEn(d.items[0]); return first ? `Before you go: ${first}${d.items.length > 1 ? ` (+${d.items.length - 1} more on the card)` : ''}.` : `Checked weather and air: ${plural(d.items.length, 'tip')} on the card.`; },
-  pharmacy_search: (d) => (d.pharmacies.length ? `Found ${plural(d.pharmacies.length, 'National Health Insurance (NHI) pharmacy', 'National Health Insurance (NHI) pharmacies')}${d.area ? ` in ${d.area}` : ''}; ${d.pharmacies.filter((p) => p.openToday).length} open today.` : 'No matching NHI pharmacies.'),
+  pharmacy_search: (d) => (d.pharmacies.length ? `Found ${plural(d.pharmacies.length, 'National Health Insurance (NHI) pharmacy', 'National Health Insurance (NHI) pharmacies')}${d.area ? ` in ${d.area}` : ''}; ${d.pharmacies.filter((p) => p.openToday).length} open ${d.dayOffset === 1 ? 'tomorrow' : d.dayOffset ? `on ${{ 星期日: 'Sunday', 星期一: 'Monday', 星期二: 'Tuesday', 星期三: 'Wednesday', 星期四: 'Thursday', 星期五: 'Friday', 星期六: 'Saturday' }[d.weekday] || d.weekday}` : 'today'}.` : 'No matching NHI pharmacies.'),
+  clinic_search: (d) => {
+    const where = d.area ? ` in ${d.area}` : '';
+    if (!d.total) return 'No matching NHI clinics found.';
+    if (d.phase === 'planned') return `${plural(d.openNowCount, 'clinic')}${where} registered hours ${d.dayOffset === 1 ? 'tomorrow' : d.dayOffset ? `in ${d.dayOffset} days` : 'today'}${d.period ? ` ${({ 上午: 'morning', 下午: 'afternoon', 晚上: 'evening' })[d.period]}` : ''}.`;
+    if (d.openNowCount) return `${plural(d.openNowCount, 'clinic')}${where} registered hours this ${({ 上午: 'morning', 下午: 'afternoon', 晚上: 'evening' })[d.period]}${d.laterCount ? `; ${d.laterCount} more later today` : ''}.${d.closingSoon ? ' This session ends soon and clinics often stop registering 20–30 minutes early, so call first.' : ''}`;
+    if (d.laterCount) return `${d.phase === 'early' ? "Clinics haven't opened yet" : 'None registered for right now'}; ${plural(d.laterCount, 'clinic')}${where} registered hours later today.`;
+    return 'Clinic hours are over for today; if you feel very unwell go to a hospital ER, and call 119 in an emergency.';
+  },
+  gov_office_nearby: (d) => {
+    const t = d.today || {};
+    const day = t.md ? `${t.md} (${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][t.dow]})` : 'today';
+    const close = t.closing === 'soon' ? '; most offices close at 5 pm and often stop issuing queue numbers early, so call first' : t.closing === 'over' ? '; most offices have closed for the day (some have evening hours), so call first' : '';
+    const w = `${t.workday ? `${t.dayOffset ? day : `Today, ${day},`} is a government workday` : `Government offices are closed ${t.dayOffset ? 'on' : 'today,'} ${day}`}${close}`;
+    const o = d.offices?.[0];
+    return o ? `Nearest household registration office: ${o.name}, ${km(o.distanceM)} (about ${o.walkMin} min walk). ${w}.` : `No household registration office found nearby. ${w}.`;
+  },
+  passport_waiting: (d) => {
+    const o = d.offices?.[0];
+    const n = (x) => (x == null ? 'no data' : plural(x, 'person', 'people'));
+    return o ? `${o.shortEn || o.short}: ${n(o.general?.waiting)} waiting for walk-in applications, ${n(o.online?.waiting)} for online bookings, ${n(o.pickup?.waiting)} for pickup.` : 'Passport office queue numbers are unavailable right now.';
+  },
+  parking_nearby: (d) => {
+    if (!d.lots.length) return d.noData ? 'No parking data here (some cities don\'t publish it); try a map app for street parking.' : `No parking lots within ${d.radius} m.`;
+    const l = d.lots.find((x) => Number.isFinite(x.available) && x.available > 0);
+    if (d.vehicle === 'motor') return l ? `Nearest lot with scooter spaces: ${l.name} (${km(l.distanceM)}), ${plural(l.available, 'space')} left.` : `Closest lot with scooter spaces: ${d.lots[0].name} (${km(d.lots[0].distanceM)}); no live count.`;
+    return l ? `Nearest lot with space: ${l.name} (${km(l.distanceM)}), ${plural(l.available, 'space')} left.` : d.lots.every((x) => x.available === 0 || x.full) ? `Nearby lots are full; the closest is ${d.lots[0].name} (${km(d.lots[0].distanceM)}).` : `Closest lot: ${d.lots[0].name} (${km(d.lots[0].distanceM)}); no live space data.`;
+  },
   youbike_nearby: (d) => { const s = d.stations.find((x) => x.inService && x.rent > 0); return s ? `Nearest station with bikes: ${s.name} (${km(s.distance)}), ${plural(s.rent, 'bike')}.` : 'No bikes at nearby stations right now.'; },
   bus_nearby_stations: (d) => (d.stations.length ? `${plural(d.stations.length, 'bus stop')} nearby; nearest is ${d.stations[0].name} (${km(d.stations[0].distance)}).` : 'No bus stops nearby.'),
   bus_station_eta: (d) => { const f = d.arrivals.find((r) => r.etaSec != null); return f ? `Soonest is ${f.routeName}, in ${mins(f.etaSec)} min.` : 'No buses due at this stop right now.'; },

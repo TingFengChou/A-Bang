@@ -8,7 +8,7 @@ import { STATES } from '../decide.js';
 
 const hhmm = z.string().trim().regex(HHMM_RE, '時間格式需為 HH:mm（00:00～23:59）');
 
-const MODES = ['walk', 'bike', 'bus', 'metro', 'thsr', 'tra', 'intercity', 'ridehail', 'drive'];
+const MODES = ['walk', 'bike', 'bus', 'metro', 'thsr', 'tra', 'intercity', 'ridehail', 'drive', 'scooter'];
 const MODE_LABEL = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車' };
 
 /** 常選比例（個人化，ADR-0010 2026-11-21）：鍵限定交通方式、值 0～1、總和 ≤ 1（容許四捨五入 0.01）。網頁 agent 由程式從手機帶入，不交給模型 */
@@ -18,17 +18,17 @@ export const HabitSchema = z.partialRecord(z.enum(MODES), z.number().min(0).max(
 /** 建議方案的下一步（捷運帶上車站名：「問『台北車站下一班』看即時到站」） */
 /** 只由程式判斷的狀態（多人同行看 party、可能下雨看預報）：不給呼叫端直接指定 */
 const AUTO_ONLY = ['group', 'rainSoon', 'traffic'];
-export const nextStepOf = (o) => (!o ? null : o.role === 'metro' && o.metro ? `${NEXT_STEP.metro}；要看下一班可以問「${/站$/.test(o.metro.from) ? o.metro.from : `${o.metro.from}站`}下一班」` : NEXT_STEP[o.role] || null);
+export const nextStepOf = (o) => (!o ? null : o.farAccess && NEXT_STEP[o.role] ? `先坐客運或叫車到${/站$/.test(o.farAccess.station) ? o.farAccess.station : `${o.farAccess.station}站`}（約 ${o.farAccess.km} 公里，客運班次看業者公告）；${NEXT_STEP[o.role]}` : o.farEgress && NEXT_STEP[o.role] ? `${NEXT_STEP[o.role]}；到${/站$/.test(o.farEgress.station) ? o.farEgress.station : `${o.farEgress.station}站`}後轉客運或叫車（約 ${o.farEgress.km} 公里，客運班次看業者公告）` : o.role === 'metro' && o.metro ? `${NEXT_STEP.metro}；要看下一班可以問「${/站$/.test(o.metro.from) ? o.metro.from : `${o.metro.from}站`}下一班」` : NEXT_STEP[o.role] || null);
 
 /** 依建議方式的下一步（模型轉述照這句說；例：叫車不要提公車到站提醒，A2 轉述受程式約束） */
 export const NEXT_STEP = {
   bus: '卡片上看公車多久到上車站，可以按「到站前 3 分提醒我」',
   metro: '走到捷運站搭車（時間與票價是估算）',
-  ridehail: '按卡片的「叫車」用官方 App 叫車（會先請你確認，付款在叫車 App 完成）',
+  ridehail: '按卡片的「叫車」用官方 App 叫車（會先請您確認，付款在叫車 App 完成）',
   walk: '按「導航」用地圖 App 走過去',
   bike: '照卡片走到借車站借車；還車站目前有空位（騎到時可能變，卡片有備用站）',
-  thsr: '按「訂票」到高鐵官方訂票（會先請你確認）',
-  tra: '按「訂票」到台鐵官方訂票（會先請你確認）',
+  thsr: '按「訂票」到高鐵官方訂票（會先請您確認）',
+  tra: '按「訂票」到台鐵官方訂票（會先請您確認）',
   intercity: '看卡片上的班次時間，到上車站搭車',
 };
 
@@ -43,7 +43,7 @@ export function tripText(data) {
     ...(data.single ? [`只有一種方式：${data.single.text}`] : []),
     ...(data.limited ? [`TDX 額度用完（回答要照實說，不可提示範班次）：${data.limited.text}`] : []), // 示範資料的方案已排除（ADR-0010 2026-11-22）
     ...(data.missing?.length ? [`沒列入：${data.missing.map((m) => `${m.route ? `公車 ${m.route}` : MODE_LABEL[m.role] || m.role}（${m.why}）`).join('、')}`] : []), // route：那一條公車今天不會來（站牌即時資訊）
-    ...(data.states.length ? [`狀態：${data.states.map((s) => `${STATES[s.key].label}（${s.source === 'auto' ? `自動：${s.detail}` : '你說的'}）`).join('、')}`] : []),
+    ...(data.states.length ? [`狀態：${data.states.map((s) => `${STATES[s.key].label}（${s.source === 'auto' ? `自動：${s.detail}` : '您說的'}）`).join('、')}`] : []),
     ...(data.habitOn ? [`習慣（使用者同意過的常選方式，已小幅加分）：${Object.entries(data.habit).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${MODE_LABEL[k]} ${Math.round(v * 100)}%`).join('、')}`] : []),
     ...data.ranking.ranked.map((r, i) => {
       const o = byId.get(r.id);
@@ -73,10 +73,11 @@ export const planTripTool = defineTool({
     prefs: z.object({
       states: z.array(z.enum(Object.keys(STATES).filter((k) => !AUTO_ONLY.includes(k)))).max(6).optional().describe('使用者狀態'),
       arriveBy: hhmm.optional().describe('最晚抵達時間 HH:mm'),
-      mode: z.enum(MODES).optional().describe('使用者指定的交通方式（「改坐公車」→ bus、「叫車／計程車」→ ridehail、「自己開車」→ drive）：建議改成這種方式裡分數最高的'),
+      mode: z.enum(MODES).optional().describe('使用者指定的交通方式（「改坐公車」→ bus、「叫車／計程車」→ ridehail、「自己開車」→ drive、「騎機車」→ scooter）：建議改成這種方式裡分數最高的'),
       avoid: z.array(z.enum(MODES)).max(7).optional().describe('使用者說不要的交通方式（「不要叫車」→ ["ridehail"]）：直接排除'),
       party: z.number().int().min(1).max(20).optional().describe('同行人數（「我們 4 個人」→ 4）：2 人以上叫車改用每人分攤比較（4 人一輛）；1＝自己一個人'),
       car: z.boolean().optional().describe('使用者在手機設定「我有車」（由程式帶，模型不要填）：行程比較加入自己開車'),
+      scooter: z.boolean().optional().describe('使用者在手機設定「我有機車」（由程式帶，模型不要填）：行程比較加入騎機車'),
       habit: HabitSchema.optional().describe('使用者同意過的常選交通方式比例（裝置記的、使用者按過「好」，例 {"metro":0.6}）：沒指定方式、沒說狀況時最多加 8 分；不知道就不要帶'),
     }).optional(),
   },

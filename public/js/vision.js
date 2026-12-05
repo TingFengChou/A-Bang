@@ -192,8 +192,8 @@ export const VZH = {
   'title.life': '讓阿幫看', 'title.antifraud': '拍可疑訊息', 'title.invoice': '拍發票',
   'camera.life': '拍照', 'camera.antifraud': '拍可疑訊息', 'camera.invoice': '拍發票 QR code',
   'photos.life': '選截圖或照片', 'photos.antifraud': '選截圖', 'photos.invoice': '選發票照片',
-  'hint.life': '拍可疑簡訊、站牌路牌或發票：阿幫在手機上讀出上面的字，你確認後才送出。',
-  'hint.antifraud': '拍下或選一張可疑訊息的截圖：阿幫在手機上讀出文字，你確認後再檢查。',
+  'hint.life': '阿幫在手機上讀出照片裡的字，您確認後才送出。',
+  'hint.antifraud': '拍下或選一張可疑訊息的截圖：阿幫在手機上讀出文字，您確認後再檢查。',
   'hint.invoice': '對準發票左邊的 QR code 拍一張；阿幫在手機上讀出號碼和日期。',
   'privacy': '照片只在手機上讀字，不上傳、不保存。選截圖用系統的相片選擇器，阿幫看不到整個相簿。',
   'web.noText': '這個瀏覽器不能在本機讀字；讀簡訊、站牌請用阿幫手機 App（照片不會上傳）。',
@@ -202,9 +202,9 @@ export const VZH = {
   'open.camera': '開啟相機…', 'open.photos': '開啟相片…',
   'looking': '阿幫在看…', 'lookingSub': '在手機上讀字，照片不會離開手機',
   'saw': '阿幫看到了', 'empty': '沒看到字。換個角度、靠近一點，或選清楚一點的截圖再試一次。',
-  'scam.ask': '這看起來像一則訊息。要幫你檢查這則訊息是不是詐騙嗎？',
+  'scam.ask': '這看起來像一則訊息。要幫您檢查這則訊息是不是詐騙嗎？',
   'scam.yes': '要，幫我檢查', 'scam.check': '檢查是不是詐騙', 'scam.no': '不用',
-  'scam.edit': '可以先刪掉不想送出的部分（例如你的名字），送出的只有這些字。',
+  'scam.edit': '可以先刪掉不想送出的部分（例如您的名字），送出的只有這些字。',
   'private.found': '裡面有像{what}的號碼，送出前可以先遮起來。', 'private.mask': '遮住號碼', 'private.unmask': '顯示原文',
   'what.phone': '手機', 'what.id': '身分證', 'what.card': '卡號', 'what.account': '帳號', 'sep': '、',
   'sign.stop': '站名「{v}」', 'sign.routes': '公車 {v}', 'sign.roads': '路名 {v}', 'sign.toward': '往 {v}',
@@ -220,12 +220,13 @@ export const VZH = {
   'err.unavailable': '現在不能用相機，可以改用「選截圖」。', 'err.failed': '這次沒讀到，請再試一次。', 'err.busy': '上一張還在讀，請稍等。',
   'btn.life': '讓阿幫看：拍照或選截圖', 'btn.antifraud': '拍可疑訊息或選截圖',
   'truncated': '文字很長，只送前 {n} 字。',
+  'kinds': '阿幫看得懂這三種', 'kind.scam': '可疑簡訊', 'kind.scamDo': '查是不是詐騙', 'kind.sign': '站牌路牌', 'kind.signDo': '問怎麼搭車', 'kind.invoice': '發票', 'kind.invoiceDo': '存起來對獎',
 };
 export const VEN = {
   'title.life': 'Show Abang', 'title.antifraud': 'Snap a suspicious message', 'title.invoice': 'Snap a receipt',
   'camera.life': 'Take a photo', 'camera.antifraud': 'Snap the message', 'camera.invoice': 'Snap the QR code',
   'photos.life': 'Choose a screenshot or photo', 'photos.antifraud': 'Choose a screenshot', 'photos.invoice': 'Choose a receipt photo',
-  'hint.life': 'Snap a suspicious text, a bus stop or street sign, or a receipt. Abang reads it on your phone and sends nothing until you confirm.',
+  'hint.life': 'Abang reads the words in your photo on your phone and sends nothing until you confirm.',
   'hint.antifraud': 'Snap or choose a screenshot of the message. Abang reads it on your phone; you confirm before it is checked.',
   'hint.invoice': "Snap the QR code on the receipt's left side. Abang reads the number and date on your phone.",
   'privacy': "Photos are read on your phone only: never uploaded or kept. Screenshots come through the system picker, so Abang can't see your whole library.",
@@ -253,6 +254,7 @@ export const VEN = {
   'err.unavailable': "The camera isn't available right now. Choose a screenshot instead.", 'err.failed': "Couldn't read it. Please try again.", 'err.busy': 'Still reading the last one. One moment.',
   'btn.life': 'Show Abang: take a photo or choose a screenshot', 'btn.antifraud': 'Snap a suspicious message or choose a screenshot',
   'truncated': 'The text is long; only the first {n} characters are sent.',
+  'kinds': 'Abang can read these', 'kind.scam': 'Suspicious text', 'kind.scamDo': 'Check for scams', 'kind.sign': 'Bus stop sign', 'kind.signDo': 'Ask how to ride', 'kind.invoice': 'Receipt', 'kind.invoiceDo': 'Save and check prizes',
 };
 /** 字典：英文缺鍵退回中文、缺鍵回傳鍵本身（測試抓得到） */
 export const visionT = (lang) => (k, v = {}) => String((lang === 'en' ? VEN[k] ?? VZH[k] : VZH[k]) ?? k).replace(/\{(\w+)\}/g, (_, n) => (v[n] ?? ''));
@@ -262,6 +264,11 @@ const svg = (d, cls = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="curre
 export const CAMERA_ICON = svg('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/>');
 const PHOTO_ICON = svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/>');
 const LOCK = svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>');
+const KIND_ICON = {
+  scam: svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3.5M12 13.6v.01"/>'),
+  sign: svg('<rect x="6" y="3" width="12" height="9" rx="1.5"/><path d="M12 12v9M9 7h6"/>'),
+  invoice: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
+};
 /** 「阿幫在看」：對準框＋Λ＋琥珀核心＋軌道＋掃描線（常數 SVG，不含外部資料） */
 const LOOK_SVG = `<svg viewBox="0 0 132 132" focusable="false" aria-hidden="true"><defs><linearGradient id="vs-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B3B39"/><stop offset=".6" stop-color="#0F766E"/><stop offset="1" stop-color="#14A396"/></linearGradient><linearGradient id="vs-line" x1="0" x2="1"><stop offset="0" stop-color="#FDE68A" stop-opacity="0"/><stop offset=".5" stop-color="#FDE68A"/><stop offset="1" stop-color="#FDE68A" stop-opacity="0"/></linearGradient></defs>
 <rect width="132" height="132" rx="34" fill="url(#vs-bg)"/>
@@ -342,9 +349,15 @@ export async function openVision(o) {
   function choose() {
     const kids = [h('p', { class: 'vs-note' }, t(`hint.${mode}`))];
     const choices = h('div', { class: 'vs-choices' });
-    if (canAny && info.camera !== false) choices.append(h('button', { type: 'button', class: 'vs-choice', 'data-source': 'camera', html: CAMERA_ICON, onclick: () => run('camera') }));
+    if (canAny && info.camera !== false) choices.append(h('button', { type: 'button', class: 'vs-choice vs-main', 'data-source': 'camera', html: CAMERA_ICON, onclick: () => run('camera') }));
     if (canAny && info.photos !== false) choices.append(h('button', { type: 'button', class: 'vs-choice', 'data-source': 'photos', html: PHOTO_ICON, onclick: () => run('photos') }));
     for (const b of choices.children) b.append(t(`${b.dataset.source}.${mode}`));
+    // 生活頁：先讓人知道拍什麼有用（可疑簡訊、站牌路牌、發票），再選拍照或截圖
+    if (mode === 'life') {
+      const kinds = h('ul', { class: 'vs-kinds', 'aria-label': t('kinds') });
+      for (const k of ['scam', 'sign', 'invoice']) kinds.append(h('li', { html: KIND_ICON[k] }, h('b', {}, t(`kind.${k}`)), h('small', {}, t(`kind.${k}Do`))));
+      kids.push(kinds);
+    }
     kids.push(choices);
     if (info.where === 'web' && !canText) kids.push(h('p', { class: 'vs-note vs-web' }, mode === 'life' && info.barcode ? `${t('web.invoiceOnly')}${t('web.noText')}` : t('web.noText')));
     kids.push(h('p', { class: 'vs-lock', html: LOCK }, t('privacy')), h('div', { class: 'vs-acts' }, btn(t('cancel'), close, 'btn quiet')));

@@ -31,7 +31,7 @@
 | 名稱 | 定義 |
 |---|---|
 | `City` | `Taipei`／`TPE`／`台北市`／`臺北` 皆可（`core/cities.js`） |
-| `LatLon` | `lat` 21–27、`lon` 118–123（WGS84）；`T.point` 的座標物件可另帶 `name`（≤ 30 字，例「你的位置」） |
+| `LatLon` | `lat` 21–27、`lon` 118–123（WGS84）；`T.point` 的座標物件可另帶 `name`（≤ 30 字，例「您的位置」） |
 | `Date` | `YYYY-MM-DD`，預設今天（台灣時間） |
 | `Eta` | `{ etaSec: number\|null, status: 0–4, statusText }`；1 尚未發車、2 交管不停靠、3 末班車已過、4 今日未營運 |
 | `Nav` | `{ google: url, apple: url }` |
@@ -45,13 +45,14 @@
 | `bus_nearby_stations` | transit | L1 | `nearby` | ✅（含 `nav`） |
 | `bus_station_eta` | transit | L1 | `bus-station` | ✅ ⚠️ |
 | `youbike_nearby` | transit | L1 | `youbike` | ✅（含 `nav`） |
+| `parking_nearby` | transit | L1 | `parking` | ✅（2026-11-29；含開車 `nav`） |
 | `thsr_timetable` | transit | L1 | `timetable` | ✅ |
 | `tra_timetable` | transit | L1 | `timetable` | ✅ |
 | `rail_stations` | transit | L1 | — | ✅ |
 | `metro_stations` | transit | L1 | — | ✅ ⚠️ |
 | `metro_live_board` | transit | L1 | `metro` | ✅ ⚠️ |
 | `metro_route` | transit | L1 | `metro-route` | ✅ |
-| `find_place` | transit | L1 | — | ✅（內建地標；TDX 地理編碼可用、尚未串接） |
+| `find_place` | transit | L1 | — | ✅（內建地標、捷運站、同名公車站牌、TDX 地標名稱轉座標、行政區） |
 | `traffic_status` | transit | L1 | — | ✅ ⚠️ |
 | `intercity_bus` | transit | L1 | `timetable` | ✅ ⚠️ |
 | `rail_fare` | transit | L1 | — | ✅ ⚠️ |
@@ -64,6 +65,7 @@
 | `aqi_nearby` | life | L1 | `aqi` | ✅（M10，`MOENV_API_KEY`） |
 | `earthquake_recent` | life | L1 | `quake` | ✅（M10，`CWA_API_KEY`） |
 | `pharmacy_search` | life | L1 | `pharmacy` | ✅（M10，免金鑰；資料無座標，給座標時依位置判斷行政區 S16） |
+| `clinic_search` | life | L1 | `clinic` | ✅（M16-04e，2026-11-27，免金鑰；與藥局同一個來源與做法） |
 | `garbage_truck_nearby` | life | L1 | `garbage` | ✅（M10，臺北市、新北市） |
 | `fuel_price` | life | L1 | `fuel` | ✅（M10） |
 | `invoice_lottery` | life | L1 | `invoice` | ✅（M10） |
@@ -72,6 +74,11 @@
 | `drama_picks` | drama | L1 | `drama` | ✅（2026-11-22，MyDrama 公開片庫，ADR-0019；沒設定 `MYDRAMA_API_BASE` 用虛構示範片庫） |
 | `drama_search` | drama | L1 | `drama` | ✅（同上） |
 | `drama_series` | drama | L1 | `drama` | ✅（同上） |
+| `gov_service_info` | gov | L1 | `gov-service` | ✅（M16-04a，2026-11-27） |
+| `gov_office_nearby` | gov | L1 | `gov-office` | ✅（M16-04b，2026-11-27） |
+| `passport_waiting` | gov | L1 | `passport-wait` | ✅（M16-04c，2026-11-27） |
+| `gov_official_link` | gov | **L2** | `gov-links` | ✅（M16-04d，2026-11-27） |
+| `workday_check` | gov | L1 | — | ✅（2026-11-29 走查） |
 | `scam_check_message` | antifraud | **L2** | `scam-risk` | ✅（M7） |
 | `scam_lookup_url` | antifraud | **L2** | — | ✅（M7） |
 | `scam_myth_search` | antifraud | L1 | — | ✅（M7） |
@@ -83,7 +90,7 @@
 
 | | |
 |---|---|
-| 輸入 | `city?: City`（有 `near` 時可省略，用最近地標推估）, `routeName: string`, `stop?: string`（要盯的站，例如上車站）, `direction?: 0\|1`, `near?: Point`（使用者現在的位置；有 `stop` 但沒給 `city` 時只用來推縣市〔M14-02 拍站牌〕；沒說站名時聚焦路線上離他最近的站，`focus` 加 `distanceM`、`nearest: true`；兩個方向都有同一站時挑車比較快到的方向；另一個方向離你最近的站放 `focus.other`，speak 兩個方向都說）, `toward?: string`（往哪個方向，例「板橋」：只看方向名稱或終點有這個地名的那一邊；對不到時 `toward.found: false`、speak 照實說「沒有往「板橋」的方向」並兩個方向都列，PM Q-18） |
+| 輸入 | `city?: City`（有 `near` 時可省略，用最近地標推估）, `routeName: string`, `stop?: string`（要盯的站，例如上車站）, `direction?: 0\|1`, `near?: Point`（使用者現在的位置；有 `stop` 但沒給 `city` 時只用來推縣市〔M14-02 拍站牌〕；沒說站名時聚焦路線上離他最近的站，`focus` 加 `distanceM`、`nearest: true`；兩個方向都有同一站時挑車比較快到的方向；另一個方向離您最近的站放 `focus.other`，speak 兩個方向都說）, `toward?: string`（往哪個方向，例「板橋」：只看方向名稱或終點有這個地名的那一邊；對不到時 `toward.found: false`、speak 照實說「沒有往「板橋」的方向」並兩個方向都列，PM Q-18） |
 | 輸出 | `{ city, routeName, updatedAt, directions: [{ direction, label, stops: [{ seq, stopName, lat?, lon?, ...Eta, plate, nav }] }], shape?: [[lat, lon]], focus?: { direction, label, seq, stopName, etaSec, status, statusText, other? }, toward?: { name, found, direction?, label? } }`；給 `stop` 時依站名（臺／台相同）找站、先找 `direction` 那一邊，找到才有 `focus`，找不到文字說明「這條路線沒有…這一站」 |
 | TDX | `/basic/v2/Bus/DisplayStopOfRoute/City/{City}/{Route}`（1h；只收臺北、新北、桃園、臺中、臺南，其他縣市 400 → 改用 `/basic/v2/Bus/StopOfRoute/City/{City}/{Route}`，每個子路線一個方向一筆，2026-11-23 實測）、`/basic/v2/Bus/EstimatedTimeOfArrival/City/{City}/{Route}`（20s）、`/basic/v2/Bus/Route/City/{City}/{Route}`（1h）、`/basic/v2/Bus/Shape/City/{City}/{Route}`（1h，WKT `LINESTRING (經度 緯度, …)`，2026-11-23 實測；另有 `EncodedPolyline` 未用） |
 | 篩選 | `$filter=RouteName/Zh_tw eq '{Route}'`（路徑參數會模糊比對） |
@@ -111,11 +118,15 @@
 
 輸入 `lat`, `lon`, `radius?`（預設 500）；輸出 `{ lat, lon, radius, stations: [{ uid, name, type, address, lat, lon, distance, capacity, rent, general, electric, returnSlots, inService, updatedAt, nav? }] }`（M4-01 起為物件，卡片 `youbike`）；TDX `/advanced/v2/Bike/Station/NearBy`（1h）＋ `/advanced/v2/Bike/Availability/NearBy`（30s），以 `StationUID` 合併。speak：「最近有車的是捷運台北車站M8（120 公尺），還有 12 台。」
 
+### ✅ `parking_nearby`（2026-11-29）
+
+輸入 `lat`, `lon`, `vehicle?`（`car` 預設／`motor` 機車格，2026-11-29）；輸出 `{ lat, lon, radius: 600, vehicle, lots: [{ id, name, lat, lon, distanceM, available（null＝不知道）, total?, full, fare?, address?, nav }], noData?, demo? }`（卡片 `parking`）。600 公尺內最多 5 個，有空位的在前、知道沒空位的放後面；`nav` 是開車導航。資料同開車方案（`core/services/parking.js`：台北市、新北市用市府開放資料＋空位，其他縣市 TDX；`DATA_SOURCES.md` 停車場）。speak：「最近還有空位的是台北101停車場（127 公尺），剩 408 位；計時：小型車…」；都滿了、沒有即時空位、這一帶沒有資料各有一句。問法：「附近停車場還有空位嗎」「台北101附近好停車嗎」「哪裡可以停車」（意圖 `parking`，程式先於判斷層認，分類器會把它當成 YouBike）；「開車去 X」仍是行程。機車（`vehicle: 'motor'`）：「附近哪裡可以停機車」「機車停車位」「機車格」；只列有機車格的停車場，空位、格數、收費都換成機車的（台北市 TDX 即時 `Availabilities` 的 SpaceType 2；新北市只有 `TOTALMOTOR` 格數；其他縣市收費說明有機車價格才算有機車格）；路邊機車格不在資料裡，查不到時照實說。
+
 ## 5. 軌道與捷運
 
 ### ✅ `thsr_timetable`／`tra_timetable`
 
-起站可省略（2026-11-21）：給 `near`（使用者位置）時用 30 公里內最近的車站，輸出加 `nearest: { station, distanceM, from? }`，speak 先說「離你最近的高鐵站是南港（約 4.4 公里）。」；車站座標取 TDX `StationPosition`（⚠️ 待驗證）；沒有 `from` 也沒有 `near` 時回 UserError 請使用者說起站。
+起站可省略（2026-11-21）：給 `near`（使用者位置）時用 30 公里內最近的車站，輸出加 `nearest: { station, distanceM, from? }`，speak 先說「離您最近的高鐵站是南港（約 4.4 公里）。」；車站座標取 TDX `StationPosition`（⚠️ 待驗證）；沒有 `from` 也沒有 `near` 時回 UserError 請使用者說起站。
 
 輸入 `from`, `to`（中文站名或代碼，台／臺通用）, `date?`；輸出 `{ system: 'THSR'|'TRA', from, to, date, trains: [{ trainNo, type?, depart, arrive, minutes, terminal?, transfers?, via?, legs? }], transferNote? }`（台鐵換車見下）。
 查今天時，給模型的文字與 `speak` 以「現在時間」為準只講尚未開出的班次（「今天還有 N 班，下一班 HH:mm 出發」；都開走時說末班並建議查明天）；`data.trains` 仍是整天（`upcomingTrains(data, now)`）。
@@ -150,12 +161,15 @@ TDX：高鐵 `/basic/v2/Rail/THSR/DailyTimetable/OD/{O}/to/{D}/{Date}`；台鐵 
 
 | | `metro_stations` | `metro_live_board`（卡片 `metro`） |
 |---|---|---|
-| 輸入 | `system: 'TRTC'\|'TYMC'\|'TMRT'\|'KRTC'` | `system`、`station`（站名或代碼，台／臺通用，例 台北車站、BL12）；或 `near`（使用者位置，沒說站名時；`system` 可省略，各系統找 3 公里內最近的站，輸出加 `nearest: { distanceM, from? }`；超過 3 公里回 UserError 請使用者說站名，2026-11-21） |
+| 輸入 | `system: 'TRTC'\|'TYMC'\|'TMRT'\|'KRTC'`；`line?`（2026-11-29：路線代碼 BL／R／G／O／BR／Y／A 或路線名「板南線」，只列那一條線、依行駛順序（StationOfLine）；沒有這條線回 UserError 列出可以說的線） | `system`、`station`（站名或代碼，台／臺通用，例 台北車站、BL12）；或 `near`（使用者位置，沒說站名時；`system` 可省略，各系統找 3 公里內最近的站，輸出加 `nearest: { distanceM, from? }`；超過 3 公里回 UserError 請使用者說站名，2026-11-21） |
 | 輸出 | `[{ id, ids, name, lat?, lon?, nav }]`；同名多線合併成一站，`ids` 列出所有代碼 | `{ system, station, stationId, lat?, lon?, nav, updatedAt, trains: [{ line, lineId, destination, etaMin, status }] }`，依 `etaMin` 排序、沒有時間的在後 |
 | TDX | `/basic/v2/Rail/Metro/Station/{Op}`（1 天，存檔） | 先查車站，再 `/basic/v2/Rail/Metro/LiveBoard/{Op}`（整個系統一份，20s，本機篩該站所有代碼）；看板沒有的方向用 `/basic/v2/Rail/Metro/StationTimeTable/{Op}`（存檔）估下一班 |
 | 欄位 | `StationID`、`StationName`、`StationPosition` | `LineName`／`LineID`／`LineNO`、`DestinationStationName`（缺時用 `TripHeadSign`）、`EstimateTime`（分鐘；淡海、安坑輕軌是秒，換成分鐘）、`UpdateTime` |
 | status | — | 狀態代碼（2026-11-22）：0 分 `arriving`（進站中）、1 分 `approaching`（即將進站）、其他 `minutes`（N 分）、時刻表 `scheduled`、無資料 `unknown`；卡片與英文回答依代碼用字典，工具文字仍是中文易讀字（`metroStatusText`） |
-| speak | 「桃園機場捷運共有 6 個車站。」 | 「美麗島最快 3 分鐘後有往小港的車。」；沒資料時「…目前沒有即時到站資料。」；`near`：「離你最近的是市政府（約 89 公尺）：…」（給地名時「離「臺北車站」最近的是…」） |
+| speak | 「桃園機場捷運共有 6 個車站。」；給 `line`：「板南線共 23 站：頂埔、永寧…」 | 「美麗島最快 3 分鐘後有往小港的車。」；沒資料時「…目前沒有即時到站資料。」；`near`：「離您最近的是市政府（約 89 公尺）：…」（給地名時「離「臺北車站」最近的是…」） |
+
+
+`metro_live_board` 的 `toward?`（2026-11-28）：只看往這個方向的車（站名，「往南港的板南線」給 南港）；說的站落在這一站之後、到終點站為止才算，名稱寫一部分也可以（`core/metro-route.js` `towardTrains`）；對不到照原本全部列並回 `towardMissed`。
 
 ### ✅ `metro_route`（2026-11-23）
 
@@ -227,9 +241,11 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 | | |
 |---|---|
 | 輸入 | `query: string`（1–50 字）、`city?: City` |
-| 輸出 | `[{ name, lat, lon, city, cityName, source: 'landmark'\|'station'\|'geocode', kind, nav }]`（`cityName` 中文縣市名）（≤ 5，最符合的在前） |
+| 輸出 | `[{ name, lat, lon, city, cityName, source: 'landmark'\|'station'\|'busstop'\|'district', kind, approx?, nav }]`（`cityName` 中文縣市名）（≤ 5，最符合的在前） |
 | 資料 | 內建地標 `core/data/landmarks.json`（201 筆；車站類 `kind=station` 回 `source: 'station'`）；地理編碼：TDX `/advanced/V3/Map/GeoCode/Coordinate/Address/{地址}`、`/Markname/{地標}` 可用（2026-11-23 實測，`DATA_SOURCES.md` §5），尚未串接 |
 | 比對 | `normPlace()`：臺→台、去空白與括號、英文小寫，**不去「站」**（「西門站」≠「西門」）。分數：名稱或別名完全相同 3 → 以查詢開頭 2 → 互相包含 1（「我要去逢甲夜市」也能找到）；同分車站優先，再取名稱短的 |
+| 行政區（2026-11-28） | 地標找不到才查 `core/data/towns.json`（365 區，`node scripts/build-towns.js` 從內政部戶政事務所據點產生；代表點是那一區的戶政事務所，不是區的中心）：`{ name: '新北市新莊區', source: 'district', kind: 'district', approx: true }`；`resolvePoint` 的名稱加「（概略位置）」。查詢字以「區、鄉、鎮」結尾時區名優先（「大安區」不被大安站搶走）；全台不只一個的（中正區、大安區、東區）回全部，規則模式出題確認。規則模式也認得區名，但問路時地標優先（「中山」＝捷運中山站、「士林」＝士林夜市）；跟路名、日常用語撞的雙字短名（中山、信義、和平、成功…）要說「區、鄉、鎮」；後面接路、街、巷、站或前面是「捷運」的不算 |
+| 捷運站、同名公車站牌（2026-11-29 實機「捷運土城站到土城醫院多遠」） | 「X站」「捷運X站」「X捷運站」「捷運X」：地標找不到（或明講捷運）時查各捷運系統的車站（`metro.stations`），`name: '捷運土城站'`、`kind: 'station'`，同一站在兩個系統只列一次；「台北車站」「板橋車站」這種「車站」是火車站，照地標。地標、捷運站、區都沒有（或地標只對到一部分，「板橋高中」只對到「板橋」）時，用**完全同名的公車站牌**當概略位置（`transit.bus.stationsNamed`：只查預熱過的縣市站牌清單，不多打 TDX；同一個地方的兩側站牌取中心）：`kind: 'busstop'`、`approx: true`；`resolvePoint` 名稱加「（站牌位置）」，回答最後說「位置是用同名公車站牌估的」。示範服務的站牌名稱是隨機組的，`stationsNamed` 回空。**站牌也沒有時**（2026-11-30）：TDX 地標名稱轉座標（`core/services/geocode.js`，只收名稱包含查詢字的、取最短；`kind: 'geocode'`，名稱用使用者說的、附 `address`、`markName`；指定縣市不符不收；1 次額度、快取 7 天；示範查不到）——「板橋高中」不再配成板橋車站 |
 | 錯誤 | 空白查詢、無法辨識的 `city` → `UserError`；找不到回空陣列 |
 | 來源標示 | `source: '阿幫內建地標資料（座標為近似值）'`、`static: true` |
 | speak | 「「逢甲夜市」最符合的是逢甲夜市（臺中市）。」 |
@@ -266,13 +282,13 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 
 ### ✅ `plan_trip` — 從 A 到 B 怎麼去（卡片 `trip`）
 
-**捷運真實路網（S7b，2026-11-23）**：上下車站照舊挑（接駁最省的站），中間改用各線車站順序（`StationOfLine`，`core/metro-route.js`、`core/services/metro-net.js`，與 `metro_route` 共用）算坐哪幾條線、往哪、幾站、在哪轉；每一段一個 `legs[]`（「在頂埔站轉板南線（往市政府）：頂埔 → 台北車站，11 站」）；時間＝站數×每站約 2 分＋轉乘 5 分＋進出站與等車；票價用 `ODFare`（同系統一張票、跨系統分段相加並說明），查不到依距離估。`metro: { network: true, fare?, vias? … }`。**只用已存的路網與票價**（`onlyStored`：背景預熱下載車站順序、`metro_route` 查過的票價會存下來），不在使用者這一次多花 TDX 額度；沒有已存的（剛啟動、示範資料）照舊依距離估算。機場捷運直達車仍用公告參數。
+**捷運真實路網（S7b，2026-11-23）**：上下車站照舊挑（接駁最省的站），中間改用各線車站順序（`StationOfLine`，`core/metro-route.js`、`core/services/metro-net.js`，與 `metro_route` 共用）算坐哪幾條線、往哪、幾站、在哪轉；每一段一個 `legs[]`（「在頂埔站轉板南線（往市政府）：頂埔 → 台北車站，11 站」）；時間＝站數×每站約 2 分＋轉乘 5 分＋進出站與等車；票價用 `ODFare`（同系統一張票、跨系統分段相加並說明），查不到依距離估。`metro: { network: true, fare?, vias? … }`。**只用已存的路網與票價**（`onlyStored`：背景預熱下載車站順序、`metro_route` 查過的票價會存下來），不在使用者這一次多花 TDX 額度；沒有已存的（剛啟動、示範資料）照舊依距離估算。機場捷運直達車仍用公告參數。**高鐵／台鐵進出站接真實捷運（P1-3(b)，2026-11-28）**：車站離起點或目的地超過 1.2 公里時，兩端 1.2 公里內都有捷運站、已存路網找得到路線，就用真實捷運取代「市區公車／捷運約 N 分（估算）」（「走到捷運台北車站 → 淡水信義線（往象山）：台北車站 → 台北101／世貿，3 站 → 步行約 3 分」；`railMetro: { in, out }`、notes「轉捷運（…）依各線車站順序規劃」）；比估算慢超過 `RAIL_METRO_SLACK`（15 分）就不用（已存路網不完整會繞遠路），照舊估算。
 
 實作：`core/services/trip.js`（`planTrip(svc, …)`，只組合既有服務）、`core/services/bus-direct.js`（`matchDirect`、`commonRoutes`；`bus.directTrips` live／mock 介面相同）、`core/tools/trip.js`（M3-10）。
 
 | | |
 |---|---|
-| 輸入 | `from`, `to`：座標或地名（`T.point`）；`departAt?`：HH:mm 或 ISO（同 `intercity_bus`）；`prefs?: { states?: ('rush'\|'traffic'\|'rain'\|'luggage'\|'budget'\|'lessWalk'\|'badAir')[], arriveBy?: 'HH:mm', mode?: 'walk'\|'bike'\|'bus'\|'thsr'\|'tra'\|'intercity'\|'ridehail', avoid?: 同 mode 的陣列 }`（`mode`＝使用者指定的交通方式：分數與排名照算，`best` 改成該方式裡分數最高的，`ranking.reason`「照你說的選…」，輸出帶 `mode` 給前端重算；`avoid`＝使用者說不要的方式（「不要叫車」）：直接排除，`ranking.excluded[].why`「你說不要叫車」，輸出帶 `avoid` 給前端重算；決策圖標「不要」；`habit?: { [mode]: 0～1 }`＝使用者同意過的常選比例（選填，總和 ≤ 1.01；沒指定方式、沒說狀況時最多加 8 分，輸出帶 `habit`、`habitOn`，工具文字多一行「習慣…」；ADR-0010 2026-11-21）。輸出另有選填 `ask: { state, from, to, dMin, dCost, text, textEn }`＝關鍵問題（`keyQuestion`：答案取決於使用者時要問的一句，例「叫車（Uber）快 5 分但多 270 元，你趕時間嗎？」；網頁 agent 轉成 `ask` 事件，ADR-0016） |
+| 輸入 | `from`, `to`：座標或地名（`T.point`）；`departAt?`：HH:mm 或 ISO（同 `intercity_bus`）；`prefs?: { states?: ('rush'\|'traffic'\|'rain'\|'luggage'\|'budget'\|'lessWalk'\|'badAir')[], arriveBy?: 'HH:mm', mode?: 'walk'\|'bike'\|'bus'\|'thsr'\|'tra'\|'intercity'\|'ridehail', avoid?: 同 mode 的陣列 }`（`mode`＝使用者指定的交通方式：分數與排名照算，`best` 改成該方式裡分數最高的，`ranking.reason`「照您說的選…」，輸出帶 `mode` 給前端重算；`avoid`＝使用者說不要的方式（「不要叫車」）：直接排除，`ranking.excluded[].why`「您說不要叫車」，輸出帶 `avoid` 給前端重算；決策圖標「不要」；`habit?: { [mode]: 0～1 }`＝使用者同意過的常選比例（選填，總和 ≤ 1.01；沒指定方式、沒說狀況時最多加 8 分，輸出帶 `habit`、`habitOn`，工具文字多一行「習慣…」；ADR-0010 2026-11-21）。輸出另有選填 `ask: { state, from, to, dMin, dCost, text, textEn }`＝關鍵問題（`keyQuestion`：答案取決於使用者時要問的一句，例「叫車（Uber）快 5 分但多 270 元，您趕時間嗎？」；網頁 agent 轉成 `ask` 事件，ADR-0016） |
 | 輸出 | `{ from, to, straightKm, date, departAt, best, states: [{ key, source: 'auto'\|'user', from?, detail? }], weather, traffic, options: [Option], ranking: { ranked: [{ id, name, score, breakdown }], excluded: [{ id, name, why }], weights, reason }, unavailable? }`（與 `CARDS.md` `trip` 一致；`unavailable` 列出查詢失敗而略過的方案種類；公車方案另有 `follow`，見 `bus_route_eta`） |
 | Option | `{ id, role: 'walk'\|'bike'\|'bus'\|'thsr'\|'tra'\|'intercity'\|'ridehail', name, minutes, waitMin, walkMin, cost, costRange?, exposure, effort, delayRisk, arriveAt, arriveMin（自出發日 00:00 起算，可超過 24 小時；`arriveBy` 以此比較，跨午夜不誤判）, leaveAt?（高鐵／台鐵／客運：最晚出門時間＝發車 − 到站時間）, legs: [{ mode, from: {name, lat, lon}, to: {...}, minutes, detail, nav, url? }], notes[], train?, estimated?: true }` |
 | 排序 | `core/decide.js`（ADR-0010） |
@@ -297,10 +313,13 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 - 輸出 `night: { text, textEn, closed: ['bus','metro'], late: [...], estimated?, fallback? }`：深夜的一句（`trip-considered.js nightOf`），例「現在 00:10，公車和捷運都收班了（捷運約 06:00 首班），先比走路、YouBike、叫車」；出發時間不是現在時說「00:10 出發，…」。`speak`、示範回答、英文回答都以這句開頭，模型模式漏講時 `mustSay` 補在最前面；工具文字多「深夜（回答第一句先說）」「沒列入：…」兩行。網頁 agent 這一輪的「現在」（示範時鐘）由 `execTools` 帶進 `plan_trip`（`svc.now`）。
 - 審查修正（PR #110）：營運判斷看**走到捷運站的時刻**（出發＋走到站分鐘：23:55 出發走到站已過 24:00＝收班；05:55 出發 06:02 到站可搭）；首班前 1 小時內（05:00～05:59）說「捷運還沒發車（約 06:00 首班）」（`notYet: true`，英文 hasn't started yet）。起訖 10 公里內都沒有捷運站（`METRO_NA_M`）＝這一帶沒有捷運，kind `na`、不列入 `missing`。站牌狀態只有 3（末班已過）算收班；4（今日未營運）說「今天沒有營運」，不觸發深夜一句。`directTrips` 內部 `routeEta` 429 記下（`metrics.markLimited`），沒有可用路線時公車原因照實說「TDX 額度用完，公車資料這次查不到」。只有一種方式＋深夜：`night` 不說「先比…」、`single` 不再列已由 `night` 說的收班；`night.body`／`bodyEn` 是不帶時間的版本（回答已說「明天 00:10 出發：」或出發時間是程式合成的）。`departAt` 只給 HH:mm 且比現在早超過 1 小時（`DEPART_PAST_MIN`）＝明天（火車、客運也查隔天）。明天＋抵達時間合成的出發時間不早於 06:00（抵達時間在 07:00 前才更早）。
 6.7 TDX 額度用完時示範資料不參加排名（2026-11-22，真實資料健檢 t02／t04／x03／z11）：`withTdxFallback` 遇 429 改用示範資料時，`metrics.markFallback` 記下方法的完整名稱（`bus.directTrips`、`intercity.trips`、`rail.thsrTimetable`、`rail.traStations`、`metro.stations`、`bike.nearby`、`traffic.status`）。真實模式下，來自示範資料的方案**不列入**：`skipped` 加 `limitSkip(role)`＝`{ role, why: 'TDX 額度用完，這次查不到客運班次（稍後再問一次）', whyEn, fallback: 'tdx-limit' }`（公車到站、客運班次、高鐵班次、台鐵班次、捷運車站、YouBike 車輛與空位），卡片「沒列入」、決策圖、工具文字「沒列入：…」都看得到；沒有方案就沒有 `follow`，回答不會問假班次的到站提醒。只有票價是示範的：鐵路照列、票價改依距離保守估（見下表）。路況是示範的：不加「塞車中」、不加客運延誤與叫車時間、`traffic` 為 null，`considered` 的路況一行「TDX 額度用完，這次查不到國道路況」（`available: false`）。輸出 `limited: { roles, noTransit, text, textEn }`：一句照實說哪些方式沒列入；大眾運輸因此一個都沒有時（`noTransit`）說「大眾運輸都沒列入（不推示範的班次）；先比走路、叫車（叫車的時間與車資是估算），約 1 分鐘後再問一次就查得到」。`limited` 另有 `short`／`shortEn`（工具發言用的短句）與 `suggest`（「過一分鐘再問一次」，多種方式時也給；只有一種方式時 `single` 把額度用完的方式合成一句）。用到的地方：工具文字（模型看得到「TDX 額度用完（回答要照實說，不可提示範班次）：…」）、中英 `speak`、示範中英回答、行程卡片（最上面橘底一行）、「接下來可以」。`plan_trip` 標 `fallbackSafe`（`core/tools/define.js`）：示範資料的方案已排除，額度用完時工具結果 `mode` 照真實、`speak` 不再加「這次先用示範資料」、卡片不掛示範徽章（`fallback: 'tdx-limit'` 照記）；其他工具真的顯示示範資料時照舊標示範。
-6.9 自己開車（2026-11-22）：`prefs.car`（手機設定「我有車」，由程式帶）或 `prefs.mode: 'drive'`（「開車去」；「叫車」仍是 ridehail）才列 `role: 'drive'`。時間＝車程（同叫車的 `carMinutes`：市區 22 km/h，長程前 50 km 55、之後 95 km/h）＋國道塞車延誤＋找車位與走過去；花費＝油錢（道路公里 × 2.6 元）＋停車 1 小時約 40 元（⚠️ 估算，`est` 時間與花費）。有目的地 600 公尺內停車場資料時開到有空位的那一個，`parking` 列最多 3 個（名稱、距離、剩幾位、收費說明），走過去照距離算；查不到照實說。台北市、新北市的停車場座標用市府開放資料（TDX 沒有），其他縣市用 TDX（`DATA_SOURCES.md` 停車場）。
+6.9 自己開車（2026-11-22）：`prefs.car`（手機設定「我有車」，由程式帶）或 `prefs.mode: 'drive'`（「開車去」；「叫車」仍是 ridehail）才列 `role: 'drive'`。時間＝車程（同叫車的 `carMinutes`：市區 22 km/h，長程前 50 km 55、之後 95 km/h）＋國道塞車延誤＋找車位與走過去；花費＝油錢（道路公里 × 2.6 元）＋停車 1 小時：開到的停車場收費說明讀得出每小時價格就照它（`hourlyFare`，2026-11-29；101 一帶 90～100 元），讀不出來才估 40 元（⚠️ 估算，`est` 時間與花費）。方案多 `parking`（最多 3 個：剩幾位、`full`、`hourly`、開車 `nav`、`picked`＝開到的那一個）與 `parkingNoData`，行程卡選自己開車時列「目的地附近停車場」。有目的地 600 公尺內停車場資料時開到有空位的那一個，`parking` 列最多 3 個（名稱、距離、剩幾位、收費說明），走過去照距離算；查不到照實說。台北市、新北市的停車場座標用市府開放資料（TDX 沒有），其他縣市用 TDX（`DATA_SOURCES.md` 停車場）。
+
+6.10 騎機車（2026-11-29）：`prefs.scooter`（手機設定「我有機車」，由程式帶）或 `prefs.mode: 'scooter'`（「騎機車去」「騎摩托車到」）才列 `role: 'scooter'`。時間＝市區約 25 km/h（前 15 公里）、之後約 40 km/h（不能上國道；道路超過 80 公里不列）＋找車位、走過去；花費＝油錢（道路公里 × 0.8 元）＋停車（目的地附近有機車格的停車場照收費說明的計次或每小時價格，讀不出來估 20 元）。目的地附近有機車格時騎到有空位的那一個，`parking` 列最多 3 個（同自己開車的格式；`parkingNoData`＝查不到，多半要找路邊機車格）。`exposure` 0.8（下雨時決策扣分）；帶長輩、帶小孩、行動不便排除（同 YouBike）。⚠️ 估算，`est` 時間與花費。
 
 6.10 交通健檢（2026-11-23）：
 - 台鐵、高鐵車站座標用車站清單的（TDX `StationPosition`；示範資料也有座標），內建地標只當備援：地標沒收的鶯歌、樹林、新烏日、新左營都用得到（台中車站 → 高鐵台中站列「台鐵 臺中 → 新烏日」；三峽從鶯歌上車，不繞到桃園）。
+- 長途、目的地 25 公里內沒有車站（墾丁、日月潭、阿里山，2026-12-05 走查）：全程直線 80 公里以上時，改找離目的地最近的車站（最遠 120 公里、且不超過全程的四成），出站後「轉客運或叫車」估算（車程照開車、等車 15 分、費用照客運估），方案名稱加「＋轉客運或叫車」、帶 `farEgress: { station, km }`，下一步說到哪一站轉車；回程（起點附近沒有車站）同理，名稱「客運或叫車＋…」、帶 `farAccess`。轉車那段標 `est`（決策保守看）；起點或目的地附近有台鐵站（台北→台東）時不列高鐵的轉車版本（missing 說「附近有台鐵站，坐台鐵比較直接」）。原本只剩叫車 300 多公里。
 - 深夜等首班（`longWait`）：`decide()` 的總時間、等車改用真正要等的（`effMinutes`＝`minutes`＋`longWait.extra`，`feltMinutes`、理由句、`keyQuestion` 同一套），等於照抵達時間比：01:00 台北 → 新竹推 02:33 到的叫車，不推 07:27 才到的台鐵；想省錢時照分數仍可選等首班。工具文字每個方案多「05:24 才有車，現在出發要等約 264 分」。
 - 估算的台鐵（不查時刻表）約 05:00～隔天 00:30 有車（`TRA_EST`、`traEstRunning`）：23:45 列入，01:00 說「這個時間台鐵沒有車（約 05:00～00:30 有車）」。
 - 跨系統捷運每一段各自找線與轉乘站（同系統的 `lineRoute`）：三峽 → 台北 101「三鶯線：三峽 → 頂埔｜在頂埔站轉板南線，到台北車站再轉淡水信義線：頂埔 → 台北101／世貿」，每次轉乘加時間，`transfers`、`metro.vias`；機場捷運直達車在跨系統方案也用公告的時間與 160 元（`AIRPORT_EXPRESS`）。
@@ -329,14 +348,16 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 
 輸入 `lat`、`lon`。最近觀測站的縣市＋鄉鎮 → 該縣市的鄉鎮預報 `F-D0047-0xx`（`TOWN_FORECAST`；2026-11-22 實測 `F-D0047-089` 是縣市層級、用鄉鎮篩一律空的；1h 快取，與 `weather_now` 共用）取**明天（台灣時間）**的時段：`{ town, county, date: 'YYYY-MM-DD', pop: 明天各時段降雨機率最高值, dayPop: 白天（06～18 時）最高值, minT, maxT, wx }`；沒有時區的時間一律當台灣時間；元素名稱防禦性比對（「3小時／12小時降雨機率」「溫度／最高溫度／最低溫度」「天氣現象」）⚠️。沒有明天的資料回 `CwaError`。speak：「明天 11/22（日） 臺北市中正區多雲短暫雨，18～26°C，降雨機率 60%，記得帶傘。」（看白天降雨機率：≥ 50% 帶傘、≥ 30% 折傘；沒有鄉鎮名稱說「那一帶」）。「後天」「週末」「禮拜X」：說明只查得到現在和明天，不拿現在的天氣充數。示範：雨天情境 70%、晴 20%。問「明天會下雨嗎」「明天出門要帶傘嗎」用這個（`weather_now` 只有現在）。
 
+選填 `day: 'today'|'tomorrow'`（沒填是明天）、`period: '上午'|'下午'|'晚上'`（06～12、12～18、18～24 時，看開始時間落在那段的預報時段；2026-12-05 走查）：「今天下午會下雨嗎」「晚上會冷嗎」＝`day: 'today'`＋那個時段（今天只看還沒過的時段，往前留 2 小時，現在這段 3 小時預報不漏）；「明天下午」＝`period`。輸出多 `day`、`period`；speak「今天下午 臺北市中正區…」「明天下午 12/6（日）…」。規則：天氣問句說了早上／下午／晚上（含英文 this afternoon、tonight）、那段今天還沒過完時用今天那段，已經過了照原本看現在。
+
 ### ✅ `weather_now` — 現在與接下來 3 小時天氣（pack `weather`）
 
 | | |
 |---|---|
 | 輸入 | `lat`, `lon` |
-| 輸出 | `{ station, town, county, distanceM, observedAt, tempC, feelsC: number\|null, rainMm1h: number\|null, rainStation: string\|null, pop3h: 0–100\|null, raining: boolean, summary }`（`station` 是 15 公里內最近、有氣溫的觀測站，`summary` 的天氣描述可能借 10 公里內的站；`rainMm1h` 是最近且 5 公里內雨量站的過去 1 小時雨量；沒有就 null；`pop3h` 取所在縣市＋鄉鎮尚未結束的預報時段，同名鄉鎮以縣市區分；`feelsC` 是體感溫度：氣溫、相對濕度、風速〔澳洲氣象局公式〕，缺濕度或風速時為 null，2026-11-22 ADR-0018） |
+| 輸出 | `{ station, town, county, distanceM, observedAt, tempC, feelsC: number\|null, rainMm1h: number\|null, rainStation: string\|null, pop3h: 0–100\|null, raining: boolean, rainKnown: boolean, summary }`（`station` 是 15 公里內最近、有氣溫的觀測站，`summary` 的天氣描述可能借 10 公里內的站；`rainMm1h` 是最近且 5 公里內雨量站的過去 1 小時雨量；沒有就 null；`pop3h` 取所在縣市＋鄉鎮尚未結束的預報時段，同名鄉鎮以縣市區分；`feelsC` 是體感溫度：氣溫、相對濕度、風速〔澳洲氣象局公式〕，缺濕度或風速時為 null，2026-11-22 ADR-0018） |
 | 資料 | 中央氣象署開放資料平臺（需 `CWA_API_KEY` 授權碼）：自動氣象站觀測 `O-A0001-001`／`O-A0003-001`（10m，氣溫、天氣）、雨量站 `O-A0002-001`（10m，`RainfallElement.Past1hr.Precipitation`；氣象站的 `Now.Precipitation` 是當日累積，不用）、鄉鎮天氣預報：所在縣市的 `F-D0047-0xx`＋`LocationName`（1h，DATA_SOURCES.md §3，2026-11-22 已驗證） |
-| 判斷 | `raining = rainMm1h > 0 || pop3h ≥ 70`（`isRaining`） |
+| 判斷 | `raining = rainMm1h > 0 || pop3h ≥ 70`（`isRaining`）；`rainKnown = rainMm1h != null || pop3h != null`：false 時（附近沒有雨量站、降雨機率也查不到）speak 說「下不下雨這次查不到」，不說「現在沒下雨」（2026-11-28 P0-2 B） |
 | 模式 | `modeOf: svc.weatherMode`：有 `CWA_API_KEY` 才是 live，與 TDX 金鑰無關；來源標示「中央氣象署」；示範提示「尚未設定中央氣象署授權碼」 |
 | 示範 | `DEMO_WEATHER=rain`（或 `createServices({ demo: { weather: 'rain' } })`）：雨量 2.5 mm、降雨機率 80%；預設多雲、10% |
 | speak | 「中正區現在下雨，接下來 3 小時降雨機率 80%。」 |
@@ -347,7 +368,8 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 |---|---|---|
 | `aqi_nearby` | `lat`, `lon` | `nearest { site, county, aqi, status, level, pollutant, pm25, pm10, o3, publishTime, distanceM }`、`nearby[3]` |
 | `earthquake_recent` | `county?`, `limit`（1–10，預設 5） | `quakes[{ no, kind: significant\|local, time, magnitude, depthKm, location, maxIntensity, countyIntensity?, areas, report }]` |
-| `pharmacy_search` | `area?`（例 臺北市大安區）, `query?`, `lat?`／`lon?`（沒說地區時依位置推估縣市＋鄉鎮區：`weather.district`，真實用最近觀測站（只查測站，不抓雨量與預報）、示範用 `weather-mock.js` 內建大約中心；推估不出或只給一個座標回 `UserError`；輸出 `areaFrom: { by: 'location', station, distanceM, demo }`，文字開頭「依位置推估在「X」（最近的測站：Y），不對請說哪一區。」） | `weekday`、`pharmacies[{ code, name, phone, address, today: ['上午'…]\|null, openToday, nav.google（地圖搜尋） }]`（最多 20） |
+| `pharmacy_search` | `area?`（例 臺北市大安區）, `query?`, `dayOffset?`（0～13，問別天：「星期天藥局有開嗎」，`weekday`／`today`／`openToday` 都改成那天；輸出帶 `dayOffset`，speak「明天（星期日）有營業時段的 N 家」，2026-12-05）, `lat?`／`lon?`（沒說地區時依位置推估縣市＋鄉鎮區：`weather.district`，真實用最近觀測站（只查測站，不抓雨量與預報）、示範用 `weather-mock.js` 內建大約中心；推估不出或只給一個座標回 `UserError`；輸出 `areaFrom: { by: 'location', station, distanceM, demo }`，文字開頭「依位置推估在「X」（最近的測站：Y），不對請說哪一區。」） | `weekday`、`pharmacies[{ code, name, phone, address, today: ['上午'…]\|null, openToday, nav.google（地圖搜尋） }]`（最多 20） |
+| `clinic_search` | `area?`、`dept?`（使用者明講的科別：`dental` 牙科、`tcm` 中醫、`peds` 小兒科、`ent` 耳鼻喉科、`eye`、`derm`、`obgyn`、`fm` 家醫科、`im` 內科、`ortho`、`rehab`、`psy` 身心科、`uro`、`surg`、`neuro`；沒說只列西醫診所）、`query?`、`dayOffset?`（0–13，問幾天後；「明天」1）、`period?`（上午／下午／晚上；問別的日子或時段時 `phase: 'planned'`，照那天那個時段排；晚上 10 點後另附 `tomorrow: { weekday, count }` 明天上午幾家）、`lat?`／`lon?`（同藥局：依位置推估縣市＋鄉鎮區） | `weekday`、`period`（上午 8–12／下午 12–18／晚上 18–22，其他 null）、`phase`（`open`／`early` 8 點前／`late` 22 點後）、`closingSoon?`（true＝這個時段剩不到 45 分鐘：診所常在結束前 20～30 分鐘停止掛號，一句話改說先打電話問還收不收；`core/closing.js`）、`total`、`openNowCount`、`laterCount`、`clinics[{ code, name, kind: western\|dental\|tcm, depts[≤4], phone, address, today, openNow, laterToday, nav.google }]`（最多 10，這個時段有登記的排前面、今天稍晚的其次）、`areaFrom?`、`city`／`otherCities?` |
 | `garbage_truck_nearby` | `lat`, `lon`, `radius`（100–1000，預設 500） | `stops[{ city, place, route, time, collectToday, days, distanceM, nav, truck? }]`、`covered`（臺北市、新北市） |
 | `fuel_price` | — | `effectiveDate`、`prices[{ name, price, unit }]`（92／95／98／超級柴油） |
 | `invoice_lottery` | `number?`（8 碼或末 3 碼；沒有任何數字的值，例如模型放進「這期」，視為沒給）, `period?`（例 11507） | `period { title, special, grand, first[] }`、`periods[6]`、`check? { prize, amount, partial?, note? }` |
@@ -380,6 +402,33 @@ MyDrama 的公開讀取端點（排行、搜尋、單劇、簡介、熱搜；不
 | `drama_series` | `id`：英數、底線、連字號（1～64 字） | `kind: 'series'`、`items[0]`（簡介最多 600 字）、`store`；找不到或已下架 → `UserError` |
 
 `items[]`：`{ id, title, tags[≤5], genre, episodes, freeEpisodes, completed, isNew, taiwanOriginal, heat, synopsis（≤160 字）, appLink, cover? }`。`appLink`＝第 1 集的 App 連結（`MYDRAMA_LINK_EPISODE` 範本代入；沒設定為 `null`）；`store`＝`{ ios, android }`（https，沒設定為 `null`）。價格、解鎖設定不往上傳；封面只說 `cover: true`（上游網址留在伺服器，圖由 `/api/v1/drama/cover/{id}` 代抓，2026-11-23）；限制級不列。
+
+### 去政府辦事（pack `gov`，M16-04a，2026-11-27）
+
+| tool | 輸入 | 輸出 `data` 重點 |
+|---|---|---|
+| `gov_service_info` | `query`：要辦的事（2～40 字，例「換身分證」「戶籍謄本」；「要帶什麼」「怎麼辦」等問法會去掉）；`county?`：使用者所在縣市（地方版排前面）；`limit?` 1～5（預設 3） | `query`（整理後的關鍵字）、`items[]`、`total`（資料筆數）、`source` |
+
+`items[]`：`{ id, title, central（中央機關版）, channels（counter 臨櫃／online 線上／other 電郵傳真）, docs[≤12]（應備證件一條一條；沒填是空陣列）, days, eligibility, process, contact, url（我的E政府頁面）, onlineUrl, formUrl（只收 https）, updated（YYYY-MM-DD） }`。
+搜尋：口語換成公文用字（換身分證 → 國民身分證換發、遷戶口 → 遷入登記…）後用二字詞比對標題；中央機關版加分、別的縣市與英文版／公司代辦版扣分、同名只留一筆、與最符合的差太多不列。
+speak 範例：「「國民身分證初發、補發、換發」：可以臨櫃辦，當日完成（資料 2022-11-24 更新，以機關公告為準）。」找不到：「沒有找到「…」的申辦說明，換個說法試試看。」
+規則：只讀公開說明，不登入、不送件、不收個資；要身分驗證的申辦只給官方網頁，由使用者自己開（ADR-0011）。
+
+| `gov_office_nearby` | `lat`、`lon`（台灣範圍）；`limit?` 1～5（預設 3） | `offices[]`：`{ name, address, tel, lat, lon, distanceM, walkMin, nav }`（依距離）；`today`：`{ date（11/27（五））, workday, note（放假原因）, known（false＝日曆沒有今天、照週末推）, calendarFailed?（true＝日曆這次下載失敗，跟「新年度還沒公布」分開說）, closing?（只有今天、上班日：`soon` 16:15～17:00 快下班、`over` 17:00 以後；多數戶政 5 點下班、現場常提早停止抽號，先打電話；`core/closing.js`） }`；`source` |
+
+speak 範例：「最近的是臺北市中正區戶政事務所，約 1.7 公里（走路約 30 分）。今天 11/27（五）是上班日。」營業時間各所不同、資料沒有時間：只說上班日，不說「現在有開」，建議先打電話。
+
+| `passport_waiting` | `office?`：只看某個據點（「台中」「高雄」「嘉義」；找不到就列全部） | `updatedAt`、`offices[]`：`{ name, short, general: { waiting, now }, online: { waiting, now }, pickup: { waiting } }`（領件上下午合計；沒有欄位是 null 不是 0）、`booking`（網路預約）、`page`（即時看板） |
+
+speak 範例：「領務局（臺北）：申辦一般件 78 人在等、網路預約件 0 人在等、領護照 3 人在等（11:53 更新）。」只有人數，不換算成分鐘。
+
+| `gov_official_link` | `topic`：要辦的事（2～40 字，例「罰單」「報稅」「勞保年資」） | `topic`、`links[≤3]`：`{ id, title, site, url（只收政府網域 https）, how }` |
+
+內建清單 `core/data/gov-links.json`（罰單、監理、戶政線上申辦、護照預約、報稅、地方稅、健保、勞保勞退、地政謄本、MyData、TW FidO），`isGovUrl` 只收 `*.gov.tw`、`*.nat.gov.tw`、`*.gov.taipei` 的 https。L2：卡片按鈕先確認才開；阿幫只給網址，看不到登入後的內容、不代替付款、不索取身分證號。
+
+| `workday_check` | `dayOffset?`（今天 0、明天 1…）或 `date?`（YYYY-MM-DD，台灣日期）、`span?`（放假的話算連假）、`makeup?`（找接下來的補班日，2026-12-05） | `{ date, md, dow, ymd, dayOffset, workday, note, known, builtin?, calendarFailed?, span?: { from, to, days } }`；`makeup` 時找到回那一天＋`makeup: true`，沒有回 `{ makeup, none, from, through, unpublished?, calendarFailed? }`（今年剩下的與明年的辦公日曆都看；補班只看日曆） |
+
+2026-11-29 走查：問「下禮拜一放假嗎」，模型沒查資料就說「目前未有資料顯示…」。`core/services/govoffice.js` `workday()`：辦公日曆有就照日曆（國定假日、補假、補班，`known: true`）；那一年的日曆還沒公布或下載失敗時，照內建國定假日清單（`core/data/tw-holidays.json`，`builtin: true`，沒有補班資料）與週末推，並標示。`span`：前後連著放假的日子（週末、國定假日、補假，前後最多 10 天）。問法（`core/agent/demo-intent.js` `workdayAskOf`，先於常用地點：「明天要上班嗎」不是去公司）：放假、上班日、補班、國定假日、連假，一定要是問句（「我要上班了」「明天放假要去哪玩」不算）；日子用 `whenOf`、「12月25日」（已過的日子算明年）、節日名稱（元旦、春節、清明、端午、中秋、國慶…，用內建清單找下一個）；颱風、停班停課、戶政、公司、學校不算。speak 範例：「2027 年 2/6（六）放假（春節），連假 2/4（四）～2/10（三） 共 7 天。（照內建的國定假日清單；補班要以人事行政總處公告為準）」
 
 | speak 範例 | 「熱門排行前 3 名：《夜班公車的約定》、《總裁的便當外送員》、《重返十八歲的阿嬤》。」（示範片庫的劇名都是虛構的） |
 |---|---|

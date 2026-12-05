@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { rideLeftSec, rideLeftText } from '../public/js/alight.js';
 import { sceneSay } from '../public/ui/cards/bus-scene.js';
 
-const { tripOf, onBusPage } = await import('../public/js/trip-bar.js');
+const { tripOf, onBusPage, hideTripBar } = await import('../public/js/trip-bar.js');
 
 const now = 1_800_000_000_000;
 const alight = { city: 'Taipei', routeName: '307', direction: 0, board: '敦化市場', dest: '西門', destSeq: 20, rideSec: 900, boardAt: now - 300_000 };
@@ -24,7 +24,7 @@ test('tripOf：坐車中優先；等車中說提醒；連結回公車頁（帶�
   const arrival = { city: 'Taipei', routeName: '307', stop: '和平體育館', direction: 1, minutes: 3 };
   const w = tripOf({ arrival, now });
   assert.equal(w.kind, 'waiting');
-  assert.equal(w.text, '307 在「和平體育館」上車・到站前 3 分提醒你', '說上車站，不像目的地');
+  assert.equal(w.text, '307 在「和平體育館」上車・到站前 3 分提醒您', '說上車站，不像目的地');
   assert.equal(tripOf({ arrival: { ...arrival, last: { etaSec: 400, at: now - 100_000 } }, now }).text, '307 在「和平體育館」上車・約 5 分到站');
   assert.equal(tripOf({ arrival: { ...arrival, last: { etaSec: 50, at: now } }, now }).text, '307 在「和平體育館」上車・車快到了');
   assert.equal(w.href, `#/bus/Taipei/307?stop=${encodeURIComponent('和平體育館')}&dir=1`);
@@ -34,9 +34,9 @@ test('tripOf：坐車中優先；等車中說提醒；連結回公車頁（帶�
   assert.match(r.href, /^#\/bus\/Taipei\/307\?stop=.+&dir=0$/);
 });
 
-test('街景：坐車中快到時說「準備下車」，不說「就在你這站」', () => {
+test('街景：坐車中快到時說「準備下車」，不說「就在您這站」', () => {
   assert.match(sceneSay({ routeName: '307', away: 0, etaSec: 40, etaText: '快到了', riding: true }).head, /快到了，準備下車/);
-  assert.match(sceneSay({ routeName: '307', away: 0, etaSec: 40, etaText: '進站中' }).head, /就在你這站/);
+  assert.match(sceneSay({ routeName: '307', away: 0, etaSec: 40, etaText: '進站中' }).head, /就在[你您]這站/);
 });
 
 test('onBusPage：同路線、同上車站與方向才不顯示；別站或別方向照樣顯示（編碼與否都算）', () => {
@@ -47,4 +47,13 @@ test('onBusPage：同路線、同上車站與方向才不顯示；別站或別�
   assert.equal(onBusPage(t, `${enc}?stop=${encodeURIComponent('別站')}&dir=0`), false);
   assert.equal(onBusPage(t, `${enc}?stop=${encodeURIComponent('敦化市場')}&dir=1`), false);
   assert.equal(onBusPage(t, '#/'), false);
+});
+
+test('hideTripBar：提醒頁不顯示（列表第一筆就是同一個提醒，設計第三輪 #6）；其他頁照樣顯示', () => {
+  const t = { city: 'Taipei', route: '307', stop: '捷運西門站', direction: 0 };
+  assert.equal(hideTripBar(t, '#/reminders'), true);
+  assert.equal(hideTripBar(t, '#/reminders?x=1'), true);
+  assert.equal(hideTripBar(t, '#/'), false);
+  assert.equal(hideTripBar(t, '#/agent'), false);
+  assert.equal(hideTripBar(t, '#/bus/Taipei/307?stop=捷運西門站&dir=0'), true, '這條路線的公車頁照舊不顯示');
 });

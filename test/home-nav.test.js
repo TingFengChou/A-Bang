@@ -1,37 +1,30 @@
-// 首頁與導覽重新設計（2026-11-21，阿幫為中心）：分頁列（首頁｜服務｜問阿幫｜提醒｜我的）、子頁屬於哪一區、
+// 首頁與導覽（2026-11-21 阿幫為中心；2026-11-29 ADR-0023 拿掉分頁列，改頁面矩陣）、
 // 提醒頁清單（到站、下車、出門）、首頁「手機上的 AI」照實說、「現在」摘要的降級（沒定位、離線、查不到）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { TABS, activeTab, currentAttr, backTarget } from '../public/js/tabs.js';
+import { chromeOf, dockAsks, backTarget } from '../public/js/tabs.js';
 import { reminderItems } from '../public/js/reminder-items.js';
 import { edgeLine, nowItems, loadNow, peekNow, _resetNow } from '../public/js/home-now.js';
 import { miniApps, groups, descOf } from '../public/js/registry.js';
 
-test('分頁列：五格、中央是問阿幫、不再是公車相關的附近／公車／收藏', () => {
-  assert.deepEqual(TABS.map((t) => t.id), ['home', 'services', 'ask', 'reminders', 'me']);
-  assert.equal(TABS[2].center, true);
-  assert.deepEqual(TABS.filter((t) => !t.center).map((t) => t.href), ['#/', '#/services', '#/reminders', '#/me']);
-});
-
-test('子頁屬於哪一區：公車、附近、生活服務、防詐 → 服務；收藏、設定、隱私 → 我的；生活問阿幫 → 中央鍵', () => {
+test('頁面矩陣（ADR-0023 §3）：沒有分頁列；總覽頁輸入列、內容頁浮動鍵、問阿幫與設定不放', () => {
   const cases = {
-    '/': ['home', true], '': ['home', true], '/services': ['services', true], '/reminders': ['reminders', true], '/me': ['me', true],
-    '/nearby': ['services', false], '/bus': ['services', false], '/bus/Taipei/307': ['services', false], '/bus-station/Taipei/x': ['services', false],
-    '/rail/thsr': ['services', false], '/s/weather': ['services', false], '/agent/antifraud': ['services', false],
-    '/agent': ['ask', true], '/agent/life': ['ask', true],
-    '/favs': ['me', false], '/settings': ['me', false], '/privacy': ['me', false], '/ai': ['me', false],
-    '/nope': [null, false],
+    '/': 'home', '': 'home', '/services': 'dock', '/reminders': 'dock', '/me': 'dock',
+    '/nearby': 'fab', '/bus': 'fab', '/bus/Taipei/307': 'fab', '/bus-station/Taipei/x': 'fab', '/rail/thsr': 'fab', '/s/weather': 'fab', '/favs': 'fab', '/ai': 'fab',
+    '/agent': 'none', '/agent/life': 'none', '/agent/antifraud': 'none', '/settings': 'none', '/privacy': 'none',
+    '/nope': 'fab',
   };
-  for (const [p, [tab, exact]] of Object.entries(cases)) assert.deepEqual(activeTab(p), { tab, exact }, p);
-  assert.equal(currentAttr('services', '/services'), 'page');
-  assert.equal(currentAttr('services', '/bus/Taipei/307'), 'true');
-  assert.equal(currentAttr('home', '/bus/Taipei/307'), null);
-  assert.equal(currentAttr('ask', '/agent'), 'page');
+  for (const [p, c] of Object.entries(cases)) assert.equal(chromeOf(p), c, p);
+  assert.equal(dockAsks('/services'), true, '全部服務多一排您可能想問');
+  assert.equal(dockAsks('/me'), false);
 });
 
-test('服務總覽：四組（防詐單獨一組），每個服務都有一句說明', () => {
-  assert.deepEqual(groups.map((g) => g.id), ['transit', 'life', 'gov', 'safe']);
+test('服務總覽：五組（防詐單獨一組、去政府辦事一組），每個服務都有一句說明', () => {
+  assert.deepEqual(groups.map((g) => g.id), ['transit', 'life', 'civic', 'gov', 'safe']);
+  const civic = miniApps.filter((a) => a.group === 'civic');
+  assert.deepEqual(civic.map((a) => a.id), ['govoffice', 'govdocs', 'passport', 'clinic', 'govlinks'], '政府辦事的五個功能都有入口（原本只能在問阿幫裡問到）');
+  for (const a of civic) assert.match(a.route, /^#\/agent\?q=%/, `${a.id}：點了直接問阿幫一句`);
   assert.equal(miniApps.find((a) => a.id === 'antifraud').group, 'safe');
   for (const a of miniApps) { assert.ok(groups.some((g) => g.id === a.group), a.id); assert.ok(descOf(a.id).length >= 4, a.id); }
   assert.ok(miniApps.some((a) => a.route === '#/nearby') && miniApps.some((a) => a.route === '#/bus'), '原本分頁列的附近、公車在服務裡');
@@ -48,7 +41,7 @@ test('提醒清單：坐車中 → 等車中 → 出門提醒（依時間、過�
   assert.deepEqual(items.map((x) => x.kind), ['alight', 'arrival', 'leave', 'leave']);
   assert.deepEqual(items.map((x) => x.id), ['alight', 'arrival', 'a', 'b']);
   assert.equal(items[0].title, '601 下車提醒');
-  assert.match(items[0].sub, /快到「市府」前約 2 分提醒你・從「民生」上車/);
+  assert.match(items[0].sub, /快到「市府」前約 2 分提醒[你您]・從「民生」上車/);
   assert.equal(items[1].href, `#/bus/Taipei/307?stop=${encodeURIComponent('敦化市場')}&dir=0`);
   assert.equal(items[2].title, '今天 08:30 出門提醒');
   assert.equal(items[2].sub, '捷運', '去掉「該出門了：」');
@@ -73,10 +66,10 @@ test('手機上的 AI：可用說引擎、判斷留在手機；不可用、網�
 });
 
 test('現在：天氣、空品、提醒；查不到的那格不出現、提醒一定有；離線說離線', () => {
-  const full = nowItems({ weather: { tempC: 22.6, pop3h: 30, raining: false }, aqi: { nearest: { aqi: 58, status: '普通' } }, next: { title: '307 到站提醒', sub: 'x' }, place: '你附近' });
+  const full = nowItems({ weather: { tempC: 22.6, pop3h: 30, raining: false }, aqi: { nearest: { aqi: 58, status: '普通' } }, next: { title: '307 到站提醒', sub: 'x' }, place: '您附近' });
   assert.deepEqual(full.map((x) => x.id), ['weather', 'aqi', 'reminder']);
   assert.equal(full[0].main, '23°C');
-  assert.equal(full[0].sub, '降雨 30%・你附近');
+  assert.equal(full[0].sub, '降雨 30%・您附近');
   assert.equal(full[1].main, 'AQI 58');
   assert.equal(nowItems({ weather: { tempC: 20, rainMm1h: 2 } })[0].sub, '正在下雨');
   assert.deepEqual(nowItems({}).map((x) => [x.id, x.main]), [['reminder', '沒有提醒']]);
@@ -93,7 +86,7 @@ test('現在：沒給定位不問權限（用台北車站附近並寫明）；�
     granted: async () => ok, locate: async () => { located++; return { lat: 22.6, lon: 120.3 }; }, fallback: { lat: 25.0478, lon: 121.517 },
   });
   const failed = await loadNow(deps(false, true), 1000);
-  assert.deepEqual(failed, { weather: null, aqi: null, place: '台北車站附近', offline: false });
+  assert.deepEqual(failed, { weather: null, aqi: null, day: null, place: '台北車站附近', offline: false });
   assert.equal(located, 0, '沒給過權限：不定位');
   assert.equal(peekNow(1000), null);
   // 只查到天氣：不快取，下次重查（失敗的空品會再試）
@@ -110,9 +103,9 @@ test('現在：沒給定位不問權限（用台北車站附近並寫明）；�
   assert.equal(calls.length, 0);
   // 之後允許了定位：用台北車站的快取作廢，改查你附近
   const mine = await loadNow(deps(true), 4000);
-  assert.equal(mine.place, '你附近');
+  assert.equal(mine.place, '您附近');
   assert.equal(located, 1);
-  assert.equal(await loadNow(deps(true), 5000), mine, '用你的位置查的快取：照用');
+  assert.equal(await loadNow(deps(true), 5000), mine, '用您的位置查的快取：照用');
   assert.equal(peekNow(4000 + 10 * 60_000 + 1), null, '過 10 分鐘失效');
 });
 
@@ -123,10 +116,10 @@ test('現在：示範資料的天氣、空品標示範', () => {
   assert.equal(items.find((x) => x.id === 'reminder').demo, undefined);
 });
 
-test('Android 返回鍵：首頁離開 App；分頁本身回首頁（不走分頁歷史）；其他頁回上一頁、沒有上一頁回首頁', () => {
+test('Android 返回鍵：首頁離開 App；其他頁有上一頁就回上一頁、沒有回首頁（不寫死回首頁，第十九輪）', () => {
   assert.equal(backTarget('/', true), 'exit');
   assert.equal(backTarget('', false), 'exit');
-  for (const p of ['/services', '/reminders', '/me', '/agent']) assert.equal(backTarget(p, true), '#/', p);
+  for (const p of ['/services', '/reminders', '/me', '/agent']) { assert.equal(backTarget(p, true), 'back', p); assert.equal(backTarget(p, false), '#/', p); }
   assert.equal(backTarget('/bus/Taipei/307', true), 'back');
   assert.equal(backTarget('/bus/Taipei/307', false), '#/');
   assert.equal(backTarget('/agent/antifraud', true), 'back');
@@ -135,14 +128,26 @@ test('Android 返回鍵：首頁離開 App；分頁本身回首頁（不走分�
   assert.equal(backTarget('/ai', false), '#/', '深層連結打開：回首頁');
 });
 
-test('首頁：範例問題各領域都有（防詐開防詐頁）；不新增伺服器端點（只用現有工具路由）', async () => {
+test('首頁（ADR-0023）：建議與您可能想問用 core/home-suggest.js；防詐在服務列前 8 個；不新增伺服器端點（只用現有工具路由）', async () => {
   const src = await readFile(new URL('../public/js/pages/home.js', import.meta.url), 'utf8');
-  // 交通、生活、消費依時段與情境動態（agent/suggest.js homeAsks，test/suggest.test.js 測各領域都有）；防詐固定
-  assert.match(src, /homeAsks\(ctx\)/);
-  assert.ok(src.includes('詐騙'));
-  assert.match(src, /href: '#\/agent\/antifraud'/);
+  assert.match(src, /homeSuggest\(/);
+  assert.match(src, /homeAsks\(snap, d\)/);
+  assert.doesNotMatch(src, /fetch\(/, '經 host.callTool（/api/v1/tools/:name）');
+  const { svcOrder } = await import('../public/js/home-data.js');
+  for (const m of [7 * 60, 12 * 60, 19 * 60, 23 * 60]) assert.ok(svcOrder(m).slice(0, 8).some((a) => a.id === 'antifraud'), `${m}：防詐在前 8 個`);
   const now = await readFile(new URL('../public/js/home-now.js', import.meta.url), 'utf8');
   assert.doesNotMatch(now, /fetch\(/, '經 host.callTool（/api/v1/tools/:name）');
   assert.match(now, /'weather_now'/);
   assert.match(now, /'aqi_nearby'/);
+  const data = await readFile(new URL('../public/js/home-data.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(data, /fetch\(/);
+});
+
+test('officeArea：最近的戶政事務所在 3 公里內才當「目前位置」的區名', async () => {
+  const { officeArea } = await import('../public/js/home-now.js');
+  assert.equal(officeArea({ name: '臺北市大安區戶政事務所', distanceM: 800 }), '大安區');
+  assert.equal(officeArea({ name: '新北市板橋戶政事務所', distanceM: 800 }), '板橋區');
+  assert.equal(officeArea({ name: '屏東縣潮州戶政事務所', distanceM: 800 }), '潮州');
+  assert.equal(officeArea({ name: '臺北市大安區戶政事務所', distanceM: 5000 }), null);
+  assert.equal(officeArea(null), null);
 });

@@ -26,12 +26,12 @@ const out = async (path, buf) => { await mkdir(root(path).replace(/\/[^/]+$/, ''
 
 /** 啟動畫面（M11-04）：淺色底、圓角圖示置中、下方 Abang 字樣（與桌面圖示一致，不放藍鵲）；iOS 用 aspect fill 裁切，主體放在中間安全區 */
 const SPLASH_BG = '#F4F6F5';
-async function renderSplash(page, logo, w, h) {
+async function renderSplash(page, logo, w, h, { bg = SPLASH_BG, ink = '#0F766E', shadow = 'rgba(11,59,57,.22)', logoScale = 1 } = {}) {
   const m = Math.round(Math.min(w, h) * (w === h ? 0.15 : 0.28)); // iOS 方形圖 aspect fill（手機只露出中間約 46% 寬）：主體小一點
   await page.setViewportSize({ width: w, height: h });
-  await page.setContent(`<html><body style="margin:0;width:${w}px;height:${h}px;background:${SPLASH_BG};display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:-apple-system,'Noto Sans TC',sans-serif">
-    <div style="width:${m}px;height:${m}px;filter:drop-shadow(0 ${Math.round(m * 0.05)}px ${Math.round(m * 0.1)}px rgba(11,59,57,.22))">${sized(logo)}</div>
-    <div style="margin-top:${Math.round(m * 0.16)}px;font-size:${Math.round(m * 0.27)}px;font-weight:800;color:#0F766E;letter-spacing:.02em">Abang</div></body></html>`);
+  await page.setContent(`<html><body style="margin:0;width:${w}px;height:${h}px;background:${bg};display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:-apple-system,'Noto Sans TC',sans-serif">
+    <div style="width:${m}px;height:${m}px;filter:drop-shadow(0 ${Math.round(m * 0.05)}px ${Math.round(m * 0.1)}px ${shadow})"><div style="width:100%;height:100%;${logoScale === 1 ? '' : `transform:scale(${logoScale});`}">${sized(logo)}</div></div>
+    <div style="margin-top:${Math.round(m * 0.16)}px;font-size:${Math.round(m * 0.27)}px;font-weight:800;color:${ink};letter-spacing:.02em">Abang</div></body></html>`);
   return page.screenshot({ clip: { x: 0, y: 0, width: w, height: h } });
 }
 
@@ -77,6 +77,9 @@ for (const [d, k] of Object.entries(DENSITY)) {
 // 啟動畫面：iOS（2732 方形，三種倍率同一張）、Android 舊版（直橫各密度；Android 12+ 用系統啟動畫面：背景色＋圖示，見 styles.xml）
 const iosSplash = await renderSplash(page, icon, 2732, 2732);
 for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png']) await out(`ios/App/App/Assets.xcassets/Splash.imageset/${f}`, iosSplash);
+// 深色模式的啟動畫面（ADR-0024）：照 iPhone 深色模式的 App 圖示——黑底、透明底的淡薄荷 Λ（icon-fg.svg）、淡薄荷字；Contents.json 標 luminosity dark
+const iosSplashDark = await renderSplash(page, fg, 2732, 2732, { bg: '#000000', ink: '#CCFBF1', shadow: 'rgba(0,0,0,0)', logoScale: IOS_FG });
+for (const f of ['splash-dark-2732x2732.png', 'splash-dark-2732x2732-1.png', 'splash-dark-2732x2732-2.png']) await out(`ios/App/App/Assets.xcassets/Splash.imageset/${f}`, iosSplashDark);
 const ANDROID_SPLASH = { mdpi: [320, 480], hdpi: [480, 800], xhdpi: [720, 1280], xxhdpi: [960, 1600], xxxhdpi: [1280, 1920] };
 for (const [d, [w, h]] of Object.entries(ANDROID_SPLASH)) {
   await out(`android/app/src/main/res/drawable-port-${d}/splash.png`, await renderSplash(page, icon, w, h));

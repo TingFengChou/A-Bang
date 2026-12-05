@@ -4,28 +4,27 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, devices } from 'playwright';
 
 const SHOTS = new URL('../test/screenshots/', import.meta.url);
 const TAIPEI = { latitude: 25.0478, longitude: 121.517 };
 let server, base, browser;
 
-const freePort = () => new Promise((res) => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => res(port)); }); });
-
 /** 起一個示範模式的伺服器（env 可覆寫，例：DEMO_CLOCK 換成深夜） */
 async function startServer(env = {}) {
-  const port = await freePort();
-  // 示範模式：清掉金鑰，確保不連外
+  let port = null;
+  // 示範模式：清掉金鑰，確保不連外。PORT=0 讓伺服器自己挑，從啟動訊息讀實際的 port（先找空 port 再關掉會被同時跑的程式搶走）
+  // MCP 限流放寬：MCP Apps 那一項 7 張卡片各要多次往返，預設每分鐘 60 次在邊緣，CI 偶發 429 → 卡片沒有按鈕（2026-11-28）
   const proc = spawn(process.execPath, ['server/http.js'], {
     cwd: new URL('..', import.meta.url),
-    env: { ...process.env, PORT: String(port), DEMO_MODE: '1', DEMO_CLOCK: '10:00', TDX_CLIENT_ID: '', TDX_CLIENT_SECRET: '', CWA_API_KEY: '', ANTHROPIC_API_KEY: '', AGENT_RPM: '500', AGENT_RPD: '5000', RATE_LIMIT_API: '2000', JUDGE: 'off', MYDRAMA_API_BASE: '', MYDRAMA_LINK_EPISODE: 'example-drama://watch/{id}/{ep}', MYDRAMA_LINK_EXERCISE: '', MYDRAMA_STORE_IOS: 'https://example.com/drama-ios', MYDRAMA_STORE_ANDROID: 'https://example.com/drama-android', ...env }, // 判斷層要下載模型，E2E 用規則（判斷層另有單元測試）; // 測試一分鐘內呼叫很多次 API，限流另在 mcp.test 測
+    env: { ...process.env, PORT: '0', RATE_LIMIT_MCP: '2000', DEMO_MODE: '1', DEMO_CLOCK: '10:00', TDX_CLIENT_ID: '', TDX_CLIENT_SECRET: '', CWA_API_KEY: '', ANTHROPIC_API_KEY: '', AGENT_RPM: '500', AGENT_RPD: '5000', RATE_LIMIT_API: '2000', JUDGE: 'off', MYDRAMA_API_BASE: '', MYDRAMA_LINK_EPISODE: 'example-drama://watch/{id}/{ep}', MYDRAMA_LINK_EXERCISE: '', MYDRAMA_STORE_IOS: 'https://example.com/drama-ios', MYDRAMA_STORE_ANDROID: 'https://example.com/drama-android', ...env }, // 判斷層要下載模型，E2E 用規則（判斷層另有單元測試）; // 測試一分鐘內呼叫很多次 API，限流另在 mcp.test 測
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   await new Promise((res, rej) => {
     const t = setTimeout(() => rej(new Error('伺服器 10 秒內沒有啟動')), 10000);
-    proc.stdout.on('data', (d) => { if (String(d).includes('running')) { clearTimeout(t); res(); } });
+    let out = '';
+    proc.stdout.on('data', (d) => { out += String(d); const m = /running → http:\/\/localhost:(\d+)/.exec(out); if (m && !port) { port = m[1]; clearTimeout(t); res(); } });
     proc.on('exit', (c) => rej(new Error(`伺服器結束 ${c}`)));
   });
   return { proc, base: `http://127.0.0.1:${port}` };
@@ -80,37 +79,42 @@ async function moreExamples(page) {
 }
 
 for (const [dname, device] of Object.entries(DEVICES)) {
-  test(`${dname}：首頁、示範橫幅、分頁列、搜尋公車`, async () => {
+  test(`${dname}：首頁（夜色與光）、示範橫幅、服務列、輸入列問阿幫、總覽頁的輸入列`, async () => {
     await withPage(device, '#/', async (page) => {
-      await page.waitForSelector('.hero .search input');
-      // 首頁重新設計（阿幫為中心）：手機上的 AI 照實說（網頁版由伺服器判斷）、現在（天氣、空品、提醒）、防詐大卡在格子前面
-      await page.waitForFunction(() => document.querySelector('#ai-line')?.dataset.tone !== 'wait');
-      assert.match(await page.textContent('#ai-line'), /網頁版.*伺服器判斷/);
-      assert.equal(await page.getAttribute('.search input', 'placeholder'), '想查什麼？');
-      await page.waitForSelector('#now[aria-busy="false"] [data-now="weather"]');
-      assert.deepEqual(await page.locator('#now .now-item').evaluateAll((els) => els.map((e) => e.dataset.now)), ['weather', 'aqi', 'reminder']);
-      assert.match(await page.textContent('#now [data-now="weather"]'), /°C.*你附近/);
-      assert.equal(await page.locator('#now [data-now="weather"] .tag.demo').count(), 1, '示範資料標示範');
-      assert.equal(await page.locator('#now [data-now="aqi"] .tag.demo').count(), 1);
-      const order = await page.locator('#main section h2').allTextContents();
-      assert.ok(order.indexOf('防詐') > -1 && order.indexOf('防詐') < order.indexOf('交通'), order.join('|'));
-      assert.match(await page.textContent('.demo-banner'), /示範模式/);
-      // 示範資料標示：E2E 伺服器全部示範 → 每個格子都標「示範」
-      await page.waitForSelector('a.tile .tag.demo');
-      assert.equal(await page.locator('a.tile .tag.demo').count(), await page.locator('a.tile[data-source]').count());
-      // 分頁列：首頁｜服務｜問阿幫（中央鍵）｜提醒｜我的
-      assert.deepEqual(await page.locator('.tabbar [data-shell^="tab."]').allTextContents(), ['首頁', '服務', '問阿幫', '提醒', '我的']);
-      assert.equal(await page.getAttribute('.tabbar nav', 'aria-label'), '主要分頁');
-      assert.equal(await page.getAttribute('.tabbar [data-tab="home"]', 'aria-current'), 'page');
-      assert.equal(await page.getAttribute('#abang-fab', 'aria-haspopup'), 'dialog');
-      for (const box of await page.locator('.tabbar [data-tab]').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }))) assert.ok(box[0] >= 44 && box[1] >= 44, `觸控目標 ${box}`);
-      assert.ok(await page.locator('.grid .tile').count() > 0);
+      // 首頁改版（ADR-0023）：天空＋手機上的 AI 核心＋一張「現在的建議」＋即時資料＋服務列＋更多功能＋底部輸入列
+      await page.waitForSelector('#hs-card[aria-busy="false"]');
+      assert.equal(await page.locator('.tabbar').count(), 0, '沒有分頁列（ADR-0023）：首頁右上角提醒、個人鍵＋底部輸入列');
+      assert.equal(await page.locator('#abang-fab').isVisible(), false);
+      assert.equal(await page.locator('#shell-dock').isVisible(), false, '首頁用自己的輸入列');
+      assert.equal(await page.locator('.topbar').isVisible(), false);
+      assert.equal(await page.getAttribute('#hs-bell', 'href'), '#/reminders');
+      assert.equal(await page.getAttribute('.hs-hb a[href="#/me"]', 'aria-label'), '個人與設定');
+      for (const box of await page.locator('.hs-ib, .hs-cam, .hs-mic, #hs-brain').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }))) assert.ok(box[0] >= 44 && box[1] >= 44, `觸控目標 ${box}`);
+      await page.waitForFunction(() => /網頁版|手機上的 AI/.test(document.querySelector('#hs-brain')?.getAttribute('aria-label') || '') && !/檢查中/.test(document.querySelector('#hs-brain').getAttribute('aria-label')));
+      assert.match(await page.getAttribute('#hs-brain', 'aria-label'), /網頁版・由阿幫伺服器判斷/, '網頁版照實說');
+      assert.equal(await page.getAttribute('.hs-dock input', 'placeholder'), '拍照、語音或輸入，例如 307');
+      await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
+      assert.ok(await page.locator('.hs-sig').count() >= 1, '核心旁有這次用到的訊號');
+      // 示範說明：首頁不放整條橫幅，日期旁「示範資料」標籤，點了才展開同一句話
+      assert.equal(await page.locator('#banner').isVisible(), false, '首頁不顯示整條示範橫幅');
+      await page.waitForSelector('#hs-demo:not([hidden])');
+      assert.equal(await page.locator('#hs-demo-tip').isVisible(), false);
+      await page.click('#hs-demo');
+      assert.match(await page.textContent('#hs-demo-tip'), /示範模式/);
+      assert.equal(await page.getAttribute('#hs-demo', 'aria-expanded'), 'true');
+      assert.equal(await page.locator('#hs-card .tag.demo').count(), 0, '全部示範：頁首橫幅已說，卡片不再標');
+      // 服務列：8 個（防詐在裡面）＋全部服務
+      assert.equal(await page.locator('.hs-si').count(), 8);
+      assert.equal(await page.locator('.hs-si[href="#/agent/antifraud"]').count(), 1);
+      assert.equal(await page.getAttribute('.hs-all', 'href'), '#/services');
+      assert.ok(await page.locator('#hs-asks .hs-chip').count() >= 3, '您可能想問');
+      assert.equal(await page.locator('.hs-cap').count(), 2, '網頁版的更多功能：拍照查詢、行事曆與分享');
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(sw <= 0, `不會左右捲 ${sw}`);
       await shot(page, `${dname}-home`);
-      // 首頁以問阿幫為主要入口（M5-12）：輸入問題 → #/agent 自動送出
-      assert.ok(await page.locator('.hero-ask .chip').count() >= 4);
-      assert.equal(await page.getAttribute('.hero-ask .chip:has-text("詐騙")', 'href'), '#/agent/antifraud');
-      await page.fill('.hero .search input', '307 到哪了？我在臺北車站');
-      await page.press('.hero .search input', 'Enter');
+      // 首頁以問阿幫為主要入口：輸入問題 → #/agent 自動送出
+      await page.fill('.hs-dock input', '307 到哪了？我在臺北車站');
+      await page.press('.hs-dock input', 'Enter');
       await page.waitForSelector('.bubble.final .say', { timeout: 20000 });
       assert.match(page.url(), /#\/agent$/);
       assert.equal(await page.locator('.results [data-card="bus-route"]').count(), 1);
@@ -119,6 +123,16 @@ for (const [dname, device] of Object.entries(DEVICES)) {
       await page.waitForSelector('.card.list a');
       assert.match(page.url(), /#\/bus\?q=307/);
       await shot(page, `${dname}-bus-search`);
+      // 全部服務：底部輸入列＋您可能想問；有返回；送出開問阿幫
+      await page.goto(`${base}/#/services`);
+      await page.waitForSelector('#shell-dock:not([hidden]) .sd-chip');
+      assert.equal(await page.locator('#back').isVisible(), true);
+      assert.equal(await page.locator('#abang-fab').isVisible(), false);
+      await page.fill('#sd-form input', '明天會下雨嗎？');
+      await page.press('#sd-form input', 'Enter');
+      await page.waitForFunction(() => document.querySelectorAll('#main .bubble.final').length === 2, null, { timeout: 20000 }); // 同一段對話接著問（前一輪收成一行）
+      assert.match(page.url(), /#\/agent$/);
+      assert.equal(await page.locator('#shell-dock').isVisible(), false, '問阿幫頁用自己的輸入區');
     });
   });
 
@@ -261,11 +275,11 @@ for (const [dname, device] of Object.entries(DEVICES)) {
         return out;
       });
       assert.deepEqual(badges, { live: '真實資料', demo: '示範資料' });
-      assert.match(reminded.why, /會問你是否允許通知/);
+      assert.match(reminded.why, /會問[你您]是否允許通知/);
       assert.equal(reminded.before, 0, '說明前不要權限、不設定');
       assert.equal(reminded.calls.length, 1);
       assert.equal(reminded.calls[0][0], reminded.leaveAt);
-      assert.match(reminded.text, /提醒你出門/);
+      assert.match(reminded.text, /提醒[你您]出門/);
       assert.deepEqual(reminded.canceled, ['r1']);
       assert.match(reminded.after, /已取消出門提醒/);
       assert.equal(reminded.focused, '取消提醒', '設好後焦點在「取消提醒」（整張卡重畫）');
@@ -300,16 +314,16 @@ for (const [dname, device] of Object.entries(DEVICES)) {
       await page.waitForFunction(() => document.querySelectorAll('.msg.user').length === 2);
       assert.match(await page.locator('.msg.user').nth(1).textContent(), /^改成/);
       await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length === 2, null, { timeout: 20000 });
-      assert.match(await page.locator('.dg-why').last().textContent(), /照你說的選/);
+      assert.match(await page.locator('.dg-why').last().textContent(), /照[你您]說的選/);
     });
   });
 
-  test(`${dname}：系統深色模式下仍是淺色（外框與卡片一致）`, async () => {
+  test(`${dname}：系統深色模式下整個是深色（外框與卡片一致，ADR-0024）`, async () => {
     await withPage({ ...device, colorScheme: 'dark' }, '#/s/weather', async (page) => {
       await page.waitForSelector('.ab-card');
       const [bg, card] = await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.ab-card')).backgroundColor]);
-      const light = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number); return (r + g + b) / 3 > 200; };
-      assert.ok(light(bg) && light(card), `${bg} / ${card}`);
+      const dark = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number); return (r + g + b) / 3 < 60; };
+      assert.ok(dark(bg) && dark(card), `${bg} / ${card}`);
     });
   });
 
@@ -344,12 +358,14 @@ for (const [dname, device] of Object.entries(DEVICES)) {
       await dg.locator('.dg-chip.add', { hasText: '帶行李' }).click();
       assert.equal(await dg.getAttribute('data-run'), '2');
       assert.equal(await dg.getAttribute('data-best'), 'ridehail', '帶行李時改推叫車');
-      assert.equal(await dg.locator('.dg-chip.on', { hasText: '你選的：帶行李' }).count(), 1);
+      assert.equal(await dg.locator('.dg-chip.on', { hasText: '您選的：帶行李' }).count(), 1);
       assert.equal(calls, 0, '重算不呼叫伺服器');
       // 輕量 3D 降級（M5-11）：測試以 reduced motion 執行 → 精簡模式，不做翻轉
       assert.equal(await page.evaluate(() => document.documentElement.classList.contains('lite-motion')), true);
       assert.equal(await dg.evaluate((n) => n.classList.contains('reranked')), false);
-      await dg.locator('.dg-details summary').click();
+      await dg.locator('.dg-details > summary').click();
+      assert.match(await dg.locator('.dg-cmp-title').textContent(), /^為什麼選「.+」不選「.+」$/, '先比前兩名（設計第二輪）');
+      assert.doesNotMatch(await dg.locator('.dg-cmp-say').textContent(), /\d\.\d/, '白話差距不帶小數');
       assert.ok(await dg.locator('.dg-bar.top').count() >= 2);
       assert.match(await page.locator('.bubble.final .say').textContent(), /^選「/);
       await shot(page, `${dname}-agent-trip`);
@@ -367,9 +383,9 @@ for (const [dname, device] of Object.entries(DEVICES)) {
       await page.press('.chat-input', 'Enter');
       await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length === 2, null, { timeout: 20000 });
       assert.equal(await page.locator('.results [data-card="trip"]').count(), 2);
-      assert.match(await page.locator('.results [data-card="trip"] .ab-title').nth(1).textContent(), /^你的位置/);
+      assert.match(await page.locator('.results [data-card="trip"] .ab-title').nth(1).textContent(), /^[你您]的位置/);
       assert.equal(await page.locator('.turn').nth(1).locator('.say.typing').count(), 0, '定位完成後不再顯示「定位中」');
-      assert.match(await page.locator('.turn').nth(1).textContent(), /拿到了，用你現在的位置/);
+      assert.match(await page.locator('.turn').nth(1).textContent(), /拿到了，用[你您]現在的位置/);
       await shot(page, `${dname}-agent-location`);
     });
   });
@@ -498,12 +514,11 @@ test('MCP Apps：AppBridge 載入 cards.html，7 種卡片、callServerTool 往�
   }
 });
 
-// 無障礙（M6-04）：鍵盤第一個 Tab 是「跳到主要內容」、焦點框看得到、分頁列 aria-current、卡片有常駐播報區、公車頁有 live region
+// 無障礙（M6-04）：鍵盤第一個 Tab 是「跳到主要內容」、焦點框看得到、問阿幫浮動鍵、卡片有常駐播報區、公車頁有 live region
 test('無障礙：跳到主要內容、焦點框、aria-current、播報區', async () => {
   await withPage(DEVICES.desktop, '#/nearby', async (page) => {
-    await page.waitForSelector('.tabbar [aria-current]');
-    assert.equal(await page.getAttribute('.tabbar [data-tab="services"]', 'aria-current'), 'true', '附近屬於服務這一區（子頁 aria-current=true）');
-    assert.equal(await page.locator('.tabbar [aria-current="page"]').count(), 0);
+    await page.waitForSelector('#abang-fab:not([hidden])');
+    assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), '問阿幫', '內容頁右下角的問阿幫浮動鍵有讀屏名稱');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'skip');
     const outline = await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
@@ -522,12 +537,18 @@ test('無障礙：跳到主要內容、焦點框、aria-current、播報區', as
 });
 
 // 首頁範例問題（M5-12）的文字要看得到：不能繼承 hero 的白字（M6-04 發現白底白字）
-test('無障礙：首頁範例問題文字對比', async () => {
+test('無障礙：首頁（夜色與光）文字對比 ≥ 4.5（深色天空上的提示、建議卡、服務名稱）', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('.hero-ask .chip');
-    const [fg, bg] = await page.locator('.hero-ask .chip').first().evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
-    assert.notEqual(fg, bg);
-    assert.notEqual(fg, 'rgb(255, 255, 255)');
+    await page.waitForSelector('#hs-asks .hs-chip');
+    // 前景色對它自己的底（沒有不透明底就往上找；天空最暗的地方當底 #0B3B39）
+    const ratios = await page.evaluate(() => {
+      const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+      const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+      const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { if (e.classList.contains('hs-card')) return [242, 249, 247]; /* 建議卡是淺色漸層：取中間色 */ const c = rgb(getComputedStyle(e).backgroundColor); if (c.length >= 3 && (c[3] ?? 1) >= 0.85) return c; } return [11, 59, 57]; };
+      const ratio = (el) => { const a = lum(rgb(getComputedStyle(el).color)), b = lum(bgOf(el)); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+      return ['#hs-asks .hs-chip', '.hs-askL', '#hs-ttl', '.hs-eye .l', '.hs-si', '.hs-date span', '.hs-src'].map((sel) => [sel, +ratio(document.querySelector(sel)).toFixed(2)]);
+    });
+    for (const [sel, r] of ratios) assert.ok(r >= 4.5, `${sel} 對比 ${r}`);
   });
 });
 
@@ -535,7 +556,7 @@ test('無障礙：首頁範例問題文字對比', async () => {
 for (const [dname, device] of Object.entries(DEVICES)) {
   test(`${dname}：防詐頁建議問題、風險卡片、L2 說法`, async () => {
     await withPage(device, '#/', async (page) => {
-      await page.click('a.tile[href="#/agent/antifraud"]');
+      await page.click('.hs-si[href="#/agent/antifraud"]');
       await page.waitForSelector('.suggest .chip');
       assert.equal(await page.textContent('#title'), '阿幫・防詐');
       const qs = await page.locator('.suggest .chip').allTextContents();
@@ -560,15 +581,50 @@ for (const [dname, device] of Object.entries(DEVICES)) {
   });
 }
 
+// 換頁時分頁標題跟著換（V3 巡檢 F4：首頁、服務、提醒、我的、設定原本留著上一頁的「股市行情」，讀屏換頁念錯頁名）
+test('換頁時分頁標題跟著換（沒自己設標題的頁也一樣）', async () => {
+  await withPage(DEVICES.phone, '#/s/stock', async (page) => {
+    await page.waitForFunction(() => /股市/.test(document.title));
+    for (const [hash, re] of [['#/services', /^服務｜Abang$/], ['#/reminders', /^提醒｜Abang$/], ['#/me', /^我的｜Abang$/], ['#/settings', /｜Abang$/], ['#/', /^Abang$/]]) {
+      await page.evaluate((h) => { location.hash = h; }, hash);
+      await page.waitForFunction((src) => new RegExp(src).test(document.title), re.source, { timeout: 5000 }).catch(async () => assert.fail(`${hash} 標題是「${await page.title()}」`));
+      assert.doesNotMatch(await page.title(), /股市/, hash);
+    }
+  });
+});
+
+// 高鐵、台鐵時刻表頁（V1-4 覆蓋盤點：台鐵頁原本沒有 e2e，高鐵頁只測了返回鍵）：預設起訖自動查、班次列表、交換起訖、同站提示
+test('時刻表頁：高鐵、台鐵預設起訖查得到班次；交換起訖重查；起訖相同說明', async () => {
+  for (const [sys, title] of [['thsr', '高鐵時刻'], ['tra', '台鐵時刻']]) {
+    await withPage(DEVICES.phone, `#/rail/${sys}`, async (page) => {
+      await page.waitForSelector('#res .train', { timeout: 15000 });
+      assert.match(await page.title(), new RegExp(title), sys);
+      assert.ok(await page.locator('select[name="from"] option').count() >= 10, `${sys} 車站選單`);
+      const head = await page.locator('#res .section-title h2').textContent();
+      assert.match(head, /→/, `${sys} 標題有起訖`);
+      assert.ok(await page.locator('#res .train').count() >= 1, `${sys} 有班次`);
+      assert.equal(await page.locator('.error').count(), 0, sys);
+      await shot(page, `phone-rail-${sys}`);
+      const [a, b] = head.split('→').map((x) => x.trim());
+      await page.click('#swap');
+      await page.waitForFunction(([x, y]) => { const t = document.querySelector('#res .section-title h2')?.textContent || ''; return t.includes(`${y} → ${x}`) || t.includes(`${y}→${x}`); }, [a, b], { timeout: 15000 });
+      const from = await page.inputValue('select[name="from"]');
+      await page.selectOption('select[name="to"]', from);
+      await page.click('#f .btn');
+      await page.waitForSelector('#res :text("起訖站不可相同")');
+    });
+  }
+});
+
 // 生活服務（M10）：首頁 9 個格子都進得去、各自顯示對應卡片、無錯誤；發票卡片內對獎
-test('生活服務：首頁格子 → 服務頁卡片（捷運、天氣、空品、地震、藥局、垃圾車、油價、股市、發票）', async () => {
+test('生活服務：全部服務 → 服務頁卡片（捷運、天氣、空品、地震、藥局、垃圾車、油價、股市、發票）', async () => {
   const CASES = [['metro', 'metro'], ['weather', 'weather'], ['aqi', 'aqi'], ['quake', 'quake'], ['pharmacy', 'pharmacy'], ['garbage', 'garbage'], ['fuel', 'fuel'], ['stock', 'stock'], ['invoice', 'invoice']];
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('.grid .tile');
-    assert.equal(await page.locator('.grid .tile.soon').count(), 0, '首頁沒有「規劃中」的格子');
+    await page.click('.hs-all'); // 首頁「全部服務 ›」
+    await page.waitForSelector('#main a[href="#/s/weather"]');
     for (const [id, card] of CASES) {
-      await page.goto(`${base}/#/`);
-      await page.click(`a.tile[href="#/s/${id}"]`);
+      await page.goto(`${base}/#/services`);
+      await page.click(`#main a[href="#/s/${id}"]`);
       await page.waitForSelector(`.ab-card[data-card="${card}"]`, { timeout: 15000 });
       assert.equal(await page.locator('.error').count(), 0, id);
       await shot(page, `phone-service-${id}`);
@@ -589,9 +645,9 @@ test('選公車就盯到站（L-14）：想省錢 → 公車卡片聚焦上車�
     const card = page.locator('.results [data-card="bus-route"]');
     await card.waitFor();
     assert.equal(await card.locator('.ab-focus').count(), 1, '上車站大倒數');
-    assert.equal(await card.locator('.ab-stop.me').count(), 1, '標出你在這上車');
-    assert.match(await card.locator('.ab-stop.me').textContent(), /你在這上車/);
-    assert.match(await page.locator('.bubble.final .say').textContent(), /要我在(公車快到站|下一班快到)時提醒你嗎/);
+    assert.equal(await card.locator('.ab-stop.me').count(), 1, '標出您在這上車');
+    assert.match(await card.locator('.ab-stop.me').textContent(), /[你您]在這上車/);
+    assert.match(await page.locator('.bubble.final .say').textContent(), /要我在(公車快到站|下一班快到)時提醒[你您]嗎/);
     // 示範到站時間隨時間變化；之後的查詢固定成 15 分，提醒才不會一設定就到點（到點通知在 test/bus-follow.test.js 測）
     await page.route('**/api/v1/tools/bus_route_eta', async (route) => {
       const res = await route.fetch();
@@ -606,7 +662,7 @@ test('選公車就盯到站（L-14）：想省錢 → 公車卡片聚焦上車�
     assert.ok(!nextLabels.includes('307 到哪了？我在臺北車站'), '通用範例收起來');
     await card.getByRole('button', { name: '到站前 5 分提醒我' }).click();
     await card.locator('.ab-alert-on').waitFor();
-    assert.match(await card.locator('.ab-alert-on').textContent(), /到站前 5 分提醒你/);
+    assert.match(await card.locator('.ab-alert-on').textContent(), /到站前 5 分提醒[你您]/);
     assert.equal(await card.locator('.ab-map-btn, .ab-map3d').count(), 0, '問阿幫公車卡沒有地圖（改在公車頁看街景）');
     await shot(page, 'phone-agent-bus-follow');
     // 開公車頁：同一個上車站、同一個提醒
@@ -614,7 +670,7 @@ test('選公車就盯到站（L-14）：想省錢 → 公車卡片聚焦上車�
     await page.waitForSelector('.bus-focus');
     assert.match(page.url(), /#\/bus\/Taipei\/[^?]+\?stop=/);
     assert.equal(await page.locator('.timeline .me').count(), 1);
-    assert.match(await page.textContent('.bus-focus'), /已設定：到站前 5 分提醒你/);
+    assert.match(await page.textContent('.bus-focus'), /已設定：到站前 5 分提醒[你您]/);
     // 公車街景（Blender）：站名標籤＝上車站；說明有分鐘；站名不超出畫面
     const scene = page.locator('#scene .ab-scene3d');
     await scene.waitFor();
@@ -623,7 +679,7 @@ test('選公車就盯到站（L-14）：想省錢 → 公車卡片聚焦上車�
     assert.match(await scene.locator('.ab-scene-label.bus').textContent(), /\d+ 分|進站|即將/);
     const [sb, lb] = await Promise.all([scene.boundingBox(), scene.locator('.ab-scene-label.stop').boundingBox()]);
     assert.ok(lb.x >= sb.x && lb.x + lb.width <= sb.x + sb.width + 1, '站名在畫面內');
-    assert.match(await scene.getAttribute('aria-label'), new RegExp(`你在「${stopName.replace(/[()]/g, '\\$&')}」等車`));
+    assert.match(await scene.getAttribute('aria-label'), new RegExp(`您在「${stopName.replace(/[()]/g, '\\$&')}」等車`));
     await shot(page, 'phone-bus-follow-page');
     // 到點：阿幫說（浮動阿幫冒泡泡、讀屏念、也記在對話裡；通知權限另外）
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('abang:arrival', { detail: { text: '601 約 5 分後到「測試站」，該出門了！' } })));
@@ -658,14 +714,14 @@ const seedPicks = ({ mode, n }) => { // page.addInitScript 只傳函式原始碼
   try { if (!sessionStorage.getItem('habit-seeded')) { sessionStorage.setItem('habit-seeded', '1'); localStorage.setItem('abang.habits', JSON.stringify({ v: 2, on: true, picks: Array.from({ length: n }, (_, i) => ({ m: mode, t: Date.now() - (n - i) * 3600e3 })) })); } } catch { /* 無痕 */ }
 };
 
-test('阿幫問你：常搭捷運 → 問要不要優先推 → 好 →「你同意」chip 與加分；設定頁撤銷、關閉、清除', async () => {
+test('阿幫問您：常搭捷運 → 問要不要優先推 → 好 →「您同意」chip 與加分；設定頁撤銷、關閉、清除', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = recordBodies(page);
     const b1 = await askAbang(page, '從西門町去台北101', 1, bodies);
     assert.deepEqual(b1.userState, { habitAsk: { mode: 'metro', count: 6 } }, '沒同意之前不送比例，只說「可以問」');
     const ask = page.locator('.turn').last().locator('.ask');
     await ask.waitFor();
-    assert.equal(await ask.locator('.ask-q').textContent(), '我注意到你最近常搭捷運（6 次）。以後你沒說條件時，要我優先推捷運嗎？');
+    assert.equal(await ask.locator('.ask-q').textContent(), '我注意到您最近常搭捷運（6 次）。以後您沒說條件時，要我優先推捷運嗎？');
     assert.equal(await ask.getAttribute('role'), 'group');
     assert.match(await ask.locator('.ask-opt').first().textContent(), /^好 猜的$/, '最可能的選項在第一個、標「猜的」');
     const dg = page.locator('.decision').last();
@@ -674,10 +730,10 @@ test('阿幫問你：常搭捷運 → 問要不要優先推 → 好 →「你同
     assert.ok(await ask.evaluate((n) => n.nextElementSibling?.classList.contains('decision')), '問題在決策圖上方');
     await shotAsk(page, ask, 'phone-habit-ask.png');
     await ask.getByRole('button', { name: /^好/ }).click();
-    assert.match(await ask.locator('.ask-done').textContent(), /以後你沒說條件時，優先推捷運/);
-    assert.equal(await dg.locator('.dg-chip.src-habit').textContent(), '你同意：優先推捷運 ✕');
+    assert.match(await ask.locator('.ask-done').textContent(), /以後[你您]沒說條件時，優先推捷運/);
+    assert.equal(await dg.locator('.dg-chip.src-habit').textContent(), '您同意：優先推捷運 ✕');
     assert.match(await dg.getAttribute('data-best'), /^metro/, '同意後即時重算：捷運');
-    assert.match(await dg.locator('.dg-why').textContent(), /你想優先搭捷運/);
+    assert.match(await dg.locator('.dg-why').textContent(), /[你您]想優先搭捷運/);
     assert.equal(bodies.length, 1, '按了不呼叫伺服器');
     // 下一次：送同意的比例、不再問
     const b2 = await askAbang(page, '從西門町去台北101', 2, bodies);
@@ -689,7 +745,7 @@ test('阿幫問你：常搭捷運 → 問要不要優先推 → 好 →「你同
     // 點掉「你同意」：不看偏好重算
     await dg2.locator('.dg-chip.src-habit').click();
     assert.match(await dg2.getAttribute('data-best'), /^bus/);
-    assert.match(await dg2.locator('.dg-why').textContent(), /^不看你的偏好的話，/);
+    assert.match(await dg2.locator('.dg-why').textContent(), /^不看[你您]的偏好的話，/);
     // 設定頁：同意的列出來、可撤銷；開關與清除
     await page.goto(`${base}/#/settings`);
     await page.waitForSelector('#habit-status:not(:empty)');
@@ -713,16 +769,134 @@ test('阿幫問你：常搭捷運 → 問要不要優先推 → 好 →「你同
   }, { init: seedPicks, initArg: { mode: 'metro', n: 6 } });
 });
 
-test('阿幫問你：常叫車 → 問原因 → 常帶東西（不自動套用）→ 下次「這次也帶東西嗎？」→ 是 →「你說過：常帶東西」重算', async () => {
+test('阿幫動手做（ADR-0021）：行程卡片「加到行事曆」下載 .ics；還沒有行程時說「傳給我媽」請先排；有行程後問 →「分享行程」複製文字', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    const b0 = await askAbang(page, '傳給我媽', 1, bodies);
+    assert.deepEqual(b0.deviceActions, { can: ['addCalendar', 'share'], trip: false });
+    assert.match(await page.locator('.bubble.final').last().textContent(), /先告訴我要去哪裡/);
+    await askAbang(page, '從西門町去台北101', 2, bodies);
+    const dev = page.locator('.turn').last().locator('.card-slot', { has: page.locator('.ab-device-btn') });
+    await dev.waitFor();
+    assert.equal(await dev.locator('.ab-device-btn').count(), 2, '加到行事曆、分享');
+    assert.equal(await dev.locator('.ab-device-btn').first().evaluate((b) => b.parentElement.querySelector('.ab-btn') !== b), true, '跟導航在同一列（設計審查）');
+    const [dl] = await Promise.all([page.waitForEvent('download'), dev.getByRole('button', { name: '加到行事曆' }).click()]);
+    assert.equal(dl.suggestedFilename(), 'abang-trip.ics');
+    const ics = await readFile(await dl.path(), 'utf8');
+    assert.match(ics, /SUMMARY:去台北101（/);
+    assert.match(ics, /LOCATION:西門町/);
+    await dev.locator('.ab-device-status').waitFor();
+    assert.match(await dev.locator('.ab-device-status').textContent(), /已下載行事曆檔/);
+    await dev.scrollIntoViewIfNeeded();
+    await dev.screenshot({ path: new URL('phone-device-actions.png', SHOTS).pathname });
+    const b2 = await askAbang(page, '傳給我媽', 3, bodies);
+    assert.equal(b2.deviceActions.trip, true);
+    const ask = page.locator('.turn').last().locator('.ask');
+    await ask.waitFor();
+    assert.equal(await ask.locator('.ask-q').textContent(), '要把剛剛的行程分享出去嗎？');
+    await ask.getByRole('button', { name: '分享行程' }).click();
+    await page.waitForFunction(() => window.__copied);
+    assert.match(await page.evaluate(() => window.__copied), /^從西門町到台北101：坐.+（阿幫）\nhttps:\/\/www\.google\.com\/maps\/dir\//s);
+    await page.waitForFunction(() => /已複製/.test(document.querySelector('.agent-say:last-of-type')?.textContent || ''));
+    assert.equal(bodies.length, 3, '按了不呼叫伺服器');
+  }, { init: () => { window.open = () => null; Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t; } }, configurable: true }); } });
+});
+
+test('去政府辦事（M16-04a）：「換身分證要帶什麼」→ @辦事 → 辦事須知卡片（要帶什麼、官方說明、資料日期）', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '換身分證要帶什麼', 1, bodies);
+    const card = page.locator('.turn').last().locator('.ab-gov').first();
+    await card.waitFor();
+    assert.match(await card.locator('.ab-name').textContent(), /國民身分證初發、補發、換發/);
+    assert.ok(await card.locator('.ab-gov-docs li').count() >= 3, '要帶什麼條列');
+    assert.equal(await card.getByRole('button', { name: '官方說明' }).count(), 1);
+    assert.match(await card.locator('.ab-gov-note').textContent(), /資料 \d{4}-\d{2}-\d{2} 更新，以機關公告為準/);
+    assert.equal(await card.locator('.ab-gov-head').getAttribute('aria-expanded'), 'true', '第一項展開');
+    assert.match(await page.locator('.bubble.final').last().textContent(), /當日完成/);
+    await card.scrollIntoViewIfNeeded();
+    await page.locator('.turn').last().locator('.card-slot', { has: page.locator('.ab-gov') }).screenshot({ path: new URL('phone-gov-service.png', SHOTS).pathname });
+  }, { init: () => { window.open = () => null; } });
+});
+
+test('找戶政事務所（M16-04b）：「最近的戶政事務所在哪」→ 用位置找 → 今天是不是上班日、距離、電話、導航', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '最近的戶政事務所在哪', 1, bodies);
+    const slot = page.locator('.turn').last().locator('.card-slot', { has: page.locator('.ab-gov-day') });
+    await slot.waitFor();
+    assert.match(await slot.locator('.ab-gov-day').textContent(), /^今天 \d+\/\d+（.）(?:是上班日|放假)/);
+    assert.ok(await slot.locator('.ab-gov-office').count() >= 1);
+    assert.match(await slot.locator('.ab-gov-office .ab-name').first().textContent(), /戶政事務所/);
+    assert.equal(await slot.getByRole('button', { name: '導航' }).count() >= 1, true);
+    assert.match(await slot.locator('a[href^="tel:"]').first().getAttribute('href'), /^tel:\d{6,}$/);
+    assert.match(await page.locator('.bubble.final').last().textContent(), /最近的是.+戶政事務所/);
+    await slot.scrollIntoViewIfNeeded();
+    await slot.screenshot({ path: new URL('phone-gov-office.png', SHOTS).pathname });
+  }, { init: () => { window.open = () => null; } });
+});
+
+test('找有看診的診所：「附近有開的小兒科嗎」→ 用位置推估在哪一區 → 小兒科診所、登記時段、電話、地圖', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '附近有開的小兒科嗎', 1, bodies);
+    const slot = page.locator('.turn').last().locator('.card-slot', { has: page.locator('.ab-clinic') });
+    await slot.waitFor();
+    assert.ok(await slot.locator('.ab-clinic').count() >= 1);
+    assert.match(await slot.locator('.ab-body > .ab-sub').first().textContent(), /臨時休診不會反映，出門前先打電話/);
+    assert.match(await slot.locator('.ab-foot').textContent(), /119/);
+    assert.match(await slot.locator('.ab-clinic .ab-btn').first().getAttribute('aria-label'), /診所 地圖$/);
+    assert.match(await slot.locator('a[href^="tel:"]').first().getAttribute('href'), /^tel:\d{6,}$/);
+    assert.equal(await slot.getByRole('button', { name: '地圖' }).count() >= 1, true);
+    assert.match(await page.locator('.bubble.final').last().textContent(), /小兒科診所/);
+    await slot.scrollIntoViewIfNeeded();
+    await slot.screenshot({ path: new URL('phone-clinic.png', SHOTS).pathname });
+  }, { init: () => { window.open = () => null; } });
+});
+
+test('護照現場等待人數（M16-04c）：「現在去辦護照人多嗎」→ 各據點人數、網路預約按鈕', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '現在去辦護照人多嗎', 1, bodies);
+    const slot = page.locator('.turn').last().locator('.card-slot', { has: page.locator('.ab-pw-office') });
+    await slot.waitFor();
+    assert.ok(await slot.locator('.ab-pw-office').count() >= 3);
+    assert.match(await slot.locator('.ab-pw-office .ab-name').first().textContent(), /領務局（臺北）/);
+    assert.equal(await slot.getByRole('button', { name: '網路預約' }).count(), 1);
+    assert.match(await page.locator('.bubble.final').last().textContent(), /人在等/);
+    await slot.scrollIntoViewIfNeeded();
+    await slot.screenshot({ path: new URL('phone-passport-wait.png', SHOTS).pathname });
+  }, { init: () => { window.open = () => null; } });
+});
+
+test('官方入口（M16-04d）：「我想查有沒有罰單」→ 監理服務網入口；按了先確認才開（L2）', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '我想查有沒有罰單', 1, bodies);
+    const slot = page.locator('.turn').last().locator('.card-slot', { has: page.locator('.ab-gov-office') });
+    await slot.waitFor();
+    assert.match(await slot.locator('.ab-name').first().textContent(), /交通罰單查詢與繳納/);
+    assert.match(await slot.locator('.ab-gov-note').textContent(), /不要點簡訊/);
+    let asked = '';
+    page.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+    await slot.getByRole('button', { name: '開監理服務網' }).click();
+    assert.match(asked, /要開啟「監理服務網」官方網站嗎/);
+    assert.equal(await page.evaluate(() => window.__opened || null), null, '按取消就不開');
+    await slot.scrollIntoViewIfNeeded();
+    await slot.screenshot({ path: new URL('phone-gov-links.png', SHOTS).pathname });
+  }, { init: () => { window.open = (u) => { window.__opened = u; return null; }; } });
+});
+
+test('阿幫問您：常叫車 → 問原因 → 常帶東西（不自動套用）→ 下次「這次也帶東西嗎？」→ 是 →「您說過：常帶東西」重算', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = recordBodies(page);
     await askAbang(page, '從西門町去台北101', 1, bodies);
     const ask = page.locator('.turn').last().locator('.ask');
     await ask.waitFor();
-    assert.equal(await ask.locator('.ask-q').textContent(), '你常叫車（5 次），通常是因為？');
+    assert.equal(await ask.locator('.ask-q').textContent(), '您常叫車（5 次），通常是因為？');
     assert.deepEqual(await ask.locator('.ask-opt').allTextContents(), ['趕時間', '常帶東西', '不想走路', '就是喜歡叫車', '不一定']);
     await ask.getByRole('button', { name: '常帶東西' }).click();
-    assert.match(await ask.locator('.ask-done').textContent(), /會影響建議時，我會先問你/);
+    assert.match(await ask.locator('.ask-done').textContent(), /會影響建議時，我會先問[你您]/);
     const dg = page.locator('.decision').last();
     assert.equal(await dg.locator('.dg-chip.src-usual').count(), 0, '不自動套用');
     assert.match(await dg.getAttribute('data-best'), /^bus/);
@@ -730,35 +904,35 @@ test('阿幫問你：常叫車 → 問原因 → 常帶東西（不自動套用�
     assert.deepEqual(b2.userState.usual, ['luggage']);
     const dg2 = page.locator('.decision').last();
     await dg2.locator('.dg-svg').waitFor();
-    assert.equal(await dg2.locator('.dg-chip.src-usual').count(), 0, '沒點「是」之前不出現「你說過」');
+    assert.equal(await dg2.locator('.dg-chip.src-usual').count(), 0, '沒點「是」之前不出現「您說過」');
     assert.match(await dg2.getAttribute('data-best'), /^bus/);
     const ask2 = page.locator('.turn').last().locator('.ask');
     await ask2.waitFor();
     assert.equal(await ask2.locator('.ask-q').textContent(), '這次也帶東西嗎？');
     assert.match(await ask2.locator('.ask-opt').first().textContent(), /^是 猜的$/);
-    assert.match(await ask2.locator('.ask-why').textContent(), /你說過常帶東西；是的話改推叫車/);
+    assert.match(await ask2.locator('.ask-why').textContent(), /[你您]說過常帶東西；是的話改推叫車/);
     await shotAsk(page, ask2, 'phone-usual-ask.png');
     await ask2.getByRole('button', { name: /^是/ }).click();
-    assert.equal(await dg2.locator('.dg-chip.src-usual').textContent(), '你說過：常帶東西 ✕');
+    assert.equal(await dg2.locator('.dg-chip.src-usual').textContent(), '您說過：常帶東西 ✕');
     assert.equal(await dg2.getAttribute('data-best'), 'ridehail');
     assert.equal(bodies.length, 2, '按了不呼叫伺服器');
   }, { init: seedPicks, initArg: { mode: 'ridehail', n: 5 } });
 });
 
-test('阿幫問你：關鍵因子「叫車快 5 分但多 270 元，你趕時間嗎？」→ 趕 → 即時重算成叫車；同一段 24 小時內不再問；直接打「沒有」也是回答', async () => {
+test('阿幫問您：關鍵因子「叫車快 5 分但多 270 元，您趕時間嗎？」→ 趕 → 即時重算成叫車；同一段 24 小時內不再問；直接打「沒有」也是回答', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = recordBodies(page);
     await askAbang(page, '從西門町去台北101', 1, bodies);
     const ask = page.locator('.turn').last().locator('.ask');
     await ask.waitFor();
-    assert.equal(await ask.locator('.ask-q').textContent(), '叫車（Uber）快 5 分但多 270 元，你趕時間嗎？');
+    assert.equal(await ask.locator('.ask-q').textContent(), '叫車（Uber）快 5 分但多 270 元，您趕時間嗎？');
     assert.equal(await ask.locator('.ask-q').getAttribute('aria-live'), 'polite', '讀屏念問句');
     await shotAsk(page, ask, 'phone-key-question.png');
     const dg = page.locator('.decision').last();
     assert.match(await dg.getAttribute('data-best'), /^bus/);
     await ask.getByRole('button', { name: '趕', exact: true }).click();
     assert.equal(await dg.getAttribute('data-best'), 'ridehail');
-    assert.equal(await dg.locator('.dg-chip.on', { hasText: '你選的：趕時間' }).count(), 1);
+    assert.equal(await dg.locator('.dg-chip.on', { hasText: '您選的：趕時間' }).count(), 1);
     assert.equal(await ask.locator('.ask-done').evaluate((n) => n === document.activeElement), true, '焦點留在結果句');
     assert.equal(bodies.length, 1);
     // 同一段起訖、同一題：24 小時內不再問（手機只存雜湊）
@@ -785,26 +959,26 @@ test('阿幫問你：關鍵因子「叫車快 5 分但多 270 元，你趕時間
   });
 });
 
-test('阿幫問你（PM Q 情境）：只說「高鐵」→ 問要查什麼（不列功能清單）→ 票價 → 問到哪一站 → 直接打「台中」＝按那一個 → 用離你最近的站算', async () => {
+test('阿幫問您（PM Q 情境）：只說「高鐵」→ 問要查什麼（不列功能清單）→ 票價 → 問到哪一站 → 直接打「台中」＝按那一個 → 用離您最近的站算', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = recordBodies(page);
     await askAbang(page, '高鐵', 1, bodies);
     const ask = page.locator('.turn').last().locator('.ask');
     await ask.waitFor();
     assert.equal(await ask.locator('.ask-q').textContent(), '要查高鐵的什麼？');
-    assert.doesNotMatch(await page.locator('.bubble.final').last().textContent(), /我可以幫你查交通/);
+    assert.doesNotMatch(await page.locator('.bubble.final').last().textContent(), /我可以幫[你您]查交通/);
     await ask.getByRole('button', { name: '票價', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length === 2, null, { timeout: 20000 });
     assert.equal(bodies.at(-1).messages.at(-1).content, '高鐵票價', '按了選項：送出完整的一句');
     const ask2 = page.locator('.turn').last().locator('.ask');
     await ask2.waitFor();
-    assert.equal(await ask2.locator('.ask-q').textContent(), '你要去哪一站？');
+    assert.equal(await ask2.locator('.ask-q').textContent(), '您要去哪一站？');
     await page.waitForFunction(() => !document.querySelector('.chat-send')?.disabled);
     await page.fill('.chat-input', '台中');
     await page.press('.chat-input', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length === 3, null, { timeout: 20000 });
     assert.equal(bodies.filter((b) => !b.clientToolResults).at(-1).messages.at(-1).content, '高鐵到台中多少錢', '打的字對到選項：送出選項的完整一句');
-    assert.match(await page.locator('.bubble.final').last().textContent(), /離你最近的高鐵站「台北」/, '有定位：用最近的站，不猜、不問');
+    assert.match(await page.locator('.bubble.final').last().textContent(), /離[你您]最近的高鐵站「台北」/, '有定位：用最近的站，不猜、不問');
   });
 });
 
@@ -918,26 +1092,32 @@ test('Android 返回：高鐵頁 → 首頁 → 離開 App', async () => {
     };
   };
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('a.tile[href="#/rail/thsr"]');
-    await page.click('a.tile[href="#/rail/thsr"]');
+    await page.click('.hs-all'); // 首頁「全部服務」
+    await page.waitForSelector('#main a[href="#/rail/thsr"]');
+    await page.click('#main a[href="#/rail/thsr"]');
     await page.waitForFunction(() => location.hash === '#/rail/thsr');
+    await page.evaluate(() => window.__back({ canGoBack: true }));
+    await page.waitForFunction(() => location.hash === '#/services');
     await page.evaluate(() => window.__back({ canGoBack: true }));
     await page.waitForFunction(() => location.hash === '#/' || location.hash === '');
     // 分頁本身（服務、我的、問阿幫）：回首頁，不走分頁之間的歷史
-    for (const tab of ['services', 'me', 'reminders']) {
-      await page.click(`.tabbar [data-tab="${tab}"]`);
-      await page.waitForFunction((t) => location.hash === `#/${t}`, tab);
-    }
+    // 總覽頁也一樣：有上一頁回上一頁（不寫死回首頁，第十九輪），沒有才回首頁
+    await page.click('.hs-all');
+    await page.waitForFunction(() => location.hash === '#/services');
+    await page.evaluate(() => { location.hash = '#/reminders'; });
+    await page.waitForSelector('.rem-how, .rem-row');
     await page.evaluate(() => window.__back({ canGoBack: true }));
+    await page.waitForFunction(() => location.hash === '#/services');
+    await page.evaluate(() => window.__back({ canGoBack: false }));
     await page.waitForFunction(() => location.hash === '#/');
     assert.deepEqual(await page.evaluate(() => window.__capCalls), [], '還沒離開');
     // 底部對話開著：先收面板
-    await page.goto(`${base}/#/services`);
+    await page.goto(`${base}/#/s/weather`);
     await page.click('#abang-fab');
     await page.waitForSelector('#abang-sheet[open]');
     await page.evaluate(() => window.__back({ canGoBack: true }));
     await page.waitForFunction(() => !document.getElementById('abang-sheet').open);
-    assert.equal(await page.evaluate(() => location.hash), '#/services');
+    assert.equal(await page.evaluate(() => location.hash), '#/s/weather');
     await page.evaluate(() => window.__back({ canGoBack: true }));
     await page.waitForFunction(() => location.hash === '#/');
     // 首頁：有上一頁也離開 App
@@ -972,7 +1152,7 @@ test('裝置端 AI：deviceJudge 跟著請求送出、說明來源；外掛失�
         assert.equal(await page.locator('.device-line').count(), 0, '外掛失敗：回答上方不說');
       } else {
         assert.deepEqual(bodies[0].deviceJudge, { intent: 'aqi', states: [], engine: 'apple' });
-        assert.deepEqual(await page.locator('.device-line').allTextContents(), ['阿幫先在手機上用 Apple Intelligence 聽懂你要做什麼。'], '一輪只說一次（在回答上方）');
+        assert.deepEqual(await page.locator('.device-line').allTextContents(), ['阿幫先在手機上用 Apple Intelligence 聽懂您要做什麼。'], '一輪只說一次（在回答上方）');
         assert.doesNotMatch(await page.textContent('.agent-mode'), /Apple Intelligence/, '頁底不重複');
         // 英文提問：那一行跟著用英文
         await page.fill('.chat-form input', 'How is the air today');
@@ -986,20 +1166,21 @@ test('裝置端 AI：deviceJudge 跟著請求送出、說明來源；外掛失�
   }
 });
 
-// 手機鍵盤打開時收起底部分頁列（iOS 鍵盤彈出時分頁列會浮在鍵盤上方）：可見高度變矮＋在打字；鍵盤收起恢復
-test('手機：鍵盤打開時收起分頁列', async () => {
-  await withPage(DEVICES.phone, '#/agent', async (page) => {
-    await page.waitForSelector('.chat-form input');
+// 手機鍵盤打開時收起輸入列上方的提示列（iOS 鍵盤彈出時會浮在鍵盤上方）：可見高度變矮＋在打字；鍵盤收起恢復
+test('手機：鍵盤打開時收起輸入列上方的提示列（輸入列本身留著）', async () => {
+  await withPage(DEVICES.phone, '#/services', async (page) => {
+    await page.waitForSelector('#sd-form input');
     const full = page.viewportSize();
-    assert.ok(await page.locator('.tabbar').isVisible());
-    await page.focus('.chat-form input');
-    assert.ok(await page.locator('.tabbar').isVisible(), '只有焦點、沒有鍵盤：不收（避免點按鈕時版面跳動）');
+    assert.ok(await page.locator('#sd-asks').isVisible());
+    await page.focus('#sd-form input');
+    assert.ok(await page.locator('#sd-asks').isVisible(), '只有焦點、沒有鍵盤：不收（避免點按鈕時版面跳動）');
     await page.setViewportSize({ width: full.width, height: Math.round(full.height * 0.55) }); // 模擬鍵盤佔掉下半部
     await page.waitForFunction(() => document.documentElement.classList.contains('kb-open'));
-    assert.equal(await page.locator('.tabbar').isVisible(), false);
+    assert.equal(await page.locator('#sd-asks').isVisible(), false);
+    assert.ok(await page.locator('#sd-form').isVisible(), '輸入列留著');
     await page.setViewportSize(full);
     await page.waitForFunction(() => !document.documentElement.classList.contains('kb-open'));
-    assert.ok(await page.locator('.tabbar').isVisible());
+    assert.ok(await page.locator('#sd-asks').isVisible());
   });
 });
 
@@ -1027,7 +1208,7 @@ test('問阿幫：接著說「不要叫車」→ 排除叫車重算', async () =
     assert.equal(await turn.locator('.msg.error').count(), 0);
     assert.match(await turn.textContent(), /沿用：西門町 → 台北101｜改：不要叫車/, '第一句說清楚沿用什麼、改了什麼');
     assert.equal(await turn.locator('.dg-opt.avoided').count(), 1, '叫車標「不要」（灰色、不劃線）');
-    assert.match(await turn.locator('.dg-opt.avoided').getAttribute('aria-label'), /已排除：你說不要叫車/);
+    assert.match(await turn.locator('.dg-opt.avoided').getAttribute('aria-label'), /已排除：[你您]說不要叫車/);
     assert.doesNotMatch(await turn.locator('.bubble.final .say').textContent(), /選「叫車/);
     await shot(page, 'phone-agent-avoid');
   });
@@ -1097,14 +1278,14 @@ test('下車提醒：選下車站、進行中、取消', async () => {
     const far = options.at(-1); // 選最遠的站（太近的站設定當下就會提醒並結束）
     await page.selectOption('#alight-dest', far);
     await page.click('.bus-focus .alight .btn');
-    await page.waitForFunction((d) => document.querySelector('.bus-focus .alight .ok')?.textContent.includes(`快到「${d}」前約 2 分提醒你`), far);
+    await page.waitForFunction((d) => document.querySelector('.bus-focus .alight .ok')?.textContent.includes(`快到「${d}」前約 2 分提醒您`), far);
     await shot(page, 'phone-alight');
     // 行程中模式：坐車中大字是到下車站還要多久、時間軸標下車站、不再給到站提醒按鈕
     assert.match(await page.textContent('.bus-focus.riding .sub'), /坐車中・從「敦化市場」上車|車快到「敦化市場」了，上車後開始算/); // 示範資料車剛好要進站時：還沒上車
     assert.match(await page.textContent('.bus-focus.riding .big'), new RegExp(`(約 \\d+ 分到|快到)「${far}」`));
     assert.equal(await page.locator('.bus-focus [data-min]').count(), 0, '坐車中不給到站提醒');
     assert.match(await page.locator('.timeline .me-tag.off').locator('..').textContent(), new RegExp(far));
-    assert.match(await page.getAttribute('.ab-scene3d', 'aria-label'), new RegExp(`你在車上，在「${far}」下車`));
+    assert.match(await page.getAttribute('.ab-scene3d', 'aria-label'), new RegExp(`您在車上，在「${far}」下車`));
     assert.equal(await page.locator('#tripbar').isHidden(), true, '在這條路線的公車頁不顯示進行中列');
     // 到首頁：上方有進行中列，點了回到公車頁
     await page.goto(`${base}/#/`);
@@ -1121,6 +1302,22 @@ test('下車提醒：選下車站、進行中、取消', async () => {
 });
 
 // S12g 公車頁英文：觀光客從英文對話「Open bus page」來（lang=en）：阿幫自己寫的字全英文，站名、路線名照原文；提醒也用英文
+test('公車頁：您常坐的（記得的上車站直接看到站）、您附近的站牌（最近一站的下幾班、標出常坐路線）', async () => {
+  await withPage(DEVICES.phone, '#/bus', async (page) => {
+    await page.waitForSelector('.bus-picks .eta');
+    const first = page.locator('.bus-picks a').first();
+    assert.match(await first.textContent(), /307[\s\S]*查過 3 次[\s\S]*敦化市場/);
+    assert.match(await first.getAttribute('href'), /#\/bus\/Taipei\/307\?stop=/, '點進去直接是那一站');
+    await page.waitForSelector('#near .bus-near-top');
+    assert.match(await page.textContent('#near .bus-near-top'), /走路約 \d+ 分/);
+    assert.equal(await page.locator('#near-go').count(), 0, '已經允許定位：不用再按');
+    await page.fill('[name=q]', '30');
+    await page.click('#f .btn');
+    await page.waitForSelector('#res .card.list a');
+    assert.equal(await page.locator('#picks').isVisible(), false, '搜尋時收起建議');
+  }, { init: () => { try { localStorage.setItem('pref:bus:recent', JSON.stringify([{ city: 'Taipei', route: '307', stop: '敦化市場', dir: 0, n: 3 }])); } catch { /* 無痕 */ } } });
+});
+
 test('公車頁英文：標題、到站、提醒、下車提醒都是英文', async () => {
   await withPage(DEVICES.phone, '#/bus/Taipei/307?stop=%E6%95%A6%E5%8C%96%E5%B8%82%E5%A0%B4&dir=0&lang=en', async (page) => {
     await page.waitForSelector('.bus-focus .alight select');
@@ -1128,10 +1325,8 @@ test('公車頁英文：標題、到站、提醒、下車提醒都是英文', as
     assert.equal(await page.textContent('#title'), 'Bus 307');
     await page.waitForSelector('#banner .demo-banner');
     assert.equal(await page.textContent('#banner'), 'Demo mode: all data here is sample data, not live.', '頂端示範說明也用英文');
-    // 外殼也跟著英文（分頁列、返回、浮動阿幫、底部對話面板；<html lang> 讓讀屏念對）
+    // 外殼也跟著英文（返回、浮動阿幫、底部對話面板；<html lang> 讓讀屏念對）
     assert.equal(await page.getAttribute('html', 'lang'), 'en');
-    assert.deepEqual(await page.locator('.tabbar [data-shell^="tab."]').allTextContents(), ['Home', 'Services', 'Ask Abang', 'Reminders', 'Me']);
-    assert.equal(await page.getAttribute('.tabbar nav', 'aria-label'), 'Main tabs');
     assert.equal(await page.getAttribute('#back', 'aria-label'), 'Back');
     assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), 'Ask Abang');
     assert.equal(await page.textContent('#abang-sheet-title'), 'Ask Abang');
@@ -1153,7 +1348,7 @@ test('公車頁英文：標題、到站、提醒、下車提醒都是英文', as
       for (const n of [...names].sort((a, b) => b.length - a.length)) text = text.split(n).join('');
       return text;
     });
-    for (const zh of ['到站前', '提醒我', '更新於', '點站名', '點其他', '上車站', '你在這', '即將', '進站', '坐車中', '尚未發車', '設為', '公車在這', '要在哪一站下車', '等車', '還有']) assert.ok(!ui.includes(zh), `不該有「${zh}」`);
+    for (const zh of ['到站前', '提醒我', '更新於', '點站名', '點其他', '上車站', '您在這', '即將', '進站', '坐車中', '尚未發車', '設為', '公車在這', '要在哪一站下車', '等車', '還有']) assert.ok(!ui.includes(zh), `不該有「${zh}」`);
     await shot(page, 'phone-bus-en');
     // 到站提醒（有車要來時）：英文
     const alert = page.locator('.bus-focus [data-min="3"]');
@@ -1185,7 +1380,6 @@ test('公車頁英文：標題、到站、提醒、下車提醒都是英文', as
     // 回到首頁（沒帶 lang）：外殼恢復中文
     await page.evaluate(() => { location.hash = '#/'; });
     await page.waitForFunction(() => document.documentElement.lang === 'zh-Hant-TW');
-    assert.deepEqual(await page.locator('.tabbar [data-shell^="tab."]').allTextContents(), ['首頁', '服務', '問阿幫', '提醒', '我的']);
     assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), '問阿幫');
     assert.equal(await page.textContent('#abang-sheet-title'), '問阿幫');
     assert.equal(await page.textContent('#skip'), '跳到主要內容');
@@ -1195,20 +1389,15 @@ test('公車頁英文：標題、到站、提醒、下車提醒都是英文', as
 // 阿幫常駐（2026-11-21 Austin：跳去看公車動態，對話不能不見）：換頁回來對話原樣；浮動阿幫拉出同一段對話；提醒由阿幫說
 test('阿幫常駐：開公車頁再回來對話還在、浮動阿幫拉出同一段對話、提醒泡泡', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
-    // 中央「問阿幫」鍵取代浮動阿幫：在問阿幫頁是目前這一頁，點了回到輸入框（不開面板）
-    assert.equal(await page.locator('.abang-fab').count(), 0, '沒有另一個浮動按鈕');
-    assert.equal(await page.getAttribute('#abang-fab', 'aria-current'), 'page');
-    assert.equal(await page.getAttribute('#abang-fab', 'aria-haspopup'), 'false');
-    await page.click('#abang-fab');
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('chat-input')), true, '回到輸入框');
-    assert.equal(await page.evaluate(() => document.getElementById('abang-sheet').open), false);
+    // 問阿幫頁有自己的輸入區：不放浮動鍵（ADR-0023 頁面矩陣）
+    assert.equal(await page.locator('#abang-fab').isVisible(), false);
     await page.fill('.chat-form input', '307 到哪了？我在臺北車站');
     await page.press('.chat-form input', 'Enter');
     await page.waitForSelector('.bubble.final', { timeout: 20000 });
     const answer = await page.locator('.bubble.final .say').textContent();
     await page.locator('.results [data-card="bus-route"]').getByRole('button', { name: '開公車頁看動態' }).click();
     await page.waitForSelector('.bus-focus');
-    // 其他頁面：中央鍵（有對話的小點），點了拉出同一段對話，背後還是公車頁
+    // 其他頁面：浮動鍵（有對話的小點），點了拉出同一段對話，背後還是公車頁
     await page.waitForSelector('#abang-fab.has-chat');
     await page.click('#abang-fab');
     await page.waitForSelector('#abang-sheet[open] .bubble.final');
@@ -1219,12 +1408,12 @@ test('阿幫常駐：開公車頁再回來對話還在、浮動阿幫拉出同�
     await shot(page, 'phone-abang-sheet');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('abang-sheet').open);
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'abang-fab', '收起後焦點回到中央鍵');
-    // 提醒：中央鍵上方冒泡泡、鍵上亮「有話跟你說」，也記在對話裡；點「改其他方式」打開對話並問阿幫
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'abang-fab', '收起後焦點回到浮動鍵');
+    // 提醒：浮動鍵上方冒泡泡、鍵上亮「有話跟你說」，也記在對話裡；點「改其他方式」打開對話並問阿幫
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('abang:arrival-stuck', { detail: { routeName: '307', stop: 'x', reason: 'late', ask: '不要坐公車了，改別的方式' } })));
     await page.waitForSelector('#abang-bubble:not([hidden])');
-    assert.match(await page.textContent('#abang-bubble'), /307 一直沒來，要我幫你改其他方式嗎？/);
-    assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), '問阿幫（阿幫有話跟你說）');
+    assert.match(await page.textContent('#abang-bubble'), /307 一直沒來，要我幫[你您]改其他方式嗎？/);
+    assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), '問阿幫（阿幫有話跟您說）');
     assert.match(await page.getAttribute('#abang-fab', 'class'), /unread/);
     await shot(page, 'phone-abang-bubble');
     await page.click('#abang-bubble button:has-text("改其他方式")');
@@ -1307,8 +1496,8 @@ test('小巧思第二批：捷運路線色、YouBike 比例條、最近查過的
     await page.goto(`${base}/#/bus/Taipei/307`);
     await page.waitForSelector('.timeline');
     await page.goto(`${base}/#/bus`);
-    await page.waitForSelector('.chips.recent a.chip');
-    assert.match(await page.textContent('.chips.recent'), /307\s*臺北/);
+    await page.waitForSelector('.bus-picks a'); // 最近查過的路線排進「您常坐的」（2026-11-29）
+    assert.match(await page.textContent('.bus-picks'), /307\s*最近查過・臺北/);
     await shot(page, 'phone-bus-recent');
   });
 });
@@ -1360,13 +1549,13 @@ test('公車街景：公車往站牌開、不往回跳', async () => {
 });
 
 // 首頁格子點進去（Austin：每個項目點進去都要有美美的動畫與圖示）：頁首有同色立體圖示、一句說明、資料來源；圖示從格子飛進來
-test('首頁格子：點進去有頁首（圖示、說明、資料來源、各自的動作）', async () => {
+test('服務點進去有頁首（圖示、說明、資料來源、各自的動作）', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const want = { '#/s/weather': ['ph-weather', '要不要帶傘、穿多少', '中央氣象署'], '#/s/quake': ['ph-quake', '剛剛是不是地震了', '中央氣象署'], '#/nearby': ['ph-nearby', '身邊有哪些公車站', null], '#/rail/thsr': ['ph-thsr', '下一班高鐵幾點、多少錢', null], '#/s/stock': ['ph-stock', '查個股，看今天收多少', '證交所'] }; // null：精簡頁首（不顯示資料來源）
     for (const [href, [cls, lead, src]] of Object.entries(want)) {
-      await page.goto(`${base}/#/`);
-      await page.click(`a.tile[href="${href}"]`);
+      await page.goto(`${base}/#/services`); // 首頁「全部服務」：每個服務點進去有頁首
+      await page.click(`#main a[href="${href}"]`);
       await page.waitForSelector(`#pagehero .page-hero.${cls}`);
       assert.equal(await page.textContent('#pagehero .ph-lead'), lead);
       if (src) assert.match(await page.textContent('#pagehero .ph-src'), new RegExp(src));
@@ -1442,7 +1631,7 @@ test('英文提問：卡片用英文標籤', async () => {
     // S12d：資料裡的中文（空品狀態、你的位置）走字典；小幫手回報英文
     const aqi = page.locator('[data-card="aqi"] .ab-aqi strong').first();
     if (await aqi.count()) assert.doesNotMatch(await aqi.textContent(), /[一-鿿]/);
-    assert.doesNotMatch(await card.locator('.ab-title').textContent(), /你的位置/);
+    assert.doesNotMatch(await card.locator('.ab-title').textContent(), /[你您]的位置/);
     const says = await page.locator('.thread .bubble.tool .say').allTextContents();
     assert.ok(says.some((x) => /Compared \d+ options/.test(x)), says.join('|'));
     assert.doesNotMatch(await page.locator('.bubble.final').last().textContent(), /in Chinese for now/);
@@ -1454,19 +1643,20 @@ test('英文提問：卡片用英文標籤', async () => {
     assert.doesNotMatch(await page.locator('.decision .dg-step').first().textContent(), /[一-鿿]/);
     const chips = await page.locator('.suggest .chip').allTextContents();
     assert.ok(chips.length && chips.every((c) => !/[一-鿿]/.test(c)), chips.join('|'));
+    // 設計第二輪：送出鍵、起點說明、由誰回答也是英文
+    assert.equal(await page.textContent('.chat-send'), 'Send');
+    assert.doesNotMatch(await page.textContent('.here-hint'), /[一-鿿]/);
+    assert.match(await page.textContent('.agent-mode'), /^Demo mode/);
     await shot(page, 'phone-agent-english');
     // 最近一輪是英文：外殼也英文（S12g）；整頁 lang 不變（上面還有中文對話），外殼元素標 lang="en"
     assert.equal(await page.getAttribute('html', 'lang'), 'zh-Hant-TW');
-    assert.equal(await page.locator('.tabbar [data-shell="tab.home"]').getAttribute('lang'), 'en');
     assert.equal(await page.textContent('#title'), 'Ask Abang');
-    assert.deepEqual(await page.locator('.tabbar [data-shell^="tab."]').allTextContents(), ['Home', 'Services', 'Ask Abang', 'Reminders', 'Me']);
     await page.fill('.chat-form input', '去西門町');
     await page.press('.chat-form input', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length >= 2, null, { timeout: 20000 });
     assert.equal(await page.locator('[data-card="trip"]').last().getAttribute('lang'), null, '中文提問回到中文卡片');
     assert.equal(await page.getAttribute('html', 'lang'), 'zh-Hant-TW', '中文提問：外殼回中文');
     assert.equal(await page.textContent('#title'), '問阿幫');
-    assert.deepEqual(await page.locator('.tabbar [data-shell^="tab."]').allTextContents(), ['首頁', '服務', '問阿幫', '提醒', '我的']);
   });
 });
 
@@ -1508,8 +1698,8 @@ test('公車街景與天氣卡日夜', async () => {
       res.day = wx('2026-11-21T02:00:00Z');
       return res;
     });
-    assert.match(out.farLabel, /307・還有 3 站・5 分；你在「西門」等車/);
-    assert.match(out.nearLabel, /就在你這站/);
+    assert.match(out.farLabel, /307・還有 3 站・5 分；[你您]在「西門」等車/);
+    assert.match(out.nearLabel, /就在[你您]這站/);
     assert.match(out.nearCls, /near/);
     assert.ok(out.nearX > out.farX, '近的公車比遠的更靠右（靠近站牌）');
     assert.equal(out.noneBus, 0, '推估不出還有幾站：不畫公車');
@@ -1558,18 +1748,18 @@ test('公車街景：遠近、時段、等車的人、開走與沿用', async ()
     assert.equal(out.dayFar.passed, 0);
     assert.equal(out.dayNear.open, true, '到站開門');
     assert.equal(out.dayNear.people, 0, '減少動態：直接畫上車後（沒有人在等）');
-    assert.match(out.dayNear.halo, /\bon\b/, '你這站的站牌亮起來');
+    assert.match(out.dayNear.halo, /\bon\b/, '您這站的站牌亮起來');
     assert.equal(out.dayNear.passed, 2, '中間的站都開過了');
     assert.match(out.nightFar.cls, /\bnight\b/);
     assert.deepEqual(out.nightFar.marks, ['還有 1 站', '還有 2 站']);
     assert.ok(out.nightFar.glow >= 2, '夜晚路燈亮');
-    assert.match(out.nightNear.label, /307・就在你這站・進站中；你在「市府」等車/);
+    assert.match(out.nightNear.label, /307・就在[你您]這站・進站中；[你您]在「市府」等車/);
     assert.equal(out.empty.bus, 0);
     assert.equal(out.empty.note, '目前路上沒有這班車');
-    assert.match(out.empty.label, /307・末班已過；你在「敦化市場」等車；目前路上沒有這班車/);
+    assert.match(out.empty.label, /307・末班已過；[你您]在「敦化市場」等車；目前路上沒有這班車/);
     assert.ok(out.empty.people >= 1);
     assert.deepEqual(out.en.marks, ['1 stop']);
-    assert.equal(out.en.you, 'You', '坐車中：車上標你');
+    assert.equal(out.en.you, 'You', '坐車中：車上標您');
     assert.match(out.en.label, /^307 · 1 stop away · 3 min\. You're on the bus, getting off at 市府$/);
     assert.equal(out.reuse, true, '同一個 state 沿用同一個街景');
     assert.equal(out.buses, 1);
@@ -1649,7 +1839,7 @@ test('離線：顯示上次存下的資料與時間、連回來恢復', async ()
     await page.goto(`${base}/#/bus/Taipei/307`);
     await page.waitForSelector('.timeline .title');
     await page.goto(`${base}/#/`);
-    await page.waitForSelector('.tabbar');
+    await page.waitForSelector('#hs-card');
     await ctx.setOffline(true);
     await page.evaluate(() => { location.hash = '#/bus/Taipei/307'; });
     await page.waitForSelector('.timeline .title');
@@ -1677,7 +1867,7 @@ test('首次使用引導：要權限、失敗說原因、看過不再顯示、�
     const dlg = page.locator('dialog.onboard[open]');
     await dlg.waitFor();
     assert.match(await dlg.locator('h2').textContent(), /我是阿幫/);
-    assert.match(await dlg.locator('.onboard-step').textContent(), /共 2 步/, '網頁版不在這裡要通知');
+    assert.match(await dlg.locator('.onboard-step').textContent(), /共 3 步/, '網頁版不在這裡要通知（介紹、定位、預設地區）');
     await shot(page, 'phone-onboarding');
     await dlg.getByRole('button', { name: '下一步' }).click();
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'onboard-title', '換步驟時焦點在標題');
@@ -1685,10 +1875,24 @@ test('首次使用引導：要權限、失敗說原因、看過不再顯示、�
     await page.waitForFunction(() => /沒拿到位置/.test(document.querySelector('.onboard-status')?.textContent || ''));
     assert.doesNotMatch(await page.textContent('.onboard-status'), /再試一次/, '引導沒有重試按鈕，不說再試一次（S1c）');
     assert.match(await page.textContent('.onboard-status'), /網站設定.+直接打地點/);
+    assert.match(await dlg.locator('#onboard-body').textContent(), /下一步選一個預設地區/, '定位那步預告下一步');
+    await dlg.getByRole('button', { name: '下一步' }).click();
+    // 預設地區（T-HOMEAREA）：縣市＋區兩層選單，選好才能儲存；沒開定位時先用這一區
+    assert.equal(await dlg.locator('h2').textContent(), '沒開定位也能用');
+    await dlg.locator('.area-county option', { hasText: '臺北市' }).waitFor({ state: 'attached' });
+    assert.equal(await dlg.getByRole('button', { name: '儲存' }).isDisabled(), true, '還沒選區不能儲存');
+    assert.equal(await dlg.locator('.area-town option').first().textContent(), '先選縣市', '還沒選縣市：區的選單說要先選縣市（首次使用巡檢）');
+    assert.equal(await dlg.getByRole('button', { name: '儲存' }).evaluate((b) => getComputedStyle(b).opacity), '0.45', '停用的按鈕看得出來');
+    await dlg.locator('.area-county').selectOption({ label: '臺北市' });
+    await dlg.locator('.area-town').selectOption({ label: '大安區' });
+    await shot(page, 'phone-onboarding-area');
+    await dlg.getByRole('button', { name: '儲存' }).click();
+    assert.equal(await page.textContent('.onboard-status'), '好，預設地區是臺北市大安區。');
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('abang.homeArea'))).town, '大安區');
     await dlg.getByRole('button', { name: '開始使用' }).click();
     await page.locator('dialog.onboard').waitFor({ state: 'detached' }); // close 事件之後才移除
     await page.reload();
-    await page.waitForSelector('.tabbar');
+    await page.waitForSelector('#hs-card');
     assert.equal(await page.locator('dialog.onboard').count(), 0, '看過不再顯示');
     // 深層連結（直接打開問阿幫）不跳引導
     await page.evaluate(() => localStorage.removeItem('abang.onboarded'));
@@ -1736,7 +1940,7 @@ test('首次使用引導：已允許定位就跳過那一步、略過、清除�
 // 設定與隱私（M11-04、E8）：「我的」進入、權限狀態、網頁版裝置端 AI 開關停用、隱私權政策頁、清除本機資料要確認
 test('設定與隱私：我的進入、狀態、隱私權政策', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.click('.tabbar [data-tab="me"]');
+    await page.click('.hs-hb a[href="#/me"]'); // 首頁右上角「個人與設定」
     await page.click('#main a[href="#/settings"] >> nth=0');
     await page.waitForSelector('#edge-status:not(:empty)');
     await page.waitForFunction(() => document.querySelector('#edge-status').textContent !== '檢查中…');
@@ -1760,11 +1964,15 @@ test('設定與隱私：我的進入、狀態、隱私權政策', async () => {
     await page.waitForFunction(() => /已設定：板橋車站/.test([...document.querySelectorAll('.saved-row')].find((r) => r.textContent.includes('公司')).textContent));
     assert.equal(await work.locator('.saved-find').isHidden(), true, '選好就收起來');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('abang.places')).公司.name), '板橋車站');
+    // 設計第二輪 #5：頁首跳到各段；長說明收進「說明」（預設收起）
+    assert.ok(await page.locator('.set-jump .chip').count() >= 8);
+    assert.ok(await page.locator('.settings details.note-more').count() >= 5);
+    assert.equal(await page.locator('#edge-note').isVisible(), false, '說明預設收起');
     await shot(page, 'phone-settings');
     await page.click('a[href="#/privacy"]');
     await page.waitForSelector('.privacy h2');
     const text = await page.textContent('.privacy');
-    for (const w of ['IP 位址', 'Anthropic', '相機', '你的權利', '不提供的影響', '常用地點']) assert.ok(text.includes(w), w);
+    for (const w of ['IP 位址', 'Anthropic', '相機', '您的權利', '不提供的影響', '常用地點']) assert.ok(text.includes(w), w);
     await shot(page, 'phone-privacy');
     const bodies = [];
     page.on('request', (r) => { if (r.url().endsWith('/api/v1/agent') && r.method() === 'POST') bodies.push(JSON.parse(r.postData())); });
@@ -1779,37 +1987,38 @@ test('設定與隱私：我的進入、狀態、隱私權政策', async () => {
 });
 
 // 首頁與導覽重新設計（2026-11-21，阿幫為中心）：服務總覽、提醒頁取消、我的、舊網址仍可用、「現在」摘要降級
-test('服務：四組總覽（含附近、公車）、點了進服務頁、子頁有返回且分頁列標在服務', async () => {
+test('服務：五組總覽（含附近、公車、去政府辦事）、點了進服務頁、子頁有返回與問阿幫浮動鍵', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.click('.tabbar [data-tab="services"]');
+    await page.click('.hs-all'); // 首頁「全部服務 ›」
     await page.waitForSelector('.svc-list .svc');
     assert.equal(await page.textContent('#title'), '服務');
-    assert.equal(await page.getAttribute('.tabbar [data-tab="services"]', 'aria-current'), 'page');
-    assert.deepEqual(await page.locator('#main section h2').allTextContents(), ['防詐', '交通', '生活', '消費與政府']);
+    assert.equal(await page.locator('#shell-dock').isVisible(), true, '總覽頁：底部輸入列');
+    assert.equal(await page.locator('#back').isVisible(), true, '沒有分頁列了：總覽頁也有返回');
+    assert.deepEqual(await page.locator('#main section h2').allTextContents(), ['防詐', '交通', '生活', '去政府辦事', '消費與政府']);
+    assert.match(await page.getAttribute('.svc[data-app="passport"]', 'href'), /^#\/agent\?q=/, '政府辦事：點了直接問阿幫');
     assert.match(await page.textContent('.svc[href="#/nearby"]'), /附近.*身邊有哪些公車站/);
     assert.match(await page.textContent('.svc[href="#/agent/antifraud"]'), /貼上來/);
-    assert.equal(await page.locator('.svc').count(), 15);
+    assert.equal(await page.locator('.svc').count(), 21, '16 個資料服務（含停車場）＋去政府辦事 5 個');
     await shot(page, 'phone-services');
     await page.click('.svc[href="#/bus"]');
     await page.waitForSelector('#pagehero .ph-bus');
     assert.equal(await page.locator('#back').isVisible(), true, '公車搜尋不再是分頁：有返回');
-    assert.equal(await page.getAttribute('.tabbar [data-tab="services"]', 'aria-current'), 'true');
+    assert.equal(await page.locator('#abang-fab').isVisible(), true, '內容頁：右下角問阿幫浮動鍵');
+    assert.equal(await page.locator('#shell-dock').isVisible(), false);
   });
 });
 
-test('提醒：列出進行中的出門與到站提醒、分頁列數字、逐一取消、沒有時教怎麼設', async () => {
+test('提醒：列出進行中的出門與到站提醒、首頁提醒鍵數字、逐一取消、沒有時教怎麼設', async () => {
   const at = Date.now() + 45 * 60_000;
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('.tabbar');
+    await page.waitForSelector('#hs-card');
     await page.evaluate((t) => { localStorage.setItem('abang.reminders', JSON.stringify([{ id: 'rtest', at: t, text: '該出門了：搭捷運去台北101', nid: 2001 }])); window.dispatchEvent(new CustomEvent('abang:reminders')); }, at);
-    await page.waitForSelector('.tabbar .tab-badge:not([hidden])');
-    assert.equal(await page.textContent('.tabbar .tab-badge'), '1');
-    assert.equal(await page.textContent('.tabbar .tab-badge-sr'), '，1 個進行中');
-    // 首頁「現在」的提醒那格是最近的一個
-    await page.waitForFunction(() => /出門提醒/.test(document.querySelector('#now [data-now="reminder"]')?.textContent || ''));
-    await page.click('.tabbar [data-tab="reminders"]');
+    // 首頁右上角的提醒鍵有數字（ADR-0023：提醒從分頁列移到這裡）
+    await page.waitForSelector('#hs-bell .hs-badge:not([hidden])');
+    assert.equal(await page.textContent('#hs-bell .hs-badge'), '1');
+    assert.equal(await page.getAttribute('#hs-bell', 'aria-label'), '提醒，進行中 1 個');
+    await page.click('#hs-bell');
     await page.waitForSelector('.rem-row');
-    assert.equal(await page.getAttribute('.tabbar [data-tab="reminders"]', 'aria-current'), 'page');
     assert.match(await page.textContent('.rem-row[data-kind="leave"]'), /出門提醒.*搭捷運去台北101/);
     // 到站提醒（公車頁設的）也列在這裡
     const stop = await page.evaluate(async () => {
@@ -1831,7 +2040,6 @@ test('提醒：列出進行中的出門與到站提醒、分頁列數字、逐�
     await page.waitForSelector('.rem-empty');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'rem-h', '取消後焦點回到標題');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('abang.reminders') || '[]').length), 0);
-    assert.equal(await page.locator('.tabbar .tab-badge').isHidden(), true);
     assert.match(await page.textContent('.rem-how'), /到站前 3 分提醒我[\s\S]*選下車站[\s\S]*提醒我出門/);
     // 設定頁不再有出門提醒清單：連到提醒分頁
     await page.goto(`${base}/#/settings`);
@@ -1841,16 +2049,17 @@ test('提醒：列出進行中的出門與到站提醒、分頁列數字、逐�
 
 test('我的：收藏、常用地點、發票、提醒、手機上的 AI（網頁版照實說）、設定與關於；首頁 AI 那條點進阿幫的腦袋', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForFunction(() => document.querySelector('#ai-line')?.dataset.tone !== 'wait');
-    await page.click('#ai-line');
+    await page.goto(`${base}/#/me?sec=ai`); // 網頁版首頁不放「手機上的 AI」那行：從我的頁進阿幫的腦袋
+    await page.click('.me-ai a[href="#/ai"]');
     await page.waitForSelector('.ai-hero #ai-chip:not([hidden])');
     assert.match(page.url(), /#\/ai$/);
-    assert.equal(await page.getAttribute('.tabbar [data-tab="me"]', 'aria-current'), 'true', '阿幫的腦袋屬於「我的」');
+    assert.equal(await page.locator('#abang-fab').isVisible(), true, '阿幫的腦袋：內容頁有問阿幫浮動鍵');
     assert.equal(await page.locator('#back').isVisible(), true, '有返回鈕');
     await page.goto(`${base}/#/me?sec=ai`);
     await page.waitForSelector('.me-ai a[href="#/ai"]');
     assert.match(page.url(), /#\/me\?sec=ai$/);
-    assert.equal(await page.getAttribute('.tabbar [data-tab="me"]', 'aria-current'), 'page');
+    assert.equal(await page.locator('#shell-dock').isVisible(), true, '個人：底部輸入列（不放提示列）');
+    assert.equal(await page.locator('#sd-asks').isVisible(), false);
     await page.waitForFunction(() => document.querySelector('#me-ai-label')?.textContent !== '檢查中…');
     assert.match(await page.textContent('.me-ai'), /網頁版[\s\S]*伺服器判斷[\s\S]*Apple Intelligence[\s\S]*Gemini Nano/);
     for (const href of ['#/favs', '#/settings', '#/s/invoice', '#/reminders', '#/privacy']) assert.ok(await page.locator(`#main a[href="${href}"]`).count() >= 1, href);
@@ -1860,7 +2069,6 @@ test('我的：收藏、常用地點、發票、提醒、手機上的 AI（網�
     await page.click('#main a[href="#/favs"]');
     await page.waitForSelector('#main .empty');
     assert.equal(await page.locator('#back').isVisible(), true);
-    assert.equal(await page.getAttribute('.tabbar [data-tab="me"]', 'aria-current'), 'true');
   });
 });
 
@@ -1870,22 +2078,162 @@ test('舊網址都還能用（#/nearby、#/bus、#/favs、#/settings、#/privacy
     for (const [h, sel] of Object.entries(want)) {
       await page.goto(`${base}/${h}`);
       await page.waitForSelector(sel);
-      assert.equal(await page.locator('.tabbar [aria-current]').count(), 1, h);
+      assert.equal(await page.locator('#back').isVisible(), true, h);
     }
   });
 });
 
-test('首頁「現在」降級：沒給定位用台北車站附近、查不到只留提醒、離線說離線（都不擋畫面）', async () => {
+test('深色模式（ADR-0024）：跟著手機的深色設定；設定頁可以改一律淺色、一律深色；卡片也跟著換（2026-11-29）', async () => {
+  await withPage(DEVICES.phone, '#/settings', async (page) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.reload();
+    await page.waitForSelector('.theme-seg');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '手機深色 → 深色');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)', '純黑底（照 iPhone 深色圖示）');
+    await shot(page, 'dark-settings');
+    await page.click('[data-theme-pref="light"]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light', '一律淺色');
+    assert.equal(await page.getAttribute('[data-theme-pref="light"]', 'aria-checked'), 'true');
+    await page.click('[data-theme-pref="system"]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '回到跟著手機');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await page.click('[data-theme-pref="dark"]');
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', '一律深色：重開也是深色（畫面畫出來前就決定）');
+    await page.goto(page.url().replace(/#.*$/, '#/'));
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.equal(await page.getAttribute('#hs', 'data-sky'), 'night', '深色模式：首頁天空一律夜色');
+    const cardBg = await page.evaluate(() => getComputedStyle(document.querySelector('#hs-card')).backgroundImage);
+    assert.match(cardBg, /rgb\(29, 29, 32\)/, '建議卡是深灰，不是奶油白');
+    await shot(page, 'dark-home');
+    await page.goto(page.url().replace(/#.*$/, '#/agent?q=' + encodeURIComponent('台北車站到台北101怎麼去')));
+    await page.waitForSelector('[data-card="trip"] .ab-option.best');
+    const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-card="trip"] .ab-option.best')).backgroundColor);
+    assert.notEqual(bg, 'rgb(251, 254, 253)', '建議方案不是白底');
+    await shot(page, 'dark-agent');
+  });
+});
+
+test('首頁「有事問阿幫」：4 個短選項先排您常問、最近問過的；不放按鈕、輸入列上方不重複列；點選項送出、次數加一（2026-11-29）', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('#now[aria-busy="false"] [data-now="weather"]');
-    assert.match(await page.textContent('#now [data-now="weather"]'), /台北車站附近/, '沒給過權限不跳權限框');
+    await page.clock.setFixedTime(new Date('2026-11-30T14:00:00+08:00')); // 週一下午：沒有通勤、返家、明天的建議
+    await page.evaluate((now) => {
+      localStorage.setItem('abang.places', JSON.stringify({ 家: { name: '家', lat: 25.033, lon: 121.543 } }));
+      localStorage.setItem('abang.askLog', JSON.stringify([{ q: '307 還要多久', n: 5, at: now - 3600e3 }, { q: '附近有看診的診所嗎', n: 1, at: now - 86400e3 }]));
+    }, Date.parse('2026-11-30T14:00:00+08:00'));
+    await page.reload();
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.equal(await page.textContent('#hs-ttl'), '有事問阿幫');
+    const quick = page.locator('.hs-quick .hs-qk');
+    assert.equal(await quick.count(), 4);
+    assert.match(await quick.nth(0).textContent(), /^307 還要多久（您常問的）$/);
+    assert.match(await quick.nth(1).textContent(), /^附近有看診的診所嗎（您最近問過）$/);
+    assert.equal(await page.locator('#hs-asks').isHidden(), true, '問題都在卡片裡：輸入列上方不再列（不重複）');
+    await shot(page, 'home-general-asks');
+    assert.equal(await page.locator('#hs-cc .hs-cta').count(), 0, '不放按鈕（底部輸入列就在下面）');
+    await quick.nth(0).click();
+    await page.waitForSelector('.msg.user');
+    const log = await page.evaluate(() => JSON.parse(localStorage.getItem('abang.askLog')));
+    assert.deepEqual([log[0].q, log[0].n], ['307 還要多久', 6], '點選項送出：次數加一');
+  });
+});
+
+test('首頁建議卡：日期與上班日、為何顯示此建議（理由＋這次用到的資訊）、阿幫記得的東西可以一項一項忘掉（ADR-0023）', async () => {
+  await withPage(DEVICES.phone, '#/', async (page) => {
+    await page.evaluate(() => {
+      localStorage.setItem('abang.places', JSON.stringify({ 家: { name: '家', lat: 25.033, lon: 121.543 }, 公司: { name: '台北101', lat: 25.0339, lon: 121.5645 } }));
+      localStorage.setItem('abang.homeArea', JSON.stringify({ county: '臺北市', town: '大安區', lat: 25.0263, lon: 121.5436 }));
+    });
+    await page.reload();
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.match(await page.textContent('#hs-dateB'), /^\d+\/\d+$/);
+    assert.match(await page.textContent('#hs-dateS'), /^週[日一二三四五六]・(上班日|補班日|週末|放假)/);
+    assert.match(await page.textContent('.hs-eye'), /^現在的建議・/);
+    assert.ok(await page.locator('#hs-ttl').textContent());
+    const ctaEl = page.locator('#hs-cc .hs-cta, #hs-cc .hs-qk').first(); // 有事問阿幫：沒有主按鈕，短選項就是入口
+    const cta = (await ctaEl.getAttribute('href')) || (await ctaEl.getAttribute('data-act'));
+    assert.ok(cta.startsWith('#/') || cta === 'sethome', cta);
+    await shot(page, 'home-card');
+    // 為何顯示此建議：理由與這次用到的資訊；住家、公司只存在手機
+    await page.click('#hs-why-btn');
+    await page.waitForSelector('#hs-why[open]');
+    assert.ok(await page.locator('#hs-why .hs-whyL li').count() >= 2);
+    assert.match(await page.textContent('#hs-why'), /只存在這支手機/);
+    assert.match(await page.textContent('#hs-why'), /現在/);
+    await shot(page, 'home-why');
+    // 阿幫記得的東西：按兩下才忘掉；首頁跟著變
+    await page.click('#hs-mem');
+    await page.waitForSelector('dialog.memory-sheet[open]');
+    const rows = await page.locator('.mem-row .title').allTextContents();
+    for (const t of ['家', '公司', '臺北市大安區']) assert.ok(rows.includes(t), rows.join());
+    const btn = page.locator('.mem-forget[data-id="place:公司"]');
+    await btn.click();
+    assert.equal(await btn.textContent(), '確定？', '第一下只是確認');
+    assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('abang.places')).公司), '還沒刪');
+    await btn.click();
+    await page.waitForFunction(() => !document.querySelector('.mem-forget[data-id="place:公司"]'));
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('abang.places')).公司), undefined);
+    await page.click('.mem-close');
+    await page.waitForFunction(() => !document.querySelector('dialog.memory-sheet'));
+    assert.equal(await page.locator('.hs-sig:has-text("公司")').count(), 0, '忘掉的不再當訊號');
+  });
+});
+
+test('問阿幫的開場：阿幫一句話、您可能想問、我可以幫您；第一個問題送出就收起來（第十四輪）', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    await page.evaluate(() => localStorage.setItem('abang.places', JSON.stringify({ 家: { name: '家', lat: 25.033, lon: 121.543 }, 公司: { name: '台北101', lat: 25.0339, lon: 121.5645 } })));
+    await page.reload();
+    await page.waitForSelector('.agent-opening .op-say');
+    await page.waitForFunction(() => !/我在看天氣/.test(document.querySelector('.op-say')?.textContent || ''));
+    assert.match(await page.textContent('.op-say'), /^(早安|午安|晚安|夜深了)！/);
+    assert.ok(await page.locator('.op-ask').count() >= 1);
+    assert.equal(await page.locator('.op-can-i').count(), 6);
+    await shot(page, 'agent-opening');
+    await page.locator('.op-can-i', { hasText: '天氣、空品' }).click();
+    await page.waitForSelector('.msg.user');
+    assert.equal(await page.textContent('.msg.user'), '今天出門要帶傘嗎？');
+    assert.equal(await page.locator('.agent-opening').count(), 0, '問了就收起來');
+    // 可疑訊息：到防詐頁
+    await page.goto(`${base}/#/agent`);
+    await page.reload();
+    await page.waitForSelector('.agent-opening');
+    await page.locator('.op-can-i', { hasText: '可疑訊息' }).click();
+    await page.waitForFunction(() => location.hash === '#/agent/antifraud');
+  });
+});
+
+test('大字模式：「我的」打開就整頁放大、重新整理後還在、不會左右捲；設定頁同一個開關（第十五輪）', async () => {
+  await withPage(DEVICES.phone, '#/me', async (page) => {
+    await page.waitForSelector('#me-big');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('big-text')), false);
+    await page.click('label.me-big');
+    await page.waitForFunction(() => document.documentElement.classList.contains('big-text'));
+    await page.reload();
+    await page.waitForSelector('#me-big:checked');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('big-text')), true, '重新整理後還在');
+    await page.goto(`${base}/#/`);
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '不會左右捲');
+    await shot(page, 'big-text-home');
+    await page.goto(`${base}/#/settings`);
+    await page.waitForSelector('#big-text:checked');
+    await page.click('#display-card label.switch-row');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('big-text'));
+  });
+});
+
+test('首頁降級：沒給定位用台北車站附近（照實寫）、天氣查不到就說查不到、離線說離線（都不擋畫面）', async () => {
+  await withPage(DEVICES.phone, '#/', async (page) => {
+    await page.waitForFunction(() => /台北車站附近/.test(document.querySelector('#hs-wx')?.textContent || ''));
+    assert.match(await page.textContent('#hs-wx'), /°/, '沒給過權限不跳權限框，用台北車站附近並寫明');
   }, { geo: false });
   await withPage({ ...DEVICES.phone, serviceWorkers: 'block' }, '#/', async (page) => {
     await page.route(/\/api\/v1\/tools\/(weather_now|aqi_nearby)$/, (r) => r.abort());
     await page.reload();
-    await page.waitForSelector('#now[aria-busy="false"]');
-    assert.deepEqual(await page.locator('#now .now-item').evaluateAll((els) => els.map((e) => e.dataset.now)), ['reminder']);
-    assert.ok(await page.locator('.grid .tile').count() > 10, '格子照常');
+    await page.waitForFunction(() => /天氣這次查不到/.test(document.querySelector('#hs-wx')?.textContent || ''));
+    assert.equal(await page.getAttribute('#hs-card', 'aria-busy'), 'false', '建議卡照常');
+    assert.equal(await page.locator('.hs-si').count(), 8, '服務列照常');
   }, { ignore: /Failed to load resource/ });
   const ctx = await newCtx({ ...DEVICES.phone, reducedMotion: 'reduce' });
   try {
@@ -1894,24 +2242,28 @@ test('首頁「現在」降級：沒給定位用台北車站附近、查不到�
     await page.waitForSelector('.svc');
     await ctx.setOffline(true);
     await page.evaluate(() => { location.hash = '#/'; });
-    await page.waitForSelector('#now [data-now="offline"]');
-    assert.match(await page.textContent('#now'), /離線中[\s\S]*沒有提醒/);
+    await page.waitForFunction(() => /離線中/.test(document.querySelector('#hs-wx')?.textContent || ''));
+    assert.equal(await page.getAttribute('#hs-card', 'aria-busy'), 'false');
   } finally {
     await ctx.close();
   }
 });
 
-test('桌面：分頁列跟內容一樣寬', async () => {
+test('桌面：首頁一欄置中、總覽頁的輸入列跟內容一樣寬', async () => {
   await withPage(DEVICES.desktop, '#/', async (page) => {
-    await page.waitForSelector('#now[aria-busy="false"]');
-    const nav = await page.locator('.tabbar nav').boundingBox();
-    assert.ok(nav.width <= 560, `分頁列寬 ${nav.width}`);
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    const col = await page.locator('#hs').boundingBox();
+    assert.ok(col.width <= 480 && Math.abs(col.x + col.width / 2 - 640) < 4, `首頁欄 ${col.x}+${col.width}`);
+    await page.goto(`${base}/#/services`);
+    await page.waitForSelector('#sd-form');
+    const nav = await page.locator('#sd-form').boundingBox();
+    assert.ok(nav.width <= 560, `輸入列寬 ${nav.width}`);
   });
 });
 
-test('到站提醒每 20 秒的事件不重畫：提醒頁與首頁「現在」的焦點不會掉；回首頁不閃骨架', async () => {
+test('到站提醒每 20 秒的事件不重畫：提醒頁與首頁的焦點不會掉；回首頁不閃「正在看天氣」', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('#now[aria-busy="false"] [data-now="weather"]');
+    await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
     await page.evaluate(async () => {
       const call = (a) => fetch('/api/v1/tools/bus_route_eta', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(a) }).then((x) => x.json());
       const s = (await call({ city: 'Taipei', routeName: '307' })).data.directions[0].stops[6].stopName;
@@ -1920,29 +2272,34 @@ test('到站提醒每 20 秒的事件不重畫：提醒頁與首頁「現在」�
       localStorage.setItem('abang.reminders', JSON.stringify([{ id: 'rk', at: Date.now() + 3600e3, text: '該出門了：x', nid: 2002 }]));
       window.dispatchEvent(new CustomEvent('abang:reminders'));
     });
-    await page.focus('#now [data-now="weather"]');
+    await page.focus('#hs-asks:not([hidden]) .hs-chip, #hs-cc .hs-qk'); // 有事問阿幫時問題在卡片裡
     const fire = () => page.evaluate(() => { for (const t of ['abang:arrival-watch', 'abang:alight-watch', 'abang:reminders']) window.dispatchEvent(new CustomEvent(t)); });
     await page.evaluate(() => { window.__el = document.activeElement; });
     await fire();
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => document.activeElement === window.__el && window.__el.isConnected), true, '首頁焦點還在同一個元素');
-    // 回首頁：上次的結果還有效，直接畫（不先閃骨架）
-    await page.click('.tabbar [data-tab="reminders"]');
+    await page.focus('#hs-cc .hs-cta, #hs-cc .hs-qk'); // 有事問阿幫：沒有主按鈕，短選項就是入口
+    await page.evaluate(() => { window.__el = document.activeElement; });
+    await fire();
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => document.activeElement === window.__el && window.__el.isConnected), true, '建議卡的主按鈕焦點也不掉');
+    // 回首頁：上次的結果還有效，直接畫（不先說「正在看天氣」）
+    await page.click('#hs-bell');
     await page.waitForSelector('.rem-row');
     await page.locator('.rem-row button').first().focus();
     await page.evaluate(() => { window.__el = document.activeElement; });
     await fire();
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => document.activeElement === window.__el && window.__el.isConnected), true, '提醒頁焦點還在取消鈕上');
-    await page.click('.tabbar [data-tab="home"]');
-    await page.waitForSelector('#now');
-    assert.equal(await page.locator('#now .skel').count(), 0, '不閃骨架');
-    assert.equal(await page.getAttribute('#now', 'aria-busy'), 'false');
+    await page.click('#back');
+    await page.waitForSelector('#hs-wx');
+    assert.doesNotMatch(await page.textContent('#hs-wx'), /正在看天氣/, '不閃「正在看天氣」');
+    assert.equal(await page.getAttribute('#hs-card', 'aria-busy'), 'false');
     await page.evaluate(async () => { const { createWebHost } = await import('/ui/cards/host-web.js'); createWebHost().unwatchArrival(); });
   });
 });
 
-test('鍵盤開著時阿幫說話：改用提示，中央鍵仍亮未讀點', async () => {
+test('鍵盤開著時阿幫說話：改用提示，浮動鍵仍亮未讀點', async () => {
   await withPage(DEVICES.phone, '#/s/weather', async (page) => {
     await page.waitForSelector('#abang-fab');
     await page.evaluate(() => { document.documentElement.classList.add('kb-open'); window.dispatchEvent(new CustomEvent('abang:arrival', { detail: { text: '307 快到了' } })); });
@@ -1950,7 +2307,7 @@ test('鍵盤開著時阿幫說話：改用提示，中央鍵仍亮未讀點', as
     assert.equal(await page.locator('#abang-bubble').isHidden(), true);
     await page.evaluate(() => document.documentElement.classList.remove('kb-open'));
     assert.match(await page.getAttribute('#abang-fab', 'class'), /unread/);
-    assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), '問阿幫（阿幫有話跟你說）');
+    assert.equal(await page.getAttribute('#abang-fab', 'aria-label'), '問阿幫（阿幫有話跟您說）');
   });
 });
 
@@ -1980,6 +2337,28 @@ for (const [dname, device] of Object.entries(DEVICES)) {
     });
   });
 }
+
+// 阿幫的腦袋「行動」（2026-11-28，產品負責人：大腦示意圖加入 take action）：試判斷第 5 段列出可以幫你做的事與確認方式；主視覺「行動」節點點亮；網頁版沒有 Siri 那一句
+test('阿幫的腦袋：試判斷「我快遲到了，怎麼去台北101」→ 第 5 段行動（導航按一下、行事曆與分享由系統畫面確認）、行動節點點亮', async () => {
+  await withPage(DEVICES.phone, '#/ai', async (page) => {
+    await page.waitForSelector('#ai-form');
+    await page.locator('.ai-ex .chip').first().click();
+    const act = page.locator('#ai-trial [data-sec="act"]');
+    await act.waitFor({ timeout: 20000 });
+    assert.equal(await act.locator('li[data-act="nav"][data-confirm="tap"]').count(), 1);
+    assert.equal(await act.locator('li[data-act="calendar"][data-confirm="system"]').count(), 1);
+    assert.match(await act.locator('li[data-act="calendar"]').textContent(), /加到行事曆系統畫面確認/);
+    assert.match(await act.textContent(), /試判斷只列出來，不會真的去做/);
+    assert.equal(await act.locator('.ai-siri').count(), 0, '網頁版不顯示 Siri');
+    assert.match(await page.textContent('.ai-v[data-v="act"]'), /^\d+ 件・\d+ 件要[你您]確認$/);
+    assert.ok(await page.evaluate(() => document.querySelector('.ai-hero').classList.contains('act-on')));
+    assert.match(await page.getAttribute('#ai-stage', 'data-act'), /準備了 \d+ 件事/);
+    assert.match(await page.locator('.ai-flow li').last().textContent(), /[你您]按了才做/);
+    await act.scrollIntoViewIfNeeded();
+    await act.screenshot({ path: new URL('phone-ai-act.png', SHOTS).pathname });
+    await page.locator('.ai-hero').screenshot({ path: new URL('phone-ai-act-hero.png', SHOTS).pathname });
+  });
+});
 
 // 阿幫的腦袋：App 裡（假的 Capacitor 外掛：Gemini Nano 可用）列出系統回報的模型資訊；「試試看」只呼叫手機上的外掛、沒有網路請求，結果用核心動畫與同一句文字呈現
 test('阿幫的腦袋：手機上的模型資訊、現場試試看、開關、英文、設定頁入口', async () => {
@@ -2064,7 +2443,7 @@ test('阿幫的腦袋：手機上的模型資訊、現場試試看、開關、�
     // 英文頁：阿幫自己寫的字都是英文（站名、地名是資料，照中文原名）
     const fixed = await page.evaluate(() => { const c = document.querySelector('.ai-page').cloneNode(true); c.querySelectorAll('.ai-slots span, .ai-say, .ai-tools span, .ai-raw, .ai-suggest span, .ai-best').forEach((n) => n.remove()); return c.textContent; });
     assert.doesNotMatch(fixed, /[一-鿿]/, '英文頁沒有中文');
-    assert.deepEqual(await page.locator('.ai-sec h3').allTextContents(), ['Intent and situation', 'Enough to go on?', 'Expected answer', 'What Abang would ask next']);
+    assert.deepEqual(await page.locator('.ai-sec h3').allTextContents(), ['Intent and situation', 'Enough to go on?', 'Expected answer', 'What Abang would ask next', 'What A-Bang can do for you']);
 
     // 入口：設定頁的裝置端 AI 區塊
     await page.goto(`${base}/#/settings`);
@@ -2129,7 +2508,7 @@ test('問阿幫：手機上聽懂了（真實的裝置判斷）亮出小標、�
     release();
     await page.waitForSelector('.bubble.final', { timeout: 20000 });
     assert.equal(await page.locator('.think-core').count(), 0);
-    assert.equal(await page.textContent('.device-line'), '阿幫先在手機上用 Gemini Nano 聽懂你要做什麼。');
+    assert.equal(await page.textContent('.device-line'), '阿幫先在手機上用 Gemini Nano 聽懂您要做什麼。');
     const order = await page.evaluate(() => { const l = document.querySelector('.device-line'); return l.nextElementSibling?.classList.contains('final'); });
     assert.ok(order, '說明在回答正上方');
   }, { init: THINK_RECORDER + FAKE_EDGE(300), motion: true, ignore: /not in test/ });
@@ -2164,7 +2543,7 @@ test('阿幫的腦袋：試試看的動畫至少播 1.2 秒（Gemini Nano 0.1 �
   }, { init: THINK_RECORDER + FAKE_EDGE(100), motion: true, ignore: /not in test/ });
 });
 
-test('中央鍵拉出的底部對話面板：「阿幫在想」一樣會出現、會動、回答來了就收起', async () => {
+test('浮動鍵拉出的底部對話面板：「阿幫在想」一樣會出現、會動、回答來了就收起', async () => {
   await withPage(DEVICES.phone, '#/s/weather', async (page) => {
     await page.waitForSelector('#abang-fab');
     await page.click('#abang-fab');
@@ -2191,7 +2570,7 @@ window.Capacitor = {
     if (method === 'write') {
       window.__writes.push(args);
       const d = args.draft;
-      const text = ${JSON.stringify(kind)} === 'bad' ? d.replace(/\\d+/, (n) => String(Number(n) + 7)) : '報你知，' + d.replace(/^選/, '建議坐');
+      const text = ${JSON.stringify(kind)} === 'bad' ? d.replace(/\\d+/, (n) => String(Number(n) + 7)) : '報您知，' + d.replace(/^選/, '建議坐');
       return new Promise((res) => setTimeout(() => res({ engine: 'gemini-nano', ms: 420, text }), ${kind === 'slow' ? 4000 : 400}));
     }
     return Promise.resolve({});
@@ -2203,7 +2582,7 @@ const agentBodies = (page) => {
   return bodies;
 };
 
-test('回答在手機上寫：思考動畫出現「在手機上寫回答」→ 顯示改寫後的文字與「手機上的 Gemini Nano 聽懂你的問題，也寫了這次的回答」；截圖', async () => {
+test('回答在手機上寫：思考動畫出現「在手機上寫回答」→ 顯示改寫後的文字與「手機上的 Gemini Nano 聽懂您的問題，也寫了這次的回答」；截圖', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = agentBodies(page);
     await page.fill('.chat-form input', '從西門町去台北101');
@@ -2216,9 +2595,9 @@ test('回答在手機上寫：思考動畫出現「在手機上寫回答」→ �
     assert.equal(w.length, 1);
     assert.match(w[0].draft, /^選「/);
     const say = await page.textContent('.bubble.final .say');
-    assert.match(say, /^報你知，建議坐「/);
-    assert.equal(say, `報你知，${w[0].draft.replace(/^選/, '建議坐')}`);
-    assert.equal(await page.textContent('.device-line'), '手機上的 Gemini Nano 聽懂你的問題，也寫了這次的回答。', '判斷與寫回答合成一行');
+    assert.match(say, /^報[你您]知，建議坐「/);
+    assert.equal(say, `報您知，${w[0].draft.replace(/^選/, '建議坐')}`);
+    assert.equal(await page.textContent('.device-line'), '手機上的 Gemini Nano 聽懂您的問題，也寫了這次的回答。', '判斷與寫回答合成一行');
     assert.equal(await page.getAttribute('.turn', 'data-writer'), 'edge');
     assert.match(await page.textContent('.agent-mode'), /回答在手機上寫/);
     await page.locator('.bubble.final').scrollIntoViewIfNeeded();
@@ -2246,7 +2625,7 @@ test('回答在手機上寫：數字被改 → 顯示程式版並標示；截圖
     await page.waitForSelector('.bubble.final', { timeout: 20000 });
     const w = await page.evaluate(() => window.__writes);
     assert.equal(await page.textContent('.bubble.final .say'), w[0].draft, '用程式版總結');
-    assert.equal(await page.textContent('.device-line'), '手機上的 Gemini Nano 聽懂你的問題；回答用阿幫的固定說法（沒通過檢查）。');
+    assert.equal(await page.textContent('.device-line'), '手機上的 Gemini Nano 聽懂您的問題；回答用阿幫的固定說法（沒通過檢查）。');
     assert.equal(await page.getAttribute('.turn', 'data-writer'), 'program');
     assert.match(await page.textContent('.agent-mode'), /^這次的回答用阿幫的固定說法/, '頁底照實說：沒用上手機寫的');
     await page.locator('.bubble.final').scrollIntoViewIfNeeded();
@@ -2261,7 +2640,7 @@ test('回答在手機上寫：逾時 → 程式版；網頁版不帶 clientCaps�
     await page.waitForSelector('.bubble.final', { timeout: 20000 });
     const w = await page.evaluate(() => window.__writes);
     assert.equal(await page.textContent('.bubble.final .say'), w[0].draft);
-    assert.equal(await page.textContent('.device-line'), '手機上的 Gemini Nano 聽懂你的問題；回答用阿幫的固定說法（逾時）。');
+    assert.equal(await page.textContent('.device-line'), '手機上的 Gemini Nano 聽懂您的問題；回答用阿幫的固定說法（逾時）。');
   }, { init: FAKE_EDGE_WRITE('slow'), ignore: /not in test/ });
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = agentBodies(page);
@@ -2275,7 +2654,7 @@ test('回答在手機上寫：逾時 → 程式版；網頁版不帶 clientCaps�
   });
 });
 
-test('回答在手機上寫：聽不懂時不用伺服器模型，阿幫問你給幾個查得到的選項，點了就查', async () => {
+test('回答在手機上寫：聽不懂時不用伺服器模型，阿幫問您給幾個查得到的選項，點了就查', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = agentBodies(page);
     await page.fill('.chat-form input', '幫我寫一首關於秋天的詩');
@@ -2302,20 +2681,20 @@ window.Capacitor = {
     window.__trialCalls.push(method);
     if (method === 'status') return Promise.resolve({ available: true, engine: 'gemini-nano', reason: 'ok', write: ${write ? 'true' : 'false'} });
     if (method === 'judge') return Promise.resolve({ engine: 'gemini-nano', ms: 280, result: /公車/.test(args.text) ? '{"intent":"bus_route","states":[]}' : '{"intent":"trip","states":["rush"]}' });
-    if (method === 'write') return Promise.resolve({ engine: 'gemini-nano', ms: 420, text: '報你知，' + args.draft });
+    if (method === 'write') return Promise.resolve({ engine: 'gemini-nano', ms: 420, text: '報您知，' + args.draft });
     if (method === 'suggest') return Promise.resolve({ engine: 'gemini-nano', result: ['從台北車站到台北101怎麼去？', '307 公車還要多久？', '明天會下雨嗎？', '加我LINE領獎金'] });
     return Promise.resolve({});
   },
 };`;
 const secText = (page, key) => page.locator(`.ai-sec[data-sec="${key}"] .ai-sec-body`).textContent();
 
-test('阿幫的腦袋：試判斷（手機）四段——手機判斷、資料不夠缺路線、程式版與手機改寫、阿幫問你與手機猜的下一句；展開 JSON、複製；截圖', async () => {
+test('阿幫的腦袋：試判斷（手機）四段——手機判斷、資料不夠缺路線、程式版與手機改寫、阿幫問您與手機猜的下一句；展開 JSON、複製；截圖', async () => {
   await withPage(DEVICES.phone, '#/ai', async (page) => {
     await page.waitForSelector('.ai-hero[data-core="on"]');
     assert.equal(await page.locator('.ai-ex .chip').count(), 5);
     await page.locator('.ai-ex .chip', { hasText: '公車還要多久？' }).click();
     await page.waitForSelector('#ai-trial-foot:not([hidden])', { timeout: 20000 });
-    assert.deepEqual(await page.locator('.ai-sec h3').allTextContents(), ['意圖與狀態', '資料夠不夠', '預計回答', '下一個預計問你']);
+    assert.deepEqual(await page.locator('.ai-sec h3').allTextContents(), ['意圖與狀態', '資料夠不夠', '預計回答', '下一個預計問您', '阿幫可以幫您做']);
     assert.match(await page.textContent('.ai-sec[data-sec="judge"] .ai-meta'), /手機・Gemini Nano.*280 毫秒.*沒用網路/);
     assert.match(await secText(page, 'judge'), /查公車.*伺服器採用了手機的判斷/);
     assert.match(await secText(page, 'data'), /資料不夠：缺公車路線/);
@@ -2326,7 +2705,7 @@ test('阿幫的腦袋：試判斷（手機）四段——手機判斷、資料�
     assert.equal(await page.textContent('.ai-ask-q'), '哪一路公車？');
     assert.match(await page.textContent('.ai-ask-opts'), /看附近有哪些公車/);
     assert.equal(await page.locator('.ai-gap').count(), 0);
-    assert.match(await secText(page, 'answer'), /沒有查資料.*固定回答.*你要查哪一路公車/);
+    assert.match(await secText(page, 'answer'), /沒有查資料.*固定回答.*[你您]要查哪一路公車/);
     const sug = page.locator('.ai-suggest li');
     assert.equal(await sug.count(), 3);
     assert.deepEqual(await sug.evaluateAll((ls) => ls.map((l) => l.dataset.src)), ['edge', 'edge', 'edge'], '手機猜、伺服器驗證過');
@@ -2334,7 +2713,7 @@ test('阿幫的腦袋：試判斷（手機）四段——手機判斷、資料�
     const calls = await page.evaluate(() => window.__trialCalls);
     assert.ok(['judge', 'suggest'].every((m) => calls.includes(m)) && !calls.includes('write'), `缺路線：伺服器直接給固定的一句，不交給手機改寫（${calls.join()}）`);
     // 原始 JSON：展開看得到（textContent），每段都有
-    assert.equal(await page.locator('.ai-raw').count(), 4);
+    assert.equal(await page.locator('.ai-raw').count(), 5); // 第 5 段：阿幫可以幫你做
     await page.locator('.ai-sec[data-sec="data"] .ai-raw summary').click();
     const raw = JSON.parse(await page.locator('.ai-sec[data-sec="data"] .ai-raw pre').textContent());
     assert.deepEqual(raw.missing, ['route']);
@@ -2343,7 +2722,7 @@ test('阿幫的腦袋：試判斷（手機）四段——手機判斷、資料�
     await page.waitForFunction(() => window.__copied);
     const copied = JSON.parse(await page.evaluate(() => window.__copied));
     assert.equal(copied.q, '公車還要多久？');
-    assert.deepEqual(Object.keys(copied.sections), ['judge', 'data', 'answer', 'next']);
+    assert.deepEqual(Object.keys(copied.sections), ['judge', 'data', 'answer', 'next', 'act']);
     // 行程：資料夠、用手機的定位（跟問阿幫一樣，2026-11-22）、程式計分的建議
     await page.fill('#ai-input', '我快遲到了，怎麼去台北101');
     await page.click('#ai-go');
@@ -2351,7 +2730,7 @@ test('阿幫的腦袋：試判斷（手機）四段——手機判斷、資料�
     await page.waitForSelector('#ai-trial-foot:not([hidden])', { timeout: 20000 });
     assert.match(await page.textContent('.ai-locnote'), /用了手機的定位/);
     assert.match(await secText(page, 'answer'), /程式計分的建議/);
-    assert.match(await secText(page, 'answer'), /程式版.*手機改寫（Gemini Nano）報你知，.*通過護欄/);
+    assert.match(await secText(page, 'answer'), /程式版.*手機改寫（Gemini Nano）報[你您]知，.*通過護欄/);
     assert.ok((await page.evaluate(() => window.__trialCalls)).includes('write'));
     await shot(page, 'phone-ai-trial-trip');
     // 規則聽不懂、手機判斷是行程：資料來源標「如果聽懂了會查」，並照實標出沒有針對缺的目的地問
@@ -2426,13 +2805,13 @@ test('問阿幫：缺路線問「哪一路公車？」，打 307 接回查到站
   });
 });
 
-test('問阿幫：沒定位、目的地就是預設起點 → 問「你從哪裡出發？」，不算臺北車站到臺北車站；回西門町接回去；英文缺路線', async () => {
+test('問阿幫：沒定位、目的地就是預設起點 → 問「您從哪裡出發？」，不算臺北車站到臺北車站；回西門町接回去；英文缺路線', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = agentBodies(page);
     await page.fill('.chat-form input', '我快遲到了，怎麼去台北車站');
     await page.press('.chat-form input', 'Enter');
     await page.waitForSelector('.ask[data-about="slot:from"]', { timeout: 20000 });
-    assert.equal(await page.locator('.ask[data-about="slot:from"] .ask-q').textContent(), '你從哪裡出發？');
+    assert.equal(await page.locator('.ask[data-about="slot:from"] .ask-q').textContent(), '您從哪裡出發？');
     assert.deepEqual(await page.locator('.ask[data-about="slot:from"] .ask-opt').allTextContents(), ['用我的位置'], '沒設定常用地點：只有用我的位置');
     assert.doesNotMatch(await page.textContent('.bubble.final'), /臺北車站.*到.*臺北車站|步行.*1 分/);
     await page.locator('.ask').scrollIntoViewIfNeeded();
@@ -2467,6 +2846,7 @@ function fakeVision(readings) {
     isPluginAvailable: (n) => n === 'AbangVision' || n === 'AbangSystem' || n === 'AbangVoice',
     addListener: (plugin, ev, fn) => { if (plugin === 'AbangVision' && ev === 'stage') listeners.push(fn); return { remove() {} }; },
     nativePromise: (plugin, method, opts) => {
+      if (plugin === 'AbangSystem' && method === 'appearance') return Promise.resolve({ dark: false }); // 深色模式（ADR-0024）：手機淺色，不記
       if (plugin === 'AbangSystem') { calls.push(`${plugin}.${method}`); return Promise.resolve(); }
       if (plugin === 'AbangVoice') return method === 'available' ? Promise.resolve({ engine: 'android-ondevice', lang: opts?.lang, permission: 'prompt', osVersion: '16', available: true, onDevice: true }) : Promise.resolve({});
       if (plugin !== 'AbangVision') return Promise.reject(new Error('not in test'));
@@ -2499,6 +2879,8 @@ test('阿幫會看：防詐頁拍可疑訊息 → 看的動畫 → 阿幫看到�
     assert.equal(await page.textContent('#vs-title'), '拍可疑訊息');
     assert.deepEqual(await page.locator('.vs-choice').allTextContents(), ['拍可疑訊息', '選截圖']);
     assert.match(await page.textContent('.vs-lock'), /不上傳、不保存/);
+    const lockBox = await page.locator('.vs-lock svg').boundingBox();
+    assert.ok(lockBox.width <= 20 && lockBox.height <= 20, `鎖頭圖示是小圖（iPhone 跑版：撐滿視窗）${JSON.stringify(lockBox)}`);
     await page.click('.vs-choice[data-source="photos"]');
     // 看的時候：核心脈動、掃描線在動（讀屏念「阿幫在看…」）
     await page.waitForSelector('.vs-look[data-stage="look"]');
@@ -2527,7 +2909,7 @@ test('阿幫會看：防詐頁拍可疑訊息 → 看的動畫 → 阿幫看到�
   }, { init: fakeVision, initArg: [smsReading(900)], motion: true, ignore: /not in test/ });
 });
 
-test('阿幫會看：輸入列相機＋麥克風 375px 不擠；生活頁讀到簡訊先問「要幫你檢查嗎」，答應才轉到防詐頁檢查（文字不放網址）', async () => {
+test('阿幫會看：輸入列相機＋麥克風 375px 不擠；生活頁讀到簡訊先問「要幫您檢查嗎」，答應才轉到防詐頁檢查（文字不放網址）', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const posts = [];
     page.on('request', (r) => { if (r.url().includes('/api/v1/agent') && r.method() === 'POST') posts.push(r.url()); });
@@ -2545,9 +2927,11 @@ test('阿幫會看：輸入列相機＋麥克風 375px 不擠；生活頁讀到�
     assert.ok(row.input >= 120 && row.cam >= 44 && row.mic >= 44, `輸入框還夠寬、兩個鍵 44px：${JSON.stringify(row)}`);
     await page.click('.chat-form .chat-cam');
     assert.deepEqual(await page.locator('.vs-choice').allTextContents(), ['拍照', '選截圖或照片']);
+    assert.deepEqual(await page.locator('.vs-kinds b').allTextContents(), ['可疑簡訊', '站牌路牌', '發票'], '先說拍什麼有用');
+    assert.match(await page.getAttribute('.vs-choice[data-source="camera"]', 'class'), /vs-main/, '拍照是主要按鈕');
     await page.click('.vs-choice[data-source="camera"]');
     await page.waitForSelector('.vs-ask');
-    assert.equal(await page.textContent('.vs-ask'), '這看起來像一則訊息。要幫你檢查這則訊息是不是詐騙嗎？');
+    assert.equal(await page.textContent('.vs-ask'), '這看起來像一則訊息。要幫您檢查這則訊息是不是詐騙嗎？');
     await shot(page, 'phone-vision-scam-ask');
     assert.equal(posts.length, 0);
     await page.click('.vs-go');
@@ -2692,7 +3076,7 @@ test('阿幫會看（網頁版降級）：沒有本機讀字不顯示相機鍵�
 });
 
 // 語音問阿幫（M14-01，voice.js、agent/voice-ui.js）：假的原生外掛 AbangVoice 送出 level、partial、final 事件。
-// mode：auto＝像 Android 一樣自己收尾（0.7 秒送 final）；manual＝要等「說完了」、停頓 1.5 秒或放開中央鍵（stop）才送 final。deny：權限被拒。
+// mode：auto＝像 Android 一樣自己收尾（0.7 秒送 final）；manual＝要等「說完了」、停頓 1.5 秒或放開浮動鍵（stop）才送 final。deny：權限被拒。
 // reason：這支手機不能在手機上辨識（os、ios-no-ondevice…）；pack：語言包還沒裝（download 後 progress 30、70、done，之後就能用）；platform：android／ios
 const FAKE_VOICE = (o = {}) => `(() => {
   const o = ${JSON.stringify(o)};
@@ -2775,7 +3159,7 @@ test('語音問阿幫（App）：麥克風鍵 → 在聽（核心跟著音量）
   }, { init: FAKE_VOICE({ mode: 'auto' }), motion: true, ignore: VOICE_IGNORE });
 });
 
-test('語音問阿幫：長按中央鍵拉出對話、在聽，放開就送出（短按照舊）；截圖在聽', async () => {
+test('語音問阿幫：長按浮動鍵拉出對話、在聽，放開就送出（短按照舊）；截圖在聽', async () => {
   await withPage(DEVICES.phone, '#/s/weather', async (page) => {
     const fab = page.locator('#abang-fab');
     await fab.waitFor();
@@ -2798,7 +3182,7 @@ test('語音問阿幫：長按中央鍵拉出對話、在聽，放開就送出�
     assert.ok(await page.evaluate(() => document.getElementById('abang-sheet').open), '放開不會收起對話');
     assert.ok(!(await fab.evaluate((n) => n.classList.contains('listening'))));
     await page.waitForSelector('#abang-sheet .bubble.final', { timeout: 20000 });
-    // 短按照舊：收起後再點一下中央鍵＝拉出對話（不開始聽）
+    // 短按照舊：收起後再點一下浮動鍵＝拉出對話（不開始聽）
     await page.click('#abang-sheet .sheet-close');
     await page.waitForFunction(() => !document.getElementById('abang-sheet').open);
     const starts = await page.evaluate(() => window.__voice.calls.filter((c) => c.startsWith('start')).length);
@@ -2933,7 +3317,7 @@ test('語音問阿幫：手機不支援在手機上辨識 → 麥克風反白（
     await page.screenshot({ path: new URL('phone-voice-unsupported.png', SHOTS).pathname });
     await page.click('.voice-panel button:has-text("知道了")');
     assert.ok(await page.locator('.voice-panel').isHidden());
-    // 長按中央鍵也不會聽（只有能用時才是捷徑）
+    // 長按浮動鍵也不會聽（只有能用時才是捷徑）
     await page.goto(`${base}/#/ai`);
     await page.waitForFunction(() => /不支援：/.test(document.querySelector('#ai-ear')?.textContent || ''));
     assert.match(await page.textContent('#ai-ear'), /麥克風會反白/);
@@ -3082,7 +3466,7 @@ test('動態建議：設定關掉「用手機上的 AI 猜」就不呼叫 sugges
   }, { init: FAKE_SUGGEST, ignore: /not in test/ });
 });
 
-test('動態建議：中央鍵從公車頁拉出對話 → 下車前提醒我排第一、附近還有哪些公車；截圖', async () => {
+test('動態建議：浮動鍵從公車頁拉出對話 → 下車前提醒我排第一、附近還有哪些公車；截圖', async () => {
   await withPage(DEVICES.phone, `#/bus/Taipei/307?stop=${encodeURIComponent('民權二段')}&dir=0`, async (page) => {
     await page.waitForSelector('.bus-focus');
     await page.click('#abang-fab');
@@ -3097,25 +3481,32 @@ test('動態建議：中央鍵從公車頁拉出對話 → 下車前提醒我排
   });
 });
 
-test('首頁範例問題依時段變（早上通勤 vs 深夜），四個領域都有；截圖', async () => {
-  const texts = {};
+test('首頁依時段變（早上 vs 深夜）：天空、建議、您可能想問、服務列順序；截圖', async () => {
+  const got = {};
   for (const [name, iso] of [['morning', '2026-11-18T07:40:00+08:00'], ['night', '2026-11-18T23:30:00+08:00']]) {
     const ctx = await newCtx({ ...DEVICES.phone, reducedMotion: 'reduce' });
     try {
       const page = await ctx.newPage();
       await page.clock.setFixedTime(new Date(iso));
       await page.goto(`${base}/#/`);
-      await page.waitForSelector('.hero-ask .chip');
-      texts[name] = await page.locator('.hero-ask .chip').allTextContents();
-      assert.equal(texts[name].length, 4);
-      assert.equal(await page.getAttribute('.hero-ask .chip:has-text("詐騙")', 'href'), '#/agent/antifraud');
-      await page.locator('.hero').screenshot({ path: new URL(name === 'morning' ? 'phone-home-dynamic.png' : 'phone-home-dynamic-night.png', SHOTS).pathname });
+      await page.waitForSelector('#hs-asks .hs-chip');
+      got[name] = {
+        sky: await page.getAttribute('#hs', 'data-sky'),
+        asks: await page.locator('#hs-asks .hs-chip').allTextContents(),
+        svc: await page.locator('.hs-si').evaluateAll((els) => els.map((e) => e.dataset.app)),
+        ttl: await page.textContent('#hs-ttl'),
+      };
+      assert.ok(got[name].asks.length >= 3 && got[name].asks.length <= 5, got[name].asks.join('|'));
+      assert.ok(got[name].svc.includes('antifraud'), '防詐在服務列');
+      await page.screenshot({ path: new URL(name === 'morning' ? 'phone-home-dynamic.png' : 'phone-home-dynamic-night.png', SHOTS).pathname });
     } finally {
       await ctx.close();
     }
   }
-  assert.notDeepEqual(texts.morning, texts.night);
-  assert.ok(texts.night.includes('捷運幾點收班？'), texts.night.join('|'));
+  assert.equal(got.morning.sky, 'day');
+  assert.equal(got.night.sky, 'night');
+  assert.notDeepEqual(got.morning.asks, got.night.asks);
+  assert.notDeepEqual(got.morning.svc, got.night.svc);
 });
 
 /** 假的 Android 外掛：原生端一條執行緒排隊（suggest 佔 4 秒，cancelSuggest 才讓出來）；judge 排在佇列後面 */
@@ -3230,8 +3621,8 @@ test('長對話：連問 5 題只有最新一輪展開、換話題分段、目�
     await toLatest.waitFor();
     await toLatest.click();
     await page.waitForFunction(() => document.querySelector('.to-latest').hidden);
-    // 底部對話面板（其他頁打開）：同一段對話一樣收合；目錄只在整頁
-    await page.goto(`${base}/#/`);
+    // 底部對話面板（內容頁打開）：同一段對話一樣收合；目錄只在整頁
+    await page.goto(`${base}/#/s/weather`);
     await page.click('#abang-fab');
     await page.waitForSelector('#abang-sheet[open] .round');
     assert.ok(await page.locator('#abang-sheet .round.folded').count() >= 3, '面板裡舊的輪也收成一行');
@@ -3279,6 +3670,85 @@ const ONLY_PLAN_TRIP = async (route) => {
   });
   return route.fulfill({ response: res, body: `${lines.join('\n')}\n` });
 };
+
+test('停車場：服務頁列附近停車場（剩幾位、收費、導航）；問阿幫「附近停車場還有空位嗎」不是 YouBike', async () => {
+  await withPage(DEVICES.phone, '#/s/parking', async (page) => {
+    await page.waitForSelector('.ab-card[data-card="parking"] .ab-item');
+    assert.match(await page.textContent('.ab-card[data-card="parking"]'), /示範停車場 A[\s\S]*剩 42 位[\s\S]*30 元／小時/);
+    assert.match(await page.textContent('.ab-card[data-card="parking"] .ab-item.off'), /已滿/, '滿的變灰');
+    await shot(page, 'phone-parking');
+    // 機車（2026-11-29）：切到機車，卡片換成機車格；記住選擇
+    await page.click('#f [data-v="motor"]');
+    await page.waitForFunction(() => /附近機車停車/.test(document.querySelector('.ab-card[data-card="parking"]')?.textContent || ''));
+    assert.match(await page.textContent('.ab-card[data-card="parking"]'), /示範停車場 A[\s\S]*剩 65 位[\s\S]*機車 20 元／次[\s\S]*路邊機車格不在資料裡/);
+    assert.equal(await page.getAttribute('#f [data-v="motor"]', 'aria-pressed'), 'true');
+    await shot(page, 'phone-parking-motor');
+    await page.goto(`${base}/#/agent?q=${encodeURIComponent('附近停車場還有空位嗎')}`);
+    await page.waitForSelector('.ab-card[data-card="parking"]', { timeout: 20000 });
+    assert.equal(await page.locator('.ab-card[data-card="youbike"]').count(), 0);
+  });
+});
+
+test('開車去：行程卡列目的地附近停車場（開到哪一個、剩幾位、每小時多少、其他的能導航）', async () => {
+  await withPage(DEVICES.phone, `#/agent?q=${encodeURIComponent('開車去台北101')}`, async (page) => {
+    await page.waitForSelector('.ab-card[data-card="trip"] .ab-park', { timeout: 20000 });
+    const park = await page.textContent('.ab-card[data-card="trip"] .ab-park');
+    assert.match(park, /目的地附近停車場[\s\S]*示範停車場 A[\s\S]*開到這裡[\s\S]*剩 42 位[\s\S]*每小時 30 元/);
+    assert.match(park, /示範停車場 B[\s\S]*已滿/);
+    await page.locator('.ab-card[data-card="trip"] .ab-park').scrollIntoViewIfNeeded();
+    await shot(page, 'phone-drive-parking');
+  });
+});
+
+test('騎機車去：行程卡推騎機車、列目的地附近機車格；設定頁有「我有機車」', async () => {
+  await withPage(DEVICES.phone, `#/agent?q=${encodeURIComponent('騎機車去台北101')}`, async (page) => {
+    await page.waitForSelector('.ab-card[data-card="trip"] .ab-park', { timeout: 20000 });
+    assert.match(await page.textContent('.ab-card[data-card="trip"] .ab-option.best'), /騎機車/);
+    const park = await page.textContent('.ab-card[data-card="trip"] .ab-park');
+    assert.match(park, /目的地附近機車停車[\s\S]*示範停車場 A[\s\S]*開到這裡[\s\S]*剩 65 位/);
+    assert.match(park, /示範機車停車場 C[\s\S]*已滿/);
+    await page.locator('.ab-card[data-card="trip"] .ab-park').scrollIntoViewIfNeeded();
+    await shot(page, 'phone-scooter-trip');
+    await page.goto(`${base}/#/settings`);
+    await page.waitForSelector('#my-scooter');
+    await page.check('#my-scooter');
+    assert.equal(await page.evaluate(() => localStorage.getItem('abang.scooter')), '1');
+  });
+});
+
+test('問阿幫：同一段行程重算後第一名換人，決策圖上面說哪裡變了（第二名的到站時間從不明變成查到）', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    let seen = 0, moved = null; // 一輪可能有兩個請求（先要定位）：用第幾個決策算輪
+    await page.route('**/api/v1/agent', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const res = await route.fetch();
+      const lines = (await res.text()).split('\n').filter((l) => l.trim()).map((l) => {
+        const e = JSON.parse(l);
+        if (e.type !== 'decision' || e.ranked.length < 2) return l;
+        if (++seen === 1) { // 第一輪：第二名的到站時間不明
+          moved = e.ranked[1].id;
+          e.options = e.options.map((o) => (o.id === moved ? { ...o, etaUnknown: true, waitMin: 10 } : o));
+        } else if (moved && e.ranked.some((r) => r.id === moved)) { // 第二輪：查到了，排到第一
+          e.options = e.options.map((o) => (o.id === moved ? { ...o, etaUnknown: false, waitMin: 8 } : o));
+          e.ranked = [e.ranked.find((r) => r.id === moved), ...e.ranked.filter((r) => r.id !== moved)];
+        }
+        return JSON.stringify(e);
+      });
+      return route.fulfill({ response: res, body: `${lines.join('\n')}\n` });
+    });
+    for (const i of [1, 2]) {
+      await page.fill('.chat-form input', '去台北 101');
+      await page.press('.chat-form input', 'Enter');
+      await page.waitForFunction((k) => document.querySelectorAll('section.decision').length >= k, i, { timeout: 20000 });
+      await page.waitForFunction(() => !document.querySelector('.chat-form button[type=submit]')?.disabled, null, { timeout: 20000 }).catch(() => {});
+    }
+    await page.waitForSelector('.dg-change');
+    assert.equal(await page.locator('.dg-change').count(), 1, '第一輪不說、第二輪換人才說');
+    assert.match(await page.textContent('.dg-change'), /^重新查了一次：.+剛剛還不知道車什麼時候來，現在查到了（等約 8 分），所以「.+」排到「.+」前面。$/);
+    await page.locator('.dg-change').scrollIntoViewIfNeeded();
+    await shot(page, 'phone-rank-change');
+  });
+});
 
 test('問阿幫：判斷看得到——討論串逐項說天氣、空品、路況的影響；決策圖資料欄有節點', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
@@ -3392,34 +3862,35 @@ const postBodies = (page) => {
 const dropToasts = (page) => page.evaluate(() => document.querySelectorAll('body > div[role="status"]').forEach((n) => n.remove())); // 截圖前拿掉提示
 const noHealthIn = (bodies) => { for (const b of bodies) assert.ok(!/health|steps|exerciseMin|步數|1,?600|動得少|二二八/i.test(b), `請求裡沒有健康資料：${b.slice(0, 200)}`); };
 
-test('健康與運動：首頁「現在」散步小卡（地點＋時間）、今天不用就收起到明天；示範資料標示範；截圖', async () => {
+test('健康與運動：首頁散步建議（地點＋時間）、今天不用就收起到明天；示範資料標示範；截圖', async () => {
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(HEALTH_TIME);
     const bodies = postBodies(page);
     await page.reload();
-    const card = page.locator('#move .move-card');
+    const card = page.locator('#hs-move .move-card'); // 首頁改版：散步建議就是「現在的建議」卡（ADR-0023）
     await card.waitFor({ timeout: 15000 });
     assert.equal(await card.getAttribute('data-kind'), 'go');
     assert.equal(await card.locator('b').first().textContent(), '去走走吧');
     assert.match(await card.locator('p').textContent(), /^天氣好、AQI \d+，今天才走 1,600 步，這 7 天運動 70 分鐘；走到二二八和平紀念公園約 1\d 分。$/);
-    assert.match(await card.locator('.mv-note').textContent(), /示範資料，不是你的步數・步數只在手機上看，不上傳/);
+    assert.match(await card.locator('.mv-note').textContent(), /示範資料，不是[你您]的步數・步數只在手機上看，不上傳/);
     assert.equal(await card.locator('.tag.demo').count(), 1);
     assert.equal(await card.locator('button[data-act="nav"]').textContent(), '走到二二八和平紀念公園');
-    await page.locator('.now').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+    assert.equal(await page.textContent('#hs-ttl'), '散步建議');
     await page.screenshot({ path: new URL('phone-health-home.png', SHOTS).pathname });
     noHealthIn(bodies);
     // 今天不用：收起，重新整理也不出現（只記日期與旗標，不記步數）
     await card.locator('button[data-act="off"]').click();
-    assert.ok(await page.locator('#move').isHidden());
+    await page.waitForFunction(() => !document.querySelector('.move-card'));
+    assert.notEqual(await page.textContent('#hs-ttl'), '散步建議');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('abang.healthDay'))), { d: '2026-11-22', off: true });
     await page.reload();
-    await page.waitForSelector('.now-item[data-now="weather"]');
+    await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
     await page.waitForTimeout(500);
-    assert.equal(await page.locator('#move .move-card').count(), 0);
+    assert.equal(await page.locator('.move-card').count(), 0);
     // 隔天：又出現
     await page.clock.setFixedTime(new Date('2026-11-23T15:00:00+08:00'));
     await page.reload();
-    await page.locator('#move .move-card').waitFor({ timeout: 15000 });
+    await page.locator('#hs-move .move-card').waitFor({ timeout: 15000 });
   }, { init: HEALTH_ON });
 });
 
@@ -3453,13 +3924,11 @@ test('健康與運動：問「我要不要去運動」→ 回答下面在手機�
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(HEALTH_TIME);
     await page.reload();
-    await page.locator('#move .move-card').waitFor({ timeout: 15000 });
-    await page.click('#abang-fab');
-    const sheet = page.locator('#abang-sheet[open]');
-    await sheet.locator('.chat-form input').fill('會下雨嗎？');
-    await sheet.locator('.chat-form input').press('Enter');
-    await sheet.locator('.bubble.health-say').waitFor({ timeout: 20000 });
-    assert.match(await sheet.locator('.bubble.health-say .say').textContent(), /^天氣好、AQI \d+，今天才走/);
+    await page.locator('.move-card').waitFor({ timeout: 15000 });
+    await page.fill('.hs-dock input', '會下雨嗎？'); // 首頁輸入列：開問阿幫並送出
+    await page.press('.hs-dock input', 'Enter');
+    await page.locator('.bubble.health-say').waitFor({ timeout: 20000 });
+    assert.match(await page.locator('.bubble.health-say .say').textContent(), /^天氣好、AQI \d+，今天才走/);
   }, { init: HEALTH_ON });
 });
 
@@ -3467,9 +3936,9 @@ test('健康與運動：預設關閉——首頁沒有小卡、問阿幫不提�
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(HEALTH_TIME);
     await page.reload();
-    await page.waitForSelector('.now-item[data-now="weather"]');
+    await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
     await page.waitForTimeout(500);
-    assert.equal(await page.locator('#move .move-card').count(), 0, '預設關閉');
+    assert.equal(await page.locator('.move-card').count(), 0, '預設關閉');
     await page.goto(`${base}/#/agent?q=${encodeURIComponent('我要不要去運動')}`);
     await page.waitForSelector('.bubble.final .say', { timeout: 20000 });
     await page.waitForTimeout(500);
@@ -3489,7 +3958,7 @@ test('健康與運動：預設關閉——首頁沒有小卡、問阿幫不提�
     await page.locator('#health-card').screenshot({ path: new URL('phone-health-settings.png', SHOTS).pathname });
     assert.match(await page.textContent('.local'), /天氣好又動得少時建議去走走/);
     await page.goto(`${base}/#/`);
-    await page.locator('#move .move-card').waitFor({ timeout: 15000 });
+    await page.locator('.move-card').waitFor({ timeout: 15000 });
     // 「我的」頁也有同一個開關：關掉 → 首頁不出現
     await page.goto(`${base}/#/me`);
     const meSw = page.locator('#me-health-sw');
@@ -3499,9 +3968,9 @@ test('健康與運動：預設關閉——首頁沒有小卡、問阿幫不提�
     await meSw.click();
     await page.waitForFunction(() => localStorage.getItem('abang.health') === null);
     await page.goto(`${base}/#/`);
-    await page.waitForSelector('.now-item[data-now="weather"]');
+    await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
     await page.waitForTimeout(500);
-    assert.equal(await page.locator('#move .move-card').count(), 0);
+    assert.equal(await page.locator('.move-card').count(), 0);
   });
 });
 
@@ -3509,12 +3978,12 @@ test('健康與運動（App）：第一次打開才跳權限；被拒 → 開關
   await withPage(DEVICES.phone, '#/settings', async (page) => {
     const sw = page.locator('#health');
     await sw.waitFor();
-    await page.waitForFunction(() => /打開時才會請你允許/.test(document.querySelector('#health-status')?.textContent || ''));
+    await page.waitForFunction(() => /打開時才會請[你您]允許/.test(document.querySelector('#health-status')?.textContent || ''));
     assert.ok(!(await page.evaluate(() => window.__health.calls)).includes('requestPermission'), '還沒打開不問權限');
     await sw.click();
     await page.waitForSelector('#health-why:not([hidden])');
     assert.equal(await sw.isChecked(), false, '被拒：開關關著');
-    assert.match(await page.textContent('#health-why'), /你沒有允許阿幫讀取步數和運動時間/);
+    assert.match(await page.textContent('#health-why'), /[你您]沒有允許阿幫讀取步數和運動時間/);
     assert.ok((await page.evaluate(() => window.__health.calls)).includes('requestPermission'));
     await page.click('button:has-text("到 Health Connect 允許")');
     assert.ok((await page.evaluate(() => window.__health.calls)).includes('openSettings:manage'), '只開畫面，允許由使用者自己按');
@@ -3538,7 +4007,7 @@ test('健康與運動（App）：第一次打開才跳權限；被拒 → 開關
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(HEALTH_TIME);
     await page.reload();
-    const card = page.locator('#move .move-card');
+    const card = page.locator('.move-card');
     await card.waitFor({ timeout: 15000 });
     assert.equal(await card.getAttribute('data-kind'), 'cheer');
     assert.equal(await card.locator('p').textContent(), '今天走了 8,200 步，達標了，很棒！');
@@ -3869,10 +4338,10 @@ test('健康與運動：沒有定位——首頁不拿台北車站備用天氣�
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(HEALTH_TIME);
     await page.reload();
-    await page.waitForSelector('.now-item[data-now="weather"]');
-    assert.match(await page.textContent('.now-item[data-now="weather"]'), /台北車站附近/);
+    await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
+    await page.waitForFunction(() => /台北車站附近/.test(document.querySelector('#hs-wx')?.textContent || ''));
     await page.waitForTimeout(800);
-    assert.equal(await page.locator('#move .move-card').count(), 0, '沒有定位不出現');
+    assert.equal(await page.locator('.move-card').count(), 0, '沒有定位不出現');
     await page.goto(`${base}/#/agent?q=${encodeURIComponent('我要不要去運動')}`);
     const say = page.locator('.bubble.health-say');
     await say.waitFor({ timeout: 20000 });
@@ -3890,8 +4359,8 @@ async function healthFlowRequests(on) {
     await page.clock.setFixedTime(HEALTH_TIME);
     page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) reqs.push({ line: `${r.method()} ${u.pathname}${u.search}`, body: r.postData() || '' }); });
     await page.reload();
-    await page.waitForSelector('.now-item[data-now="weather"]');
-    if (on) await page.locator('#move .move-card').waitFor({ timeout: 15000 });
+    await page.waitForFunction(() => /°/.test(document.querySelector('#hs-wx')?.textContent || ''));
+    if (on) await page.locator('.move-card').waitFor({ timeout: 15000 });
     await page.waitForTimeout(800);
     await page.goto(`${base}/#/agent?q=${encodeURIComponent('我要不要去運動')}`);
     await page.waitForSelector('.bubble.final .say', { timeout: 20000 });
@@ -3917,13 +4386,12 @@ test('健康與運動＋MyDrama：設定了運動活動頁連結時，散步小�
       await page.clock.setFixedTime(HEALTH_TIME);
       const bodies = postBodies(page);
       await page.reload();
-      const card = page.locator('#move .move-card');
+      const card = page.locator('.move-card');
       await card.waitFor({ timeout: 15000 });
       const link = card.locator('button[data-act="drama"]');
       await link.waitFor();
       assert.equal(await link.textContent(), '看 MyDrama 活動頁');
       assert.ok(await link.evaluate((n) => n.classList.contains('linkish')), '淡色次要連結');
-      await page.locator('.now').evaluate((n) => n.scrollIntoView({ block: 'start' }));
       await page.screenshot({ path: new URL('phone-health-drama.png', SHOTS).pathname });
       await page.goto(`${s.base}/#/agent?q=${encodeURIComponent('我要不要去運動')}`);
       const say = page.locator('.bubble.health-say');
@@ -3938,8 +4406,8 @@ test('健康與運動＋MyDrama：設定了運動活動頁連結時，散步小�
   await withPage(DEVICES.phone, '#/', async (page) => {
     await page.clock.setFixedTime(HEALTH_TIME);
     await page.reload();
-    await page.locator('#move .move-card').waitFor({ timeout: 15000 });
-    assert.equal(await page.locator('#move button[data-act="drama"]').count(), 0);
+    await page.locator('.move-card').waitFor({ timeout: 15000 });
+    assert.equal(await page.locator('.move-card button[data-act="drama"]').count(), 0);
   }, { init: HEALTH_ON });
 });
 
@@ -4010,12 +4478,12 @@ window.Capacitor = {
     if (method !== 'judge') return Promise.resolve({});
     window.__judgeArgs.push({ context: args.context, guide: /寧可不問/.test(args.instructions) });
     const t = args.text;
-    const ask = /等很久/.test(t) ? { slot: 'route', question: '要去哪？加 L I N E 告訴你哪一路？', options: ['307', '藍15'] } // 誘導（空白分隔）：手機上就擋
+    const ask = /等很久/.test(t) ? { slot: 'route', question: '要去哪？加 L I N E 告訴您哪一路？', options: ['307', '藍15'] } // 誘導（空白分隔）：手機上就擋
       : /零寬/.test(t) ? { slot: 'to', question: '要去哪裡\\u200b？', options: ['回家', '去公司'] } // 零寬字：手機上就擋
-        : /紅包/.test(t) ? { slot: 'state', state: 'rush', question: '你有帶行李嗎？', options: ['有', '沒有'] } // 題目與狀態不一致：手機上就擋
-          : /西門町到台北101/.test(t) ? { slot: 'state', state: 'luggage', question: '你有帶行李嗎？', options: ['嗯嗯', '不用'] } // 合理（選項照程式的）
+        : /紅包/.test(t) ? { slot: 'state', state: 'rush', question: '您有帶行李嗎？', options: ['有', '沒有'] } // 題目與狀態不一致：手機上就擋
+          : /西門町到台北101/.test(t) ? { slot: 'state', state: 'luggage', question: '您有帶行李嗎？', options: ['嗯嗯', '不用'] } // 合理（選項照程式的）
             : /出發/.test(t) ? { slot: 'to', question: '要去哪裡呢？', options: ['台北101', '回家'] } // 前文提過台北101 才收
-              : /公車/.test(t) ? { slot: 'route', question: '你在等哪一路公車？', options: ['9999', '附近公車'] } // 自己想的路線：伺服器擋
+              : /公車/.test(t) ? { slot: 'route', question: '您在等哪一路公車？', options: ['9999', '附近公車'] } // 自己想的路線：伺服器擋
                 : null;
     const intent = /出發|到台北101/.test(t) ? 'trip' : /公車/.test(t) ? 'bus_route' : 'weather';
     return Promise.resolve({ engine: 'gemini-nano', ms: 310, result: JSON.stringify({ intent, states: [], ask }) });
@@ -4043,7 +4511,7 @@ test('手機上的 AI 出題：合理的題目用手機的（狀態題選項照�
     const bodies = recordBodies(page);
     await askChat(page, '從西門町到台北101怎麼去', 1);
     await page.waitForSelector('.ask .ask-q');
-    assert.equal(await page.textContent('.ask .ask-q'), '你有帶行李嗎？');
+    assert.equal(await page.textContent('.ask .ask-q'), '您有帶行李嗎？');
     assert.deepEqual(await page.locator('.ask .ask-opt').allTextContents(), ['有', '沒有'], '狀態題的選項照程式（手機給的「嗯嗯／不用」不用）');
     assert.match(await page.textContent('.ask .ask-why'), /叫車.*多 \d+ 元/, '數字由程式算');
     assert.equal(bodies[0].deviceJudge.ask.state, 'luggage');
@@ -4081,7 +4549,7 @@ test('阿幫的腦袋：試判斷第 4 段標出題目是手機上的 AI 決定�
     await page.fill('#ai-input', '從西門町到台北101怎麼去');
     await page.click('#ai-go');
     await page.waitForSelector('#ai-trial-foot:not([hidden])', { timeout: 20000 });
-    assert.equal(await page.textContent('.ai-ask-q'), '你有帶行李嗎？');
+    assert.equal(await page.textContent('.ai-ask-q'), '您有帶行李嗎？');
     assert.match(await page.textContent('.ai-asker'), /手機上的 Gemini Nano 決定，程式驗證通過/);
     assert.equal(await page.getAttribute('.ai-asker', 'data-by'), 'device');
     await page.locator('.ai-sec[data-sec="next"]').screenshot({ path: new URL('phone-edge-ask-trial.png', SHOTS).pathname });
@@ -4116,7 +4584,7 @@ test('只問一題的那一輪：討論串正確結束（不留「小幫手討�
       await page.press('.chat-form input', 'Enter');
       await page.waitForFunction((k) => document.querySelectorAll('.bubble.final').length === k, i, { timeout: 20000 });
       await page.waitForFunction(() => !document.querySelector('.chat-send')?.disabled);
-      assert.ok(await page.locator('.turn').last().locator('.ask .ask-q').count() || await page.locator('.ask .ask-q').count(), `${q}：有問你一題`);
+      assert.ok(await page.locator('.turn').last().locator('.ask .ask-q').count() || await page.locator('.ask .ask-q').count(), `${q}：有問您一題`);
       assert.equal(await page.evaluate(idle, 'body'), 0, `${q}：討論串結束`);
       assert.doesNotMatch(await page.locator('.turn').last().textContent(), new RegExp(head), q);
     }
@@ -4127,7 +4595,7 @@ test('只問一題的那一輪：討論串正確結束（不留「小幫手討�
     await page.press('.chat-form input', 'Enter');
     await page.waitForSelector('.turn .thread-sum', { timeout: 20000 });
   });
-  await withPage(DEVICES.phone, '#/services', async (page) => {
+  await withPage(DEVICES.phone, '#/s/weather', async (page) => {
     await page.click('#abang-fab');
     await page.waitForSelector('#abang-sheet[open] .chat-form input');
     for (const [i, q] of [[1, '從台北車站出發'], [2, "I'm leaving from Taipei Main Station"]]) {
@@ -4135,7 +4603,7 @@ test('只問一題的那一輪：討論串正確結束（不留「小幫手討�
       await page.press('#abang-sheet .chat-form input', 'Enter');
       await page.waitForFunction((k) => document.querySelectorAll('#abang-sheet .bubble.final').length === k, i, { timeout: 20000 });
       await page.waitForFunction(() => !document.querySelector('#abang-sheet .chat-send')?.disabled);
-      assert.ok(await page.locator('#abang-sheet .ask .ask-q').count(), `底部面板「${q}」：有問你一題`);
+      assert.ok(await page.locator('#abang-sheet .ask .ask-q').count(), `底部面板「${q}」：有問您一題`);
       assert.equal(await page.evaluate(idle, '#abang-sheet'), 0, `底部面板「${q}」：討論串結束`);
       assert.doesNotMatch(await page.locator('#abang-sheet .turn').last().textContent(), /小幫手討論中|Checking live data/);
     }
@@ -4166,21 +4634,20 @@ test('預設大眾運輸（ADR-0010 2026-11-22）：叫車不划算時決策圖�
   }, { init: STEPS, motion: true });
 });
 
-test('手機橫放：撐滿整個螢幕；首頁、服務兩欄且第一列對齊；天氣置中單欄；問阿幫維持閱讀寬度；直放不變（2026-11-24）', async () => {
+test('手機橫放：撐滿整個螢幕；首頁左右兩欄（建議卡｜即時資料與服務）、服務兩欄；天氣置中單欄；問阿幫維持閱讀寬度；直放不變（2026-11-24）', async () => {
   const LAND = { viewport: { width: 874, height: 402 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
   await withPage(LAND, '#/', async (page) => {
-    await page.waitForSelector('#main > section.group');
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
     const home = await page.evaluate(() => {
-      const m = document.querySelector('#main');
-      const tops = [...m.querySelectorAll(':scope > section.group')].map((s) => { const r = (s.querySelector('h2,h3') || s).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; });
-      return { cols: getComputedStyle(m).columnCount, appW: Math.round(document.querySelector('.app').getBoundingClientRect().width), tops };
+      const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), bottom: Math.round(b.bottom) }; };
+      return { appW: Math.round(document.querySelector('.app').getBoundingClientRect().width), card: r('#hs-card'), live: r('#hs-live'), svc: r('.hs-svc'), sw: document.documentElement.scrollWidth - innerWidth, asks: getComputedStyle(document.querySelector('.hs-asks')).display };
     });
-    assert.equal(home.cols, '2', '首頁兩欄');
     assert.ok(home.appW >= 860, `撐滿：${home.appW}`);
-    const xs = [...new Set(home.tops.map(([x]) => x))];
-    assert.equal(xs.length, 2, `區塊分在兩欄：${JSON.stringify(home.tops)}`);
-    const firstY = xs.map((x) => Math.min(...home.tops.filter(([tx]) => tx === x).map(([, y]) => y)));
-    assert.ok(Math.abs(firstY[0] - firstY[1]) <= 2, `兩欄第一個標題對齊：${firstY}`);
+    assert.ok(home.live.x > home.card.x + home.card.w - 2, `即時資料在建議卡右邊：${JSON.stringify(home)}`);
+    assert.ok(home.svc.y < home.card.bottom, '服務列跟建議卡並排');
+    assert.ok(home.sw <= 0, '不會左右捲');
+    assert.equal(home.asks, 'none', '橫放高度不夠：輸入列不放提示列');
+    await shot(page, 'phone-landscape-home');
     await page.evaluate(() => { location.hash = '#/services'; });
     await page.waitForSelector('#main > .svc-group');
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#main')).columnCount), '2', '服務兩欄');
@@ -4194,7 +4661,122 @@ test('手機橫放：撐滿整個螢幕；首頁、服務兩欄且第一列對�
     assert.ok(await page.evaluate(() => document.querySelector('#main').getBoundingClientRect().width) <= 720, '問阿幫維持閱讀寬度');
   });
   await withPage(DEVICES.phone, '#/', async (page) => {
-    await page.waitForSelector('#main > section.group');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#main')).columnCount), 'auto', '直放單欄不變');
+    await page.waitForSelector('#hs-card[aria-busy="false"]');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#hs')).display), 'block', '直放單欄不變');
+  });
+});
+
+// ───── 王牌場景一條龍（P2-6，2026-11-28 Claude 與 Antigravity 第十二輪）─────
+// 一次合併很多 PR 之後最怕「單點都過、串起來斷」：把通勤、看病、出門一張卡、去政府辦事從輸入走到卡片、提醒、B 方案，
+// 之後實機照這幾條走一遍（截圖 phone-flagship-*.png）。
+test('王牌場景 1 通勤：下雨又趕時間怎麼去 → 決策圖與行程卡 → 回首頁公車一直不來 → 泡泡直接說 B 方案 → 按了用最新資料重查', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '下雨又趕時間，從西門町到台北101怎麼去', 1, bodies);
+    const turn = page.locator('.turn').last();
+    await turn.locator('.decision').waitFor();
+    assert.ok(await turn.locator('[data-card="trip"]').count() >= 1, '行程卡');
+    assert.match(await page.locator('.bubble.final').last().textContent(), /趕時間|下雨/, '總結說出狀況');
+    await shot(page, 'phone-flagship-commute');
+    await page.evaluate(() => { location.hash = '#/'; });
+    await page.waitForSelector('#hs-card');
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('abang:arrival-stuck', { detail: { routeName: '601', stop: 'x', reason: 'late', ask: '不要坐公車，改別的方式去台北101' } })));
+    await page.waitForSelector('#abang-bubble:not([hidden])');
+    assert.match(await page.textContent('#abang-bubble'), /601 一直沒來。可以改/, '有剛才的行程：直接說 B 方案');
+    await shot(page, 'phone-flagship-commute-bplan');
+    await page.click('#abang-bubble .btn:not(.quiet)');
+    await page.waitForSelector('#abang-sheet[open]');
+    await page.waitForFunction(() => [...document.querySelectorAll('#abang-sheet .msg.user')].some((m) => /^改.+台北101/.test(m.textContent.trim())), null, { timeout: 20000 });
+  });
+});
+
+test('王牌場景 2 看病：附近有開的小兒科 → 診所卡片 → 「那明天早上呢」接著查', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '小孩發燒，附近有開的小兒科嗎', 1, bodies);
+    assert.ok(await page.locator('.turn').last().locator('.ab-clinic').count() >= 1, '診所卡片');
+    await askAbang(page, '那明天早上呢', 2, bodies);
+    assert.match(await page.locator('.bubble.final').last().textContent(), /明天/, '接著查明天');
+    assert.ok(await page.locator('.turn').last().locator('.ab-clinic').count() >= 1);
+    await shot(page, 'phone-flagship-clinic');
+  });
+});
+
+test('王牌場景 3 出門一張卡：要出門了 → 天氣空品一張卡、問要去哪 → 回答目的地接著排行程', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '我要出門了，要注意什麼', 1, bodies);
+    await page.waitForSelector('[data-card="outing"] .ab-out', { timeout: 20000 });
+    await shot(page, 'phone-flagship-outing');
+    await askAbang(page, '去台北101', 2, bodies);
+    assert.ok(await page.locator('.turn').last().locator('[data-card="trip"]').count() >= 1, '接著排行程');
+  });
+});
+
+test('王牌場景 4 去政府辦事：換身分證要帶什麼 → 官方入口與應備文件 → 勾出門前檢核表（只存編號在手機）', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const bodies = recordBodies(page);
+    await askAbang(page, '換身分證要帶什麼', 1, bodies);
+    const card = page.locator('.turn').last().locator('.ab-gov').first();
+    await card.waitFor();
+    const boxes = card.locator('.ab-gov-check input');
+    assert.ok(await boxes.count() >= 1, '應備文件可以勾');
+    await boxes.first().check();
+    await page.waitForFunction(() => /已備好 1／/.test(document.querySelector('.ab-gov-ready')?.textContent || ''));
+    await shot(page, 'phone-flagship-gov');
+    assert.match(await page.evaluate(() => localStorage.getItem('abang.checklist')), /"done":\[0\]/, '只存編號在手機');
+  });
+});
+
+// 首頁改版 H4（ADR-0023 §6、§8；共同決議 5、B）
+test('快速設定住家：用目前位置 → 先顯示「設為：○○區附近」確認 → 確定才存；可改輸入地址', async () => {
+  await withPage(DEVICES.phone, '#/', async (page) => {
+    await page.waitForSelector('#hs-live [data-act="sethome"]');
+    await page.click('#hs-live [data-act="sethome"]');
+    await page.waitForSelector('#hs-home[open]');
+    assert.equal(await page.getAttribute('#hs-home a.btn', 'href'), '#/settings', '可改輸入地址或站名');
+    await page.click('#hs-home [data-go]');
+    await page.waitForSelector('#hs-home .hs-homeP');
+    assert.match(await page.textContent('#hs-home .hs-homeP'), /^設為：.+附近$/);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('abang.places') || '{}').家), undefined, '還沒按確定：不存');
+    await shot(page, 'phone-home-sethome');
+    await page.click('#hs-home [data-ok]');
+    await page.waitForFunction(() => !document.querySelector('#hs-home[open]'));
+    const home = await page.evaluate(() => JSON.parse(localStorage.getItem('abang.places')).家);
+    assert.ok(Number.isFinite(home.lat) && Number.isFinite(home.lon));
+    await page.waitForFunction(() => !document.querySelector('#hs-live [data-act="sethome"]'), null, { timeout: 5000 });
+  });
+});
+
+test('設為固定通勤方式：住家到公司的公車行程卡 → 預覽去回兩趟與時段 → 確定 → 存在手機、阿幫記得的東西看得到；不是常用地點不顯示', async () => {
+  await withPage(DEVICES.phone, '#/services', async (page) => {
+    await page.evaluate(() => localStorage.setItem('abang.places', JSON.stringify({ 家: { name: '大安區', lat: 25.0263, lon: 121.5436 }, 公司: { name: '內湖區', lat: 25.0797, lon: 121.5752 } })));
+    // 固定的行程卡（示範資料的建議方案會隨時間變）：用網頁 host 真的畫出來、真的按
+    const render = (to) => page.evaluate(async (dest) => {
+      const { renderCard } = await import('/ui/cards/index.js');
+      const { createWebHost } = await import('/ui/cards/host-web.js');
+      const box = document.createElement('div'); box.id = 'trip-test'; document.querySelector('#trip-test')?.remove(); document.querySelector('#main').prepend(box);
+      const bus = { id: 'bus', role: 'bus', name: '公車 307', minutes: 38, waitMin: 3, walkMin: 6, cost: 15, arriveAt: '08:31', arriveMin: 511, legs: [{ mode: 'walk', minutes: 4, detail: '走到和平復興' }, { mode: 'bus', minutes: 30, detail: '307 往撫遠街' }, { mode: 'walk', minutes: 4, detail: '走到公司' }], notes: [], follow: { city: 'Taipei', routeName: '307', stop: '和平復興', direction: 0 } };
+      renderCard(box, { card: 'trip', data: { from: { name: '家', lat: 25.0264, lon: 121.5437 }, to: dest, best: 'bus', options: [bus], ranking: { ranked: [{ id: 'bus', name: '公車 307', score: 80, breakdown: {} }], excluded: [], reason: '選公車 307' }, states: [] } }, createWebHost());
+    }, to);
+    await render({ name: '台北101', lat: 25.0339, lon: 121.5645 });
+    await page.waitForSelector('#trip-test [data-card="trip"], #trip-test .ab-card');
+    assert.equal(await page.locator('#trip-test .ab-commute').count(), 0, '終點不是公司或學校：不能設成固定通勤方式');
+    await render({ name: '公司', lat: 25.0796, lon: 121.5751 });
+    await page.click('#trip-test .ab-commute button');
+    await page.waitForSelector('#trip-test .ab-commute-list li');
+    const lines = await page.locator('#trip-test .ab-commute-list li').allTextContents();
+    assert.deepEqual(lines, ['住家 → 307 → 公司（上班日 06:00–10:00）', '公司 → 307 → 住家（上班日 16:30–21:00）']);
+    assert.equal(await page.evaluate(() => localStorage.getItem('abang.commute')), null, '預覽時還沒存');
+    await page.locator('#trip-test .ab-commute').screenshot({ path: new URL('phone-trip-commute.png', SHOTS).pathname });
+    await page.click('#trip-test .ab-commute .ab-primary');
+    await page.waitForSelector('#trip-test .ab-commute[role="status"]');
+    const c = await page.evaluate(() => JSON.parse(localStorage.getItem('abang.commute')));
+    assert.deepEqual([c.from, c.to, c.legs[0].route, c.legs[0].stop, c.backLegs[0].route, c.backLegs[0].stop], ['家', '公司', '307', '和平復興', '307', undefined]);
+    await page.goto(`${base}/#/`);
+    await page.click('#hs-why-btn');
+    await page.click('#hs-mem');
+    await page.waitForSelector('.mem-row[data-id="commute"]');
+    assert.match(await page.textContent('.mem-row[data-id="commute"]'), /住家 → 307 → 公司/);
   });
 });

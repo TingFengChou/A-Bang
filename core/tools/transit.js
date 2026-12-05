@@ -6,6 +6,7 @@ import { resolveCity } from '../cities.js';
 import { nowTW, toMin, normName, distanceM, UserError } from '../util.js';
 import { resolvePoint, cityNear } from '../services/places.js';
 import { traTrips } from '../services/rail-trips.js';
+import { PARKING_RADIUS_M } from '../services/parking.js';
 
 const PACK = 'transit';
 const fmtM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${m} 公尺`);
@@ -82,7 +83,7 @@ export const busSearchRoutes = defineTool({
   title: '搜尋公車路線',
   description: '以關鍵字搜尋某縣市的市區公車路線，回傳路線名稱與起訖站。',
   pack: PACK, tier: 'L1',
-  input: { city: T.city, keyword: z.string().min(1).describe('路線關鍵字，例如 307、紅30') },
+  input: { city: T.city, keyword: z.string().trim().min(1).max(20).describe('路線關鍵字，例如 307、紅30') },
   speak: (d, a) => (d.length ? `找到 ${d.length} 條和「${a.keyword}」有關的路線。` : `找不到「${a.keyword}」這條路線。`),
   async run(svc, a) {
     const data = await svc.bus.searchRoutes(a);
@@ -100,7 +101,7 @@ export const busRouteEta = defineTool({
   pack: PACK, tier: 'L1', card: 'bus-route',
   input: {
     city: T.city.optional().describe('縣市，可用 Taipei／台北市；有 near 時可省略（用位置推估）'),
-    routeName: z.string().min(1).describe('完整路線名稱，例如 307'),
+    routeName: z.string().trim().min(1).max(20).describe('完整路線名稱，例如 307'),
     stop: z.string().trim().max(40).optional().describe('要盯的站名（選填，例如上車站）：回傳 focus（該站方向、站序、到站時間），卡片聚焦這一站'),
     near: T.point('使用者現在的位置（選填）：沒說站名時聚焦路線上離他最近的站；有站名但沒給縣市時用來推縣市').optional(),
     direction: z.number().int().min(0).max(1).optional().describe('去程 0、返程 1（選填，配合 stop）'),
@@ -109,11 +110,17 @@ export const busRouteEta = defineTool({
   speak: (d) => {
     const tw = d.toward && !d.toward.found ? `${d.routeName} 沒有往「${d.toward.name}」的方向（${d.directions.map((x) => x.label).join('、')}）；` : ''; // 「307 往板橋」對不到方向：照實說，兩個方向都列
     const mv = d.cityMoved ? `（${d.cityMoved.from}沒有 ${d.routeName}，這是${d.cityMoved.to}的 ${d.routeName}）` : '';
-    if (d.focus?.nearest) return `${tw}離你最近的是「${d.focus.stopName}」（約 ${fmtM(d.focus.distanceM)}）：${focusText(d.routeName, d.focus)}${d.focus.other ? `（${d.focus.label}）；${otherText(d.focus.other)}` : ''}。${mv || (d.cityGuessed ? `（依你的位置查${d.cityName}的 ${d.routeName}）` : '')}`;
+    if (d.focus?.nearest) return `${tw}離您最近的是「${d.focus.stopName}」（約 ${fmtM(d.focus.distanceM)}）：${focusText(d.routeName, d.focus)}${d.focus.other ? `（${d.focus.label}）；${otherText(d.focus.other)}` : ''}。${mv || (d.cityGuessed ? `（依您的位置查${d.cityName}的 ${d.routeName}）` : '')}`;
     if (d.focus) return `${tw}${focusText(d.routeName, d.focus)}。${mv}`;
     const dirs = d.toward?.found ? d.directions.filter((x) => x.direction === d.toward.direction) : d.directions;
     const near = dirs.flatMap((x) => x.stops.filter((s) => s.etaSec != null && s.etaSec < 180).map((s) => s.stopName));
-    return `${tw}${d.routeName}${d.toward?.found ? ` ${d.toward.label}` : ''} 目前有 ${near.length} 個站即將有車${near.length ? `（例如${near.slice(0, 2).join('、')}）` : ''}。${d.cityMoved ? `（${d.cityMoved.from}沒有 ${d.routeName}，這是${d.cityMoved.to}的 ${d.routeName}）` : ''}`;
+    const name = `${d.routeName}${d.toward?.found ? ` ${d.toward.label}` : ''}`;
+    if (!near.length) { // 「目前有 0 個站即將有車」看不懂（2026-12-05 多輪走查）：收班了照實說；還有車就請他說在哪一站
+      const stops = dirs.flatMap((x) => x.stops);
+      const closed = stops.length > 0 && stops.every((x) => x.status === 3 || x.status === 4);
+      return `${tw}${name}${closed ? ' 今天收班了（站牌即時資訊：末班車已過或今日未營運）' : ' 現在沒有站在 3 分鐘內有車；告訴我您在哪一站等，我幫您看那一站還要多久'}。${mv}`;
+    }
+    return `${tw}${name} 目前有 ${near.length} 個站即將有車（例如${near.slice(0, 2).join('、')}）。${mv}`;
   },
   async run(svc, a) {
     const here = a.near && (!a.stop || !a.city) ? await resolvePoint(svc.places, a.near) : null; // 有站名時位置只用來推縣市（拍站牌問的，M14-02）
@@ -167,7 +174,7 @@ export const busStationEta = defineTool({
   title: '公車站即時到站',
   description: '查詢某個公車站位（stationId 來自 bus_nearby_stations）所有經過路線的預估到站時間。',
   pack: PACK, tier: 'L1', card: 'bus-station',
-  input: { city: T.city, stationId: z.string().min(1) },
+  input: { city: T.city, stationId: z.string().trim().min(1).max(40).regex(/^[\w-]+$/, '站位 ID 只有英數字') },
   speak: (d) => { const f = d.arrivals.find((r) => r.etaSec != null); return f ? `最快的是 ${f.routeName}，${f.statusText}。` : '這個站目前沒有車要來。'; },
   async run(svc, a) {
     const arrivals = await svc.bus.stationEta(a);
@@ -185,13 +192,50 @@ export const youbikeNearby = defineTool({
   description: '依座標查詢附近公共自行車站的可借車輛（一般/電輔）與可還空位，依距離排序；每筆附導航連結 nav（Google／Apple 地圖）。',
   pack: PACK, tier: 'L1', card: 'youbike',
   input: { lat: T.lat, lon: T.lon, radius: T.radius(500) },
-  speak: (d) => { const s = d.stations.find((x) => x.inService && x.rent > 0); return s ? `最近有車的是${s.name}（${fmtM(s.distance)}），還有 ${s.rent} 台。` : '附近的站暫時都沒有車。'; },
+  speak: (d) => { const s = d.stations.find((x) => x.inService && x.rent > 0); return s ? `最近有車的是${s.name}（${fmtM(s.distance)}），還有 ${s.rent} 台${Number.isFinite(s.returnSlots) ? `、空位 ${s.returnSlots} 個` : ''}。` : '附近的站暫時都沒有車。'; }, // 空位：要還車的人也要知道（PM 第二輪）
   async run(svc, a) {
     const stations = withNav(await svc.bike.nearby(a));
     const data = { lat: a.lat, lon: a.lon, radius: a.radius ?? 500, stations }; // 卡片 youbike 契約
     const text = stations.length
       ? clip([`附近 ${stations.length} 個 YouBike 站：`, ...stations.map((s) => `- ${s.name}（${fmtM(s.distance)}）：可借 ${s.rent ?? '?'}（電輔 ${s.electric ?? 0}）、可還 ${s.returnSlots ?? '?'}${s.inService ? '' : '，暫停營運'}`)])
       : '附近沒有 YouBike 站。';
+    return { data, text };
+  },
+});
+
+/** 停車場的一句：最近還有空位的那一個＋剩幾位＋收費；都不知道空位時說最近的那一個；機車照機車格說（路邊機車格不在資料裡） */
+export function parkingSpeak(d) {
+  const motor = d.vehicle === 'motor';
+  if (!d.lots.length) return d.noData ? '這附近沒有停車場資料（有些縣市沒有開放），可以用地圖找路邊停車格。' : motor ? `附近 ${d.radius} 公尺內沒有登記機車格的停車場；路邊機車格不在資料裡，可以看地圖或現場的停車格。` : `附近 ${d.radius} 公尺內沒有找到停車場。`;
+  const room = d.lots.find((l) => Number.isFinite(l.available) && l.available > 0);
+  const l = room || d.lots[0];
+  const fare = l.fare ? `；${l.fare.length > 30 ? `${l.fare.slice(0, 30)}…` : l.fare}` : '';
+  const what = motor ? '機車格' : '空位';
+  if (room) return `最近還有${what}的是${l.name}（${fmtM(l.distanceM)}），剩 ${l.available} 位${fare}。`;
+  const full = d.lots.every((x) => x.available === 0 || x.full);
+  if (full) return motor ? `附近停車場的機車格都滿了，最近的是${l.name}（${fmtM(l.distanceM)}）；可以找路邊機車格。` : `附近的停車場都滿了，最近的是${l.name}（${fmtM(l.distanceM)}）；可以晚點再看或改搭大眾運輸。`;
+  return `最近${motor ? '有機車格' : ''}的是${l.name}（${fmtM(l.distanceM)}${motor && Number.isFinite(l.total) ? `，${l.total} 格` : ''}），這裡沒有即時${what}資料${fare}。`;
+}
+
+export const parkingNearby = defineTool({
+  name: 'parking_nearby',
+  title: '附近停車場',
+  description: '依座標查詢附近路外停車場（600 公尺內）的剩餘車位與收費說明，有空位的排前面；每筆附導航連結 nav。vehicle 預設 car（汽車）；motor＝機車格（空位、格數、收費都是機車的；路邊機車格不在資料裡）。台北市、新北市用市府開放資料，其他縣市用 TDX；有些縣市沒有資料時 noData。',
+  pack: PACK, tier: 'L1', card: 'parking',
+  input: { lat: T.lat, lon: T.lon, vehicle: z.enum(['car', 'motor']).optional().describe('汽車 car（預設）或機車 motor（「機車停車位」「停機車」）') },
+  speak: parkingSpeak,
+  async run(svc, a) {
+    const vehicle = a.vehicle === 'motor' ? 'motor' : 'car';
+    const r = await svc.parking.nearby({ lat: a.lat, lon: a.lon, vehicle });
+    const lots = withNav(r.lots.map((l) => ({
+      id: l.id, name: l.name, lat: l.lat, lon: l.lon, distanceM: l.distanceM,
+      available: Number.isFinite(l.available) ? l.available : null, ...(Number.isFinite(l.total) && { total: l.total }), full: l.full === true,
+      ...(l.fare && { fare: l.fare }), ...(l.address && { address: l.address }),
+    })), 'driving');
+    const data = { lat: a.lat, lon: a.lon, radius: PARKING_RADIUS_M, vehicle, lots, ...(r.noData && { noData: true }), ...(r.demo && { demo: true }) }; // 卡片 parking 契約
+    const text = lots.length
+      ? clip([`附近 ${lots.length} 個${vehicle === 'motor' ? '有機車格的' : ''}停車場：`, ...lots.map((l) => `- ${l.name}（${fmtM(l.distanceM)}）：${l.available == null ? '空位不明' : l.full || l.available === 0 ? '已滿' : `剩 ${l.available} 位`}${l.fare ? `；${l.fare}` : ''}`)])
+      : parkingSpeak(data);
     return { data, text };
   },
 });
@@ -214,16 +258,17 @@ export function nearestSay(d) {
   if (!d.nearest) return '';
   const label = d.system === 'THSR' ? '高鐵' : '台鐵';
   const skip = d.skipped ? `${d.skipped}站沒有直達車，改從` : '';
-  if (d.nearest.distanceM <= 300 && !skip) return `${d.nearest.from ? `「${d.nearest.from}」` : '你'}就在${d.from}站附近。`;
-  return skip ? `${skip}${d.from}站（約 ${fmtM(d.nearest.distanceM)}）。` : `${d.nearest.from ? `離「${d.nearest.from}」最近` : '離你最近'}的${label}站是${d.from}（約 ${fmtM(d.nearest.distanceM)}）。`;
+  if (d.nearest.distanceM <= 300 && !skip) return `${d.nearest.from ? `「${d.nearest.from}」` : '您'}就在${d.from}站附近。`;
+  return skip ? `${skip}${d.from}站（約 ${fmtM(d.nearest.distanceM)}）。` : `${d.nearest.from ? `離「${d.nearest.from}」最近` : '離您最近'}的${label}站是${d.from}（約 ${fmtM(d.nearest.distanceM)}）。`;
 }
 function railSpeakBody(d, now) {
-  if (!d.trains.length) return d.transfersUnavailable ? '那天沒有直達班次；換車的走法暫時查不到，稍後再問一次。' : d.system === 'TRA' ? '那天沒有直達班次，也找不到換車的走法。' : '那天沒有直達班次。';
+  if (!d.trains.length) return d.transfersUnavailable ? '那天沒有直達班次；換車的走法這次查不到（不是沒有車），可以換個日期或過一分鐘再問。' : d.system === 'TRA' ? '那天沒有直達班次，也找不到換車的走法。' : '那天沒有直達班次。';
   const type = (x) => (x.via?.length ? `（在${x.via.join('、')}換車）` : d.system === 'TRA' && x.type ? `（${x.type}）` : '');
   const up = upcomingTrains(d, now);
   if (!up) return `${d.date} 共 ${d.trains.length} 班，最早 ${d.trains[0].depart} 出發${type(d.trains[0])}、${d.trains[0].arrive} 到${d.to}。`;
   if (!up.length) return `今天的班次都開走了（末班 ${d.trains.at(-1).depart}），可以改查明天。`;
-  return `今天還有 ${up.length} 班，下一班 ${up[0].depart} 出發${type(up[0])}、${up[0].arrive} 到${d.to}。`;
+  const last = d.trains.at(-1);
+  return `今天還有 ${up.length} 班，下一班 ${up[0].depart} 出發${type(up[0])}、${up[0].arrive} 到${d.to}${up.length > 1 ? `；末班 ${last.depart} 出發、${last.arrive} 到` : ''}。`; // 末班也講（地端模型曾把末班的到站時間說成出發）
 }
 
 /** 給模型的文字：今天只列還沒開出的班次，並寫明現在時間與下一班，避免把第一班當成下一班 */
@@ -236,7 +281,7 @@ function railTextBody(data, label, now) {
   const row = (t) => (t.legs
     ? `- 換車 ${t.transfers} 次（${t.via.join('、')}）：${t.depart} → ${t.arrive}，${t.minutes} 分｜${t.legs.map(leg).join('，')}`
     : `- ${t.trainNo} 次${t.type ? `（${t.type}）` : ''}：${t.depart} → ${t.arrive}，${t.minutes} 分`);
-  if (!data.trains.length) return `${label} ${data.from} → ${data.to}（${data.date}）沒有直達班次${data.transfersUnavailable ? '；換車的走法（台鐵定期時刻表）暫時查不到，請稍後再查，不要說成沒有車' : data.system === 'TRA' ? '，也找不到換車的走法' : ''}。`;
+  if (!data.trains.length) return `${label} ${data.from} → ${data.to}（${data.date}）沒有直達班次${data.transfersUnavailable ? '；換車的走法（台鐵定期時刻表）這次查不到，不要說成沒有車' : data.system === 'TRA' ? '，也找不到換車的走法' : ''}。`;
   const note = data.transferNote ? `\n（${data.transferNote}）` : '';
   const up = upcomingTrains(data, now);
   if (!up) return clip([`${label} ${data.from} → ${data.to}（${data.date}），共 ${data.trains.length} 班：`, ...data.trains.map(row)]) + note;
@@ -268,7 +313,7 @@ async function railCandidates(svc, system, a) {
   const near = list.filter((s) => Number.isFinite(s.lat) && !normName(s.name).includes(to) && !to.includes(normName(s.name)))
     .map((s) => ({ station: s.name, distanceM: Math.round(distanceM(pt.lat, pt.lon, s.lat, s.lon)), ...(typeof a.near === 'string' && { from: a.near }) }))
     .filter((x) => x.distanceM <= RAIL_NEAR_MAX_M).sort((x, y) => x.distanceM - y.distanceM).slice(0, 3);
-  if (!near.length) throw new UserError(`你附近 ${RAIL_NEAR_MAX_M / 1000} 公里內找不到${label}站；請告訴我從哪一站出發${system === 'THSR' ? '（花東、宜蘭沒有高鐵，要改查台鐵嗎？）' : ''}`);
+  if (!near.length) throw new UserError(`您附近 ${RAIL_NEAR_MAX_M / 1000} 公里內找不到${label}站；請告訴我從哪一站出發${system === 'THSR' ? '（花東、宜蘭沒有高鐵，要改查台鐵嗎？）' : ''}`);
   return near;
 }
 
@@ -278,14 +323,15 @@ async function railTimetable(svc, system, a) {
   const get = (from) => (system === 'THSR' ? svc.rail.thsrTimetable({ ...a, from }) : traTrips(svc, { from, to: a.to, date: a.date }));
   const cands = await railCandidates(svc, system, a);
   if (!cands) return get(a.from);
-  let first = null;
+  let first = null, err = null;
   for (const c of cands) {
-    const r = await get(c.station).catch(() => null);
+    const r = await get(c.station).catch((e) => { if (!(e instanceof UserError)) err = e; return null; });
     if (!r) continue;
     first ||= { r, c };
     if (r.trains.length) return { ...r, nearest: c, ...(c !== cands[0] && { skipped: cands[0].station }) };
   }
   if (first) return { ...first.r, nearest: first.c };
+  if (err) throw err; // 上游壞掉：照實說時刻表連不上，不反問使用者從哪一站出發（P0-2 B 降級盤點）
   throw new UserError('附近的車站查不到班次；請告訴我從哪一站出發');
 }
 
@@ -329,12 +375,12 @@ export const railStations = defineTool({
 });
 
 const cityName = (c) => resolveCity(c)?.name || c;
-const KIND = { station: '車站', airport: '機場', landmark: '景點', market: '夜市商圈', school: '學校', hospital: '醫院', government: '機關' };
+const KIND = { station: '車站', airport: '機場', landmark: '景點', market: '夜市商圈', school: '學校', hospital: '醫院', government: '機關', busstop: '同名公車站牌的位置（概略）', geocode: '地圖上的地標', district: '行政區（概略）' };
 
 export const findPlace = defineTool({
   name: 'find_place',
   title: '找地點座標',
-  description: '把地名、車站、景點、俗稱（例：台北101、北車、逢甲夜市、小港機場）轉成座標，最多 5 筆，最符合的在前；每筆附 city 與導航連結 nav。查到座標後可接 bus_nearby_stations、youbike_nearby 或 plan_trip。目前只查內建地標與車站，找不到時請換個說法或加上縣市。',
+  description: '把地名、車站、景點、俗稱（例：台北101、北車、逢甲夜市、小港機場）轉成座標，最多 5 筆，最符合的在前；每筆附 city 與導航連結 nav。查到座標後可接 bus_nearby_stations、youbike_nearby 或 plan_trip。查內建地標、車站與捷運站；都沒有時用同名公車站牌當概略位置（kind=busstop，approx=true）；找不到時請換個說法或加上縣市。',
   pack: PACK, tier: 'L1',
   source: '阿幫內建地標資料（座標為近似值）', static: true,
   input: {
@@ -342,13 +388,13 @@ export const findPlace = defineTool({
     city: T.city.optional().describe('限定縣市（可省略），例如 Taichung 或「台中市」'),
   },
   speak: (d, a) => (d.length
-    ? `「${a.query}」最符合的是${d[0].name}（${cityName(d[0].city)}）${d.length > 1 ? `，另有 ${d.length - 1} 個相近地點` : ''}。`
+    ? `「${a.query}」最符合的是${d[0].name}（${cityName(d[0].city)}${d[0].kind === 'busstop' ? '，用同名公車站牌的位置，概略' : ''}）${d.length > 1 ? `，另有 ${d.length - 1} 個相近地點` : ''}。`
     : `找不到「${a.query}」，可以換個說法或加上縣市。`),
   async run(svc, a) {
     const data = withNav(await svc.places.find(a)).map((p) => ({ ...p, cityName: cityName(p.city) })); // cityName：同名地點讓人分得出來（設定頁輸入地點）
     const text = data.length
       ? clip([`「${a.query}」找到 ${data.length} 個地點：`, ...data.map((p) => `- ${p.name}（${cityName(p.city)}，${KIND[p.kind] || p.kind}）：lat=${p.lat}, lon=${p.lon}`)])
-      : `找不到「${a.query}」。目前只查內建地標與車站，請換個說法（例如完整名稱）或加上縣市。`;
+      : `找不到「${a.query}」。內建地標、車站、捷運站與公車站牌名稱都沒有，請換個說法（例如完整名稱）或加上縣市。`;
     return { data, text };
   },
 });
@@ -384,4 +430,4 @@ export const railFare = defineTool({
   },
 });
 
-export default [busSearchRoutes, busRouteEta, busNearbyStations, busStationEta, youbikeNearby, thsrTimetable, traTimetable, railStations, railFare, findPlace];
+export default [busSearchRoutes, busRouteEta, busNearbyStations, busStationEta, youbikeNearby, parkingNearby, thsrTimetable, traTimetable, railStations, railFare, findPlace];

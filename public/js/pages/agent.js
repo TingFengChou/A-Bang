@@ -1,5 +1,6 @@
 // 網頁 agent 頁（M5-08，UX.md §3–§4、§8、§10）：對話、小幫手討論串、@點名、建議問題；由真實 NDJSON 事件驅動。
 // 卡片用 public/ui/cards（renderCard＋web host）。不加假延遲：只在討論串兩則訊息之間保留最短 300ms 避免閃爍（UX.md §4）。
+import { recordAsk } from '../ask-log.js';
 import { API_BASE, IN_APP } from '../base.js';
 import { t as cardT } from '../../ui/cards/i18n/zh-TW.js';
 import { runAgent, browserLocation, locationGranted, recentFix } from '../agent/client.js';
@@ -16,14 +17,23 @@ import { token } from '../../ui/cards/mode-icons.js';
 import { nextSteps } from '../agent/next-steps.js';
 import { suggestContext, contextText, ruleAsks, pickSuggestions, validateAsks, pruneAfterSend, SUGGEST_WAIT_MS } from '../agent/suggest.js';
 import { busT } from './bus-i18n.js';
-import { peekNow } from '../home-now.js';
+import { peekNow, loadNow } from '../home-now.js';
+import { openingModel, renderOpening } from '../agent/opening.js';
+import { todayPlan } from '../today.js';
+import { homeArea, areaLabel } from '../home-area.js';
+import { onboarded } from '../onboarding.js';
+import { FALLBACK } from '../ui.js';
 import { alightWatch } from '../alight.js';
 import { loadChat, saveChat, clearChat } from '../chat-store.js';
+import { rankChange } from '../agent/rank-change.js';
 import { habitRequest, noteDecision, applyStore, markAsked, questionAskedRecently, markQuestion } from '../habits.js';
 import { mountAsk, matchAnswer } from '../../ui/agent/ask.js';
 import { renderCard } from '../../ui/cards/index.js';
 import { createWebHost } from '../../ui/cards/host-web.js';
+import { calendarFromTrip, shareFromTrip } from '../../../core/device-actions.js';
+import { deviceActionsCan, resultText } from '../device-actions.js';
 import { renderDecision, lite, roleEn } from '../../ui/agent/decision-graph.js';
+import { regraphData, regraphNote, askSettledBy } from '../agent/regraph.js';
 import { mountVisionButton, handOff, takeHandoff } from '../vision.js';
 import { healthEnabled, agentNudge, turnWeather, nearMe, EXERCISE_Q } from '../health.js';
 import { healthBubble } from '../health-ui.js';
@@ -31,18 +41,19 @@ import { looksLikeMessage } from '../../../core/vision-text.js';
 /** 問是不是詐騙（生活阿幫附了內容時直接帶到防詐） */
 const SCAM_Q = /詐騙|是不是騙|騙人的|\bscam\b|\bfraud\b/i;
 import { mountDramaHint, dramaHintOn } from '../drama-hint.js';
-import { hasCar } from '../my-car.js';
+import { hasCar, hasScooter } from '../my-car.js';
 import { createRounds } from '../agent/collapse.js';
 import { linkReminders } from '../agent/chat-links.js';
 
 // 決策圖重算用的同一份 decide.js（伺服器以 /core/decide.js 提供；UX.md §5）
 const decideModule = import('/core/decide.js').catch(() => null);
+const bPlanModule = import('/core/b-plan.js').catch(() => null); // 行程中出狀況的 B 方案（P1-5 v2）：在手機上用同一份 decide.js 重算
 
 const MIN_GAP_MS = 300;
 // 小幫手頭像：每個角色一個線條圖示（public/js/icons.js，與首頁格子同一套）；阿幫用吉祥物
 const ROLE_ICON = { 地點: 'pin', 天氣: 'sun', 公車: 'bus', YouBike: 'bike', 高鐵: 'hsr', 台鐵: 'train', 捷運: 'metro', 路況: 'traffic', 客運: 'coach', 票價: 'ticket', 叫車: 'car', 訂票: 'ticket',
-  行程: 'route', 車站: 'train', 定位: 'locate', 空品: 'air', 地震: 'quake', 藥局: 'pharmacy', 垃圾車: 'trash', 油價: 'fuel', 發票: 'receipt', 股市: 'chart', 防詐: 'shield', 網址: 'link', 闢謠: 'myth', 號碼: 'phone', 短劇: 'play' };
-const ROLE_CLASS = { 防詐: 'bad', 網址: 'bad', 闢謠: 'fare', 號碼: 'tra', 地點: 'place', 天氣: 'place', 公車: 'bus', YouBike: 'bike', 高鐵: 'rail', 台鐵: 'tra', 捷運: 'brand', 路況: 'car', 客運: 'car', 票價: 'fare', 叫車: 'car', 訂票: 'rail', 行程: 'brand', 車站: 'tra', 定位: 'place', 空品: 'place', 地震: 'bad', 藥局: 'bike', 垃圾車: 'car', 油價: 'fare', 發票: 'fare', 股市: 'fare', 短劇: 'drama' };
+  行程: 'route', 車站: 'train', 定位: 'locate', 空品: 'air', 地震: 'quake', 藥局: 'pharmacy', 垃圾車: 'trash', 油價: 'fuel', 發票: 'receipt', 股市: 'chart', 防詐: 'shield', 網址: 'link', 闢謠: 'myth', 號碼: 'phone', 短劇: 'play', 辦事: 'receipt' };
+const ROLE_CLASS = { 辦事: 'brand', 防詐: 'bad', 網址: 'bad', 闢謠: 'fare', 號碼: 'tra', 地點: 'place', 天氣: 'place', 公車: 'bus', YouBike: 'bike', 高鐵: 'rail', 台鐵: 'tra', 捷運: 'brand', 路況: 'car', 客運: 'car', 票價: 'fare', 叫車: 'car', 訂票: 'rail', 行程: 'brand', 車站: 'tra', 定位: 'place', 空品: 'place', 地震: 'bad', 藥局: 'bike', 垃圾車: 'car', 油價: 'fare', 發票: 'fare', 股市: 'fare', 短劇: 'drama' };
 /** 每個 agent 的 @點名、標題與輸入提示（角色名稱與 core/agent/events.js TOOL_ROLES 一致） */
 /** 保留對話的鍵：只有生活 agent 保留（防詐貼上的內容離開就清掉，共用手機時不留在畫面上） */
 export const keptKey = (id) => (!id || id === 'life' || !AGENTS[id] ? 'agent' : null);
@@ -103,14 +114,15 @@ function handoff(box, results, decision) {
 
 /** 打字中：三個跳動的點（螢幕閱讀器念「輸入中」） */
 /** 定位結果的一句話（不分行程或附近查詢都通順；沒拿到時說下一步，CLAUDE.md 規則 6；預設起點由總結說明，這裡不先講） */
-export function locateSay({ ok, reason }, lang = null) {
+export function locateSay({ ok, reason, area }, lang = null) {
   const en = lang === 'en';
-  if (ok) return en ? 'Got it, using your location' : '拿到了，用你現在的位置';
-  if (reason === 'outside') return en ? "You're outside Taiwan; type a place instead" : '你的位置不在台灣，阿幫查不到附近資料；可以直接打地點';
+  if (ok && area) return en ? `No location access, so I'm using your default area (${area}) for now; you can change it in Settings.` : `未取得目前位置，先依您設定的預設地區（${area}）查詢；隨時可在設定調整。`; // T-HOMEAREA（Antigravity 第八輪的文案）
+  if (ok) return en ? 'Got it, using your location' : '拿到了，用您現在的位置';
+  if (reason === 'outside') return en ? "You're outside Taiwan; type a place instead" : '您的位置不在台灣，阿幫查不到附近資料；可以直接打地點';
   if (reason === 'denied') return en ? "Location permission is off; type a place or allow location in Settings" : '定位權限沒有打開；可以直接打地點，或到設定允許定位';
   if (reason === 'off') return en ? 'Location services are off; type a place or turn them on' : '手機的定位服務是關的；可以直接打地點，或打開定位服務';
-  if (reason === 'timeout') return en ? 'Location took too long; type a place or try again' : '定位太久沒有回應；可以直接打地點，或稍後再試';
-  return en ? "Couldn't get your location; type a place or turn on location" : '沒拿到你的位置；可以直接打地點，或到手機設定打開定位';
+  if (reason === 'timeout') return en ? 'Location took too long; type a place or try again' : '定位太久沒有回應；可以直接打地點，或再按一次定位';
+  return en ? "Couldn't get your location; type a place or turn on location" : '沒拿到您的位置；可以直接打地點，或到手機設定打開定位';
 }
 
 /** 天氣、空品、出門建議卡片：{ 鍵（工具＋測站）, 值（主要數字）, 收合時的說明 }；其他卡片不收合 */
@@ -198,11 +210,11 @@ export default {
     mountVisionButton(form, { profile: agentId, lang: () => lastView?.lang || null, callTool: (n, a) => host.callTool(n, a), ask: (q) => send(q),
       fill: (t) => { input.value = t; input.focus(); },
       scam: (t) => { if (agentId === 'antifraud') send(t); else { handOff('antifraud', t); location.hash = '#/agent/antifraud'; } } });
-    const disclaimer = el('p', 'updated');
+    const disclaimer = el('p', 'updated chat-foot');
     const modeLine = el('p', 'updated agent-mode');
     modeLine.setAttribute('aria-live', 'polite'); // 換模式或改在手機上判斷時唸出來 // 由誰回答（ADR-0012；Claude 模式說明對話會送 Anthropic，AGENT.md §7）
     // 說明起點是現在位置（第一次需要位置時才跳權限框，先讓使用者知道為什麼）；拒絕定位時阿幫會問從哪出發
-    const hereHint = agentId === 'life' && el('p', 'updated here-hint', '沒說起點時，阿幫用你現在的位置當出發點。');
+    const hereHint = agentId === 'life' && el('p', 'updated here-hint', '沒說起點時，阿幫用您現在的位置當出發點。');
     const dock = el('div', 'chat-dock', rounds.toLatest, pageRow, chips, mention, form);
     main.append(rounds.nav, log, dock, ...(hereHint ? [hereHint] : []), disclaimer, modeLine);
     // 語音問阿幫（M14-01）：麥克風鍵與在聽的面板（agent/voice-ui.js）；只有生活 agent（防詐是貼上訊息）
@@ -232,16 +244,50 @@ export default {
       local: (m) => `由地端模型（${m}）回答；對話只送到本站設定的模型伺服器。`,
       demo: () => '示範模式：規則式回答，不經 AI 模型。',
       rules: () => '這題由內建規則回答（英文提問、油價發票股市地震這類查數字的，地端模型還不穩）；資料照常是即時的。',
+      nomodel: () => '由內建規則回答（這個伺服器沒有接 AI 模型）；資料照常是即時的。',
       edge: () => '回答在手機上寫；伺服器只查資料、用程式排序，不經伺服器的 AI 模型。', // ADR-0017
     };
     // 裝置端 AI（ADR-0014）：在手機上判斷時，說明多一句（判斷不離開手機的模型，只送結果）
     // 頁底只說由誰回答；手機上的 AI 有沒有被採用寫在那一輪的回答上方（deviceLine，跟著那一輪的語言；不在兩處重複）
-    const modeText = (e) => MODE_TEXT[e.mode](e.model || '');
+    const MODE_TEXT_EN = {
+      claude: (m) => `Answered by Claude (${m}); the conversation is processed by Anthropic.`,
+      local: (m) => `Answered by an on-premises model (${m}); the conversation only goes to this site's model server.`,
+      demo: () => 'Demo mode: rule-based answers, no AI model.',
+      rules: () => 'Answered by built-in rules; the data is still live.',
+      nomodel: () => 'Answered by built-in rules (no AI model on this server); the data is live.',
+      edge: () => 'The answer is written on your phone; the server only looks up data and ranks options with code.',
+    };
+    const modeText = (e) => (e.lang === 'en' ? MODE_TEXT_EN : MODE_TEXT)[e.mode](e.model || '');
+    /** 英文那一輪：送出鍵、起點說明、資料來源跟著換（設計第二輪：英文版還有中文）；回到中文照原本的 */
+    let disclaimerZh = '';
+    const chromeLang = (lang) => {
+      const en = lang === 'en';
+      sendBtn.textContent = en ? 'Send' : '送出';
+      if (hereHint) hereHint.textContent = en ? "If you don't say where you're starting, A-Bang uses your current location." : '沒說起點時，阿幫用您現在的位置當出發點。';
+      if (agentId === 'life' && disclaimerZh) disclaimer.textContent = en ? 'Data: Taiwan government open data (MOTC TDX, Central Weather Administration, Ministry of Environment, NHI and more). For reference only; official notices prevail.' : disclaimerZh;
+    };
     if (agentId === 'life') edgePrewarm();
 
     let lastTripTo = null; // 最後一次行程的目的地：設定到站提醒時記下（公車一直不來時改其他方式）
+    let lastDecision = null; // 上一輪的決策（加上目的地名稱）：同一段行程第一名換人時說原因（agent/rank-change.js）
+    let lastTrip = null; // 畫面上最近一張行程卡片（加到行事曆、分享用；ADR-0021）：只在記憶體
     const host = createWebHost({ ask: (q) => send(q), setContext: (c) => { context = c; }, tripContext: () => lastTripTo && { to: lastTripTo } });
     const clearLinks = agentId === 'life' ? linkReminders(host, rounds) : () => {}; // 提醒頁「看當時的對話」（只有保留的生活對話）
+    // 開場（第十四輪）：還沒問之前，阿幫先說今天的一句話、你可能想問、我可以幫你；第一個問題送出就收起來
+    let opening = null;
+    if (agentId === 'life') {
+      const modelOf = (v, loading) => openingModel({
+        plan: todayPlan({ day: v?.day || null, weather: v?.weather || null, aqi: v?.aqi || null, offline: !!v?.offline, places: loadPlaces(), area: homeArea(), located: !!v?.pos, onboarded: onboarded(), loading }),
+      });
+      const seen = peekNow();
+      opening = renderOpening({ model: modelOf(seen, !seen), send: (q) => send(q), go: (h) => host.navigate(h) });
+      log.append(opening.el);
+      if (!seen) { // 直接打開問阿幫（沒先經過首頁）：查一次天氣空品（跟首頁同一份 10 分鐘快取）
+        const area = homeArea();
+        loadNow({ callTool: (n, a) => host.callTool(n, a), granted: locationGranted, locate: () => browserLocation(4000), fallback: area || FALLBACK, ...(area && { fallbackName: areaLabel(area) }) })
+          .then((v) => opening?.update(modelOf(v, false)), () => opening?.update(modelOf(null, false)));
+      }
+    }
 
     // 建議問題與免責（GET /api/v1/agent/profile）。生活阿幫：輸入框上方與 placeholder 是動態的「下一句」（agent/suggest.js：情境規則，
     // App 裡手機上的 AI 先猜、伺服器規則驗證）；「更多例子／其他問題」才列 profile 的固定範例。防詐：固定建議＋回答後的下一步（next-steps.js）
@@ -260,6 +306,7 @@ export default {
       defaults = data.suggestions;
       if (!dynamic && !chips.classList.contains('next')) showDefaults();
       disclaimer.textContent = data.disclaimer;
+      disclaimerZh = data.disclaimer;
     }).catch(() => {});
     let lastView = null;
     // 在卡片或公車頁設定／取消到站提醒後，下一步建議跟著更新（已提醒就不再建議）
@@ -280,20 +327,22 @@ export default {
       if (s.kind === 'alarm') { // 某天某時的本機提醒（明早帶傘）：跟出門提醒同一套，可在提醒頁取消
         const id = await host.remind(s.payload.at, s.payload.text, { key: s.payload.key, date: s.payload.date, ...(s.payload.lang && { lang: s.payload.lang }) }).catch(() => false);
         const en = view?.lang === 'en';
-        (view?.round || log).append(el('p', 'agent-sys', id ? (en ? `OK, I'll remind you at ${s.payload.at} tomorrow.` : `好，明天 ${s.payload.at} 提醒你帶傘。`) : (en ? "Couldn't set the reminder (allow notifications)." : '提醒沒設成（要允許通知）。')));
+        (view?.round || log).append(el('p', 'agent-sys', id ? (en ? `OK, I'll remind you at ${s.payload.at} tomorrow.` : `好，明天 ${s.payload.at} 提醒您帶傘。`) : (en ? "Couldn't set the reminder (allow notifications)." : '提醒沒設成（要允許通知）。')));
         return showNext(view);
       }
       if (s.kind === 'remind') {
         await host.watchArrival(s.payload);
-        (view?.round || log).append(el('p', 'agent-sys', view?.lang === 'en' ? `OK, I'll remind you ${s.payload.minutes} min before bus ${s.payload.routeName} reaches ${s.payload.stop}.` : `好，${s.payload.routeName} 到「${s.payload.stop}」前 ${s.payload.minutes} 分提醒你（${cardT(`busRoute.${host.arrivalNote?.() || 'whenOpenPage'}`)}）。`));
+        (view?.round || log).append(el('p', 'agent-sys', view?.lang === 'en' ? `OK, I'll remind you ${s.payload.minutes} min before bus ${s.payload.routeName} reaches ${s.payload.stop}.` : `好，${s.payload.routeName} 到「${s.payload.stop}」前 ${s.payload.minutes} 分提醒您（${cardT(`busRoute.${host.arrivalNote?.() || 'whenOpenPage'}`)}）。`));
         return showNext(view);
       }
       return undefined;
     };
+    /** 決策圖在手機上重算後的推薦與狀況（沒有決策圖回 null） */
+    const dgNow = (view) => (view?.dg ? { best: view.dg.best(), states: view.dg.states().filter((s) => s.on) } : null);
     function showNext(view) {
       lastView = view;
       if (dynamic) { pinnedDefaults = false; refreshSuggest(); return; }
-      const steps = nextSteps(view.results, view.decision, { watching: host.arrivalWatch?.(), riding: alightWatch(), lang: view.lang });
+      const steps = nextSteps(view.results, view.decision, { watching: host.arrivalWatch?.(), riding: alightWatch(), lang: view.lang, current: dgNow(view) });
       if (!steps.length) { showDefaults(); return; }
       chips.classList.add('next');
       const btns = steps.map((s) => { const b = el('button', `chip next-${s.kind}`, s.label); b.type = 'button'; b.onclick = () => act(s, b, view); return b; });
@@ -323,7 +372,7 @@ export default {
       const seq = ++sugSeq;
       const view = lastView;
       const ctx = suggestCtx();
-      const steps = view ? nextSteps(view.results, view.decision, { watching: host.arrivalWatch?.(), riding: alightWatch(), lang: view.lang }) : [];
+      const steps = view ? nextSteps(view.results, view.decision, { watching: host.arrivalWatch?.(), riding: alightWatch(), lang: view.lang, current: dgNow(view) }) : [];
       const pageActs = curPage?.kind === 'bus' && curPage.stop && curPage.href && !alightWatch() && !view ? [{ label: curPage.lang === 'en' ? busT('en')('alightGo') : '下車前提醒我', kind: 'navigate', payload: `${curPage.href}${curPage.href.includes('?') ? '&' : '?'}alight=1` }] : []; // 英文公車頁：英文字典
       const rules = [...steps.filter((x) => x.kind === 'ask').map((x) => ({ label: x.label, q: x.payload, ask: x.ask, src: 'next', rel: 2, ...(x.pin && { pin: true }) })), ...ruleAsks(ctx)];
       const draw = (edge) => paintSuggest(pickSuggestions({ actions: [...pageActs, ...steps.filter((x) => x.kind !== 'ask')], edge, rules, ctx, pageChips: curPage?.chips || [] }), view, ctx.lang);
@@ -387,7 +436,7 @@ export default {
     form.addEventListener('submit', (e) => { e.preventDefault(); send(input.value); });
     // 從首頁帶問題過來（#/agent?q=…）：直接送出，並把網址換掉，避免重新整理時重送（對話保留時，回來帶的問題接在後面）
     const here = agentId === 'life' ? '#/agent' : `#/agent/${agentId}`;
-    const takeQuery = (qy = {}) => { if (qy.turn != null) { window.history.replaceState(null, '', here); const n = /^\d{1,4}$/.test(qy.turn) ? Number(qy.turn) : 0; if (n) requestAnimationFrame(() => requestAnimationFrame(() => rounds.reveal(n))); } const seen = takeHandoff(agentId); if (seen) queueMicrotask(() => send(seen)); if (qy.q) { const q0 = qy.q; window.history.replaceState(null, '', agentId === 'life' ? '#/agent' : `#/agent/${agentId}`); queueMicrotask(() => send(q0)); } if (seen || qy.q) holdEdge = true; return !!(seen || qy.q); };
+    const takeQuery = (qy = {}) => { if (qy.turn != null) { window.history.replaceState(null, '', here); const n = /^\d{1,4}$/.test(qy.turn) ? Number(qy.turn) : 0; if (n) requestAnimationFrame(() => requestAnimationFrame(() => rounds.reveal(n))); } const seen = takeHandoff(agentId); if (seen) queueMicrotask(() => send(seen)); if (qy.act === 'cam' || qy.act === 'mic') { window.history.replaceState(null, '', agentId === 'life' ? '#/agent' : `#/agent/${agentId}`); const sel = qy.act === 'cam' ? '.chat-cam' : '.chat-mic'; requestAnimationFrame(() => main.querySelector(sel)?.click()); } if (qy.q) { const q0 = qy.q; window.history.replaceState(null, '', agentId === 'life' ? '#/agent' : `#/agent/${agentId}`); queueMicrotask(() => send(q0)); } if (seen || qy.q) holdEdge = true; return !!(seen || qy.q); };
     takeQuery(query);
     if (dynamic) refreshSuggest(); // 帶問題進來時只放規則（holdEdge），不請手機猜
 
@@ -405,6 +454,7 @@ export default {
       if (busy) { pendingQ = { q, pageContext, voice: spoken, follow }; return; }
       if (agentId === 'life' && SCAM_Q.test(q) && (/https?:\/\/|www\.|\d{4,}/i.test(q) || looksLikeMessage(q))) { input.value = ''; handOff('antifraud', q); host.navigate('#/agent/antifraud'); return; } // 生活阿幫被問「這是詐騙嗎」又附了網址、電話或內容：不問，直接帶到防詐（審查 #121）
       turnNo += 1;
+      if (opening) { opening.el.remove(); opening = null; } // 開場收起來（第一個問題送出）
       pastWrap?.querySelector('.past-acts button') && pastWrap.querySelector('.past-acts').replaceChildren(el('span', 'past-note', history.length ? '接著上次的話問' : '這次重新問（上次的對話只留著看）'));
       const myGen = gen;
       for (const c of cards) if (c.turn < turnNo - 1) c.stop?.();
@@ -414,6 +464,7 @@ export default {
       if (dynamic) pruneAfterSend(chips, q); // 先拿掉跟這句相同的建議、綁上一輪的動作（答完再換新的）
       pageRow.hidden = true;
       history.push({ role: 'user', content: q });
+      if (!pendingAsk && !follow && agentId === 'life') recordAsk(q); // 您問過的問題（首頁短選項用；只在手機，core/ask-log.js 只記短問句）
       const turn = el('div', 'turn');
       const round = el('div', 'round', el('div', `msg user${spoken ? ' spoken' : ''}`, q), turn); // 一輪＝提問＋回答（用說的：泡泡上一個小麥克風）
       log.append(round);
@@ -435,8 +486,9 @@ export default {
         const ctxText = [context, pageContext].filter(Boolean).join('；').slice(0, 200);
         const habitState = agentId === 'life' ? habitRequest() : null; // 同意過的偏好比例、說過的預設狀況、可以問的候選（只有方式與次數；habits.js）
         const userState0 = agentId === 'life' && !dramaHintOn() ? { ...habitState, dramaHint: false } : habitState; // 設定關掉等車推短劇：伺服器就不查也不推（ADR-0019）
-        const userState = agentId === 'life' && hasCar() ? { ...userState0, car: true } : userState0; // 我有車：行程比較加入自己開車
-        await runAgent({ messages: history.slice(-10), ...(ctxText && { context: ctxText }), ...(deviceJudge && { deviceJudge }), ...(clientCaps && { clientCaps }), ...(savedPlaces && { savedPlaces }), ...(userState && { userState }), ...(pendingAsk && { pendingAsk }), ...(agentId === 'life' && { turn: turnNo }) }, (e) => { // turn：這段對話第幾輪（等車推劇輪替用）
+        const vehicles = agentId === 'life' ? { ...(hasCar() && { car: true }), ...(hasScooter() && { scooter: true }) } : {}; // 我有車、我有機車：行程比較加入自己開車、騎機車
+        const userState = Object.keys(vehicles).length ? { ...userState0, ...vehicles } : userState0; // 都沒有：照原本（沒有 userState 就不送）
+        await runAgent({ messages: history.slice(-10), ...(ctxText && { context: ctxText }), ...(deviceJudge && { deviceJudge }), ...(clientCaps && { clientCaps }), ...(savedPlaces && { savedPlaces }), ...(userState && { userState }), ...(pendingAsk && { pendingAsk }), ...(agentId === 'life' && { turn: turnNo, deviceActions: { can: deviceActionsCan(), trip: !!lastTrip } }) }, (e) => { // turn：這段對話第幾輪（等車推劇輪替用）
           // 隱私：防詐頁貼上的內容只送給本站伺服器分析，不保存（AGENT_ANTIFRAUD.md §1）
           if (e.type === 'status' && MODE_TEXT[e.mode]) modeLine.textContent = modeText(e);
           if (e.type === 'status' && agentId === 'life') noteAgentStatus(e); // 「阿幫的腦袋」（#/ai）顯示最近一輪由誰回答、誰先聽懂（只記模式與來源，不含內容）
@@ -499,7 +551,7 @@ export default {
             turn.dataset.mode = e.mode;
             view.judge = e.judge || null;
             if (e.lang) {
-              turnLang = e.lang === 'en' ? 'en' : null; view.lang = turnLang; think.setLang(turnLang); // 伺服器說這一輪用哪種語言（S12g）；送出前的猜測只用在「討論中」等第一個畫面
+              turnLang = e.lang === 'en' ? 'en' : null; view.lang = turnLang; think.setLang(turnLang); chromeLang(turnLang); // 伺服器說這一輪用哪種語言（S12g）；送出前的猜測只用在「討論中」等第一個畫面
               if (agentId === 'life') window.dispatchEvent(new CustomEvent('abang:agent-lang', { detail: { lang: turnLang } })); // 外殼（分頁列、浮動阿幫、<html lang>）跟著最近一輪的語言（app.js）
             }
             break;
@@ -510,6 +562,8 @@ export default {
             break;
           case 'context_reset': { // 「重來」：分隔線插在「重來」泡泡前面＋前面的對話與提問變淡（不清空，回得去看）
             if (turn.dataset.reset) break; // 同一輪只處理一次
+            lastTrip = null; // 重來：之前的行程不再拿來加行事曆、分享
+            lastDecision = null;
             turn.dataset.reset = '1';
             const ask = turn.previousElementSibling;
             for (const t of log.querySelectorAll('.turn, .msg.user')) if (t !== turn && t !== ask) t.classList.add('past');
@@ -551,7 +605,7 @@ export default {
           }
           case 'tool_result': {
             await gap();
-            if (e.ok && e.tool === 'plan_trip' && e.data?.to?.name) lastTripTo = e.data.to.name;
+            if (e.ok && e.tool === 'plan_trip' && e.data?.to?.name) { lastTripTo = e.data.to.name; lastTrip = { data: e.data, lang: turnLang === 'en' ? 'en' : null, view, at: Date.now() }; } // at：B 方案判斷資料舊不舊（core/b-plan.js STALE_MIN）
             const b = bubbles.get(e.id);
             const say = b?.querySelector('.say');
             if (say) {
@@ -579,7 +633,9 @@ export default {
                 const slot = el('div', `card-slot ${results.children.length >= 2 ? 'scroll-in' : 'enter3d'}`); // 前兩張立體進場，後面的捲到才浮現
                 results.append(slot);
                 slots.set(e.id, slot);
-                cards.push(Object.assign(renderCard(slot, payload, host), { turn: turnNo, slot }));
+                const card = Object.assign(renderCard(slot, payload, host), { turn: turnNo, slot });
+                cards.push(card);
+                if (e.tool === 'plan_trip') view.trip = { card, payload }; // 決策圖重算時跟著換建議（設計第三輪 #1）
               }
             }
             break;
@@ -624,9 +680,14 @@ export default {
             if (reducedMotion()) box.classList.add('static');
             results.prepend(box);
             view.decision = e; view.box = box;
+            // 重算後第一名換人（同一段行程）：照資料說哪裡變了，放在決策圖上面（2026-11-29 三峽→國父紀念館）
+            const dec = { ...e, to: lastTripTo };
+            const changed = rankChange(lastDecision, dec, turnLang === 'en' ? 'en' : null);
+            lastDecision = dec;
+            if (changed) box.before(el('p', 'dg-change', changed));
             noteDecision(e); // 指定方式（改成 X、點決策圖的方案）＝選了這種方式（habits.js，只記方式）
             const mod = await decideModule;
-            if (mod) { view.dg = renderDecision(box, e, { sources: roles.filter((r) => r !== '行程'), decide: mod.decide, CRITERIA: mod.CRITERIA, lang: turnLang, onPick: (o) => !busy && send(turnLang === 'en' ? `Switch to ${({ walk: 'walking', bike: 'YouBike', bus: 'bus', metro: 'MRT', thsr: 'high speed rail', tra: 'train', intercity: 'intercity bus', ridehail: 'taxi' })[o.role] || o.name} instead` : `改成${o.name}`) }); view.dg.played.then(() => handoff(box, results, e)); }
+            if (mod) { view.dg = renderDecision(box, e, { sources: roles.filter((r) => r !== '行程'), decide: mod.decide, CRITERIA: mod.CRITERIA, lang: turnLang, onRanked: (x) => regraph(view, x, turnLang), onPick: (o) => !busy && send(turnLang === 'en' ? `Switch to ${({ walk: 'walking', bike: 'YouBike', bus: 'bus', metro: 'MRT', thsr: 'high speed rail', tra: 'train', intercity: 'intercity bus', ridehail: 'taxi' })[o.role] || o.name} instead` : `改成${o.name}`) }); view.dg.played.then(() => handoff(box, results, e)); }
             else box.append(el('p', 'dg-why', e.reason)); // 載不到引擎時至少顯示理由
             break;
           }
@@ -639,6 +700,7 @@ export default {
             const shown = { ...e, options: (e.options || []).filter((o) => !o.saved || mine[o.saved]) };
             const ctl = mountAsk(shown, { lang: turnLang, onAnswer: (o) => answerAsk(o, view, turnLang) });
             openAsk = ctl;
+            view.ask = ctl;
             view.askOpen = () => ctl.open(); // 長對話：問題還開著，這一輪先不收
             if (/^habit:/.test(e.about || '')) markAsked(e.about.slice(6)); // 問過了（沒回答也 3 天內不再問）
             if (view.box?.isConnected) view.box.before(ctl.el); else results.append(ctl.el);
@@ -669,6 +731,7 @@ export default {
               const line = view.writeLine || deviceLine({ sent: view.sent, judge: view.judge }, turnLang);
               if (line) turn.append(el('p', 'device-line', line));
               textEl = el('div', 'bubble agent final', avatar('阿幫', 'happy', turnLang), el('div', 'say')); turn.append(textEl);
+              view.textEl = textEl;
             }
             view.text += e.delta;
             textEl.querySelector('.say').textContent = view.text;
@@ -727,6 +790,18 @@ export default {
       turn.append(healthBubble(n, { avatar: avatar('阿幫', 'happy', view.lang), lang: view.lang, openLink: (u) => host.openLink(u), openApp: (t) => host.openApp(t) }));
     }
     /** 「阿幫問你」的答案（ADR-0016）：state＝加狀態即時重算、reply＝送出完整的一句、store＝存手機並套到這一輪、action＝手機做事、dismiss＝照原本；回傳顯示在問題區塊的一句 */
+    /** 決策圖重算後（設計第三輪 #1）：同一輪的行程卡換建議、總結補一句、問同一件事的問題收起 */
+    function regraph(view, x, lang) {
+      if (view.trip) view.trip.card.update({ ...view.trip.payload, data: regraphData(view.trip.payload.data, x) });
+      const note = regraphNote(x, view.decision?.best, lang);
+      const say = view.textEl?.querySelector('.say');
+      let p = view.textEl?.querySelector('.regraph-note');
+      if (say && note) { if (!p) { p = el('p', 'regraph-note'); p.setAttribute('role', 'status'); say.append(p); } p.textContent = note; } else p?.remove(); // 放在回答文字同一欄（泡泡是頭像＋文字的橫排）
+      const settled = view.ask?.open() && askSettledBy(view.ask.ask, x.states, lang);
+      if (settled) view.ask.resolve(settled);
+      if (view === lastView && !busy && (dynamic ? !pinnedDefaults : chips.classList.contains('next'))) showNext(view); // 「接下來可以」也跟著換（改推叫車就不給公車到站提醒）；使用者切到「其他問題」就不蓋掉
+    }
+
     function answerAsk(o, view, lang) {
       const en = lang === 'en';
       if (o.kind === 'state') {
@@ -741,6 +816,15 @@ export default {
         else if (a.name === 'watchArrival') host.watchArrival(a).catch(() => {});
         else if (a.name === 'remind') host.remind(a.at, a.text, a.meta).catch(() => {});
         else if (a.name === 'navigate' && /^#\/[a-z0-9/_-]{1,40}$/.test(String(a.to))) { host.navigate(a.to); return ''; } // App 內的頁面（到防詐貼上、發票對獎）
+        else if (a.name === 'addCalendar' || a.name === 'share') { // 加到行事曆、分享（ADR-0021）：用畫面上最近的行程卡片，開系統畫面讓使用者確認
+          const tr = lastTrip;
+          const cur = tr?.view?.dg?.best?.(); // 決策圖重算過（答了「趕時間嗎」、點了別的方案）：用現在排第一的
+          const optId = cur && tr.data.options?.some((o) => o.id === cur) ? cur : null;
+          const content = tr && (a.name === 'addCalendar' ? calendarFromTrip(tr.data, { optId, lang: tr.lang }) : shareFromTrip(tr.data, { optId, lang: tr.lang }));
+          if (!content) return en ? 'Plan a trip first, then try again.' : '先排好行程，再試一次。';
+          (a.name === 'addCalendar' ? host.addCalendar(content) : host.share(content)).catch(() => 'failed').then((r) => api.say(resultText(a.name, r, lang)));
+          return a.name === 'addCalendar' ? (en ? 'Opening your calendar…' : '好，打開手機的行事曆…') : (en ? 'Opening the share menu…' : '好，打開分享選單…');
+        }
         else if (a.name === 'focusInput') { input.focus(); return en ? 'Paste it in the box below.' : '貼在下面的輸入框就好。'; } // 請他貼上訊息（防詐）
         else if (a.name === 'handOff' && a.agent === 'antifraud' && typeof a.text === 'string') { handOff('antifraud', a.text); host.navigate('#/agent/antifraud'); return ''; } // 帶著這一句到防詐（只在記憶體）
         return en ? 'Done.' : '好了。';
@@ -758,8 +842,15 @@ export default {
       say(text, action = null) {
         const p = el('div', 'agent-say');
         p.append(avatar('阿幫', 'happy'), el('p', 'say', text));
-        if (action?.ask) { const b = el('button', 'btn small', action.label || '問阿幫'); b.type = 'button'; b.onclick = () => send(action.ask); p.append(b); }
+        if (action?.run) { const b = el('button', 'btn small', action.label); b.type = 'button'; b.onclick = () => { b.disabled = true; action.run(); }; p.append(b); } // 跑一段程式（趕車檢查）
+        else if (action?.ask) { const b = el('button', 'btn small', action.label || '問阿幫'); b.type = 'button'; b.onclick = () => { action.before?.(); send(action.ask); }; p.append(b); }
         log.append(p);
+      },
+      /** 公車一直不來、末班已過：用畫面上最近那次行程算 B 方案（core/b-plan.js；不打 API）；沒有行程或載不到回 null */
+      async bPlan(routeName, { lang = null, ended = false } = {}) {
+        if (!lastTrip) return null;
+        const m = await bPlanModule;
+        try { return m?.bPlan(lastTrip, { routeName, lang, ended }) ?? null; } catch { return null; }
       },
       focus: () => input.focus({ preventScroll: true }),
       ask: (q) => send(q),
@@ -770,7 +861,7 @@ export default {
       voiceRelease: () => voice?.release(),
       voiceCancel: () => voice?.cancel(),
       /** 設定頁清除本機資料：畫面上的對話也一起清掉 */
-      clear() { gen++; clearChat(); history.length = 0; pendingQ = null; openAsk = null; askedLast = []; turnNo = 0; seenCards.clear(); context = ''; lastTripTo = null; pastWrap = null; cards.forEach((c) => c.destroy?.()); cards.length = 0; log.replaceChildren(); rounds.clear(); clearLinks(); turnsLog.length = 0; lastView = null; edgeMemo = { text: '', asks: null }; pinnedDefaults = false; if (dynamic) refreshSuggest(); else showDefaults(); },
+      clear() { gen++; clearChat(); opening = null; history.length = 0; pendingQ = null; openAsk = null; askedLast = []; turnNo = 0; seenCards.clear(); context = ''; lastTripTo = null; lastTrip = null; lastDecision = null; pastWrap = null; cards.forEach((c) => c.destroy?.()); cards.length = 0; log.replaceChildren(); rounds.clear(); clearLinks(); turnsLog.length = 0; lastView = null; edgeMemo = { text: '', asks: null }; pinnedDefaults = false; if (dynamic) refreshSuggest(); else showDefaults(); },
       /** 從哪一頁打開（浮動阿幫）：那一頁可以問的問題；點了才把這一頁的說明一起送（自己打的問題不帶）；null＝清掉 */
       setPage(hint) {
         const pc = String(hint?.context || '');

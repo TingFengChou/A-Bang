@@ -1,4 +1,4 @@
-// trip（plan_trip）：建議方案＋分段時間條＋備案（最多 2）＋狀態 chips＋理由句；行動：導航、叫車、訂票（CARDS.md §4、UX.md §6）
+// trip（plan_trip）：建議方案＋分段時間條＋備案（最多 2）＋狀態 chips＋理由句；行動：導航、叫車、訂票、加到行事曆、分享（CARDS.md §4、UX.md §6、ADR-0021）
 import { h } from '../dom.js';
 import { token, modeSvg, modeOf } from '../mode-icons.js';
 
@@ -18,6 +18,49 @@ export function canRemind(leaveAt, date, now = Date.now()) {
   return diff > 1 && diff < 12 * 60; // 提醒最多排 12 小時內（reminders.js addReminder 同一個上限；前端審查 #3：超過還顯示按鈕、按了說「這個裝置無法設定提醒」）
 }
 
+/**
+ * 出發倒數（2026-11-28 Claude 與 Antigravity 第十四輪）：照時刻表的方案（台鐵、高鐵、國道客運）有 leaveAt。
+ * 今天、還有 90 分鐘以內才顯示；剩幾分（負的＝過了幾分）。台灣時間比較（同 canRemind）。不顯示回 null。
+ */
+export function leaveCountdown(leaveAt, date, now = Date.now()) {
+  if (!/^\d{2}:\d{2}$/.test(leaveAt || '')) return null;
+  const tw = new Date(now + 8 * 3600e3);
+  if (date && date !== tw.toISOString().slice(0, 10)) return null;
+  const [hh, mm] = leaveAt.split(':').map(Number);
+  const diff = hh * 60 + mm - (tw.getUTCHours() * 60 + tw.getUTCMinutes());
+  if (diff > 90 || diff < -15) return null;
+  return { diff, status: diff > 5 ? 'ok' : diff >= 0 ? 'now' : 'late' };
+}
+
+/**
+ * 出發倒數區塊（建議方案最上面）：時間都是確定的（沒有估算）才跳大字倒數、每 30 秒更新；
+ * 有估算（到車站的時間、票價是估的）就只寫「建議最晚 HH:MM 出門」——用猜的倒數會害人遲到（Antigravity）。
+ */
+function leaveBlock(o, { t, payload }) {
+  const date = payload?.data?.date;
+  const c0 = leaveCountdown(o.leaveAt, date);
+  if (!c0) return null;
+  const depart = o.train?.depart || null;
+  if (o.estimated) return h('p', { class: 'ab-leave est', role: 'note' }, h('b', {}, t('trip.leaveBy', { time: o.leaveAt })), depart ? h('small', {}, t('trip.leaveFor', { depart })) : null);
+  const n = h('b', { class: 'ab-leave-n' });
+  const unit = h('span', { class: 'ab-leave-u' });
+  const sub = h('small', {});
+  const box = h('div', { class: 'ab-leave', role: 'timer', 'aria-live': 'off' }, n, unit, sub);
+  const paint = () => {
+    const c = leaveCountdown(o.leaveAt, date);
+    if (!c) { box.remove(); return false; }
+    box.className = `ab-leave ${c.status}`;
+    if (c.status === 'ok') { n.textContent = String(c.diff); unit.textContent = t('trip.leaveIn'); }
+    else if (c.status === 'now') { n.textContent = ''; unit.textContent = t('trip.leaveNow'); }
+    else { n.textContent = ''; unit.textContent = t('trip.leaveLate', { n: -c.diff }); }
+    sub.textContent = depart ? t('trip.leaveAtFor', { time: o.leaveAt, depart }) : t('trip.leaveAtOnly', { time: o.leaveAt });
+    return true;
+  };
+  paint();
+  const timer = setInterval(() => { if (!box.isConnected && box.dataset.mounted) { clearInterval(timer); return; } if (box.isConnected) box.dataset.mounted = '1'; if (!paint()) clearInterval(timer); }, 30_000);
+  return box;
+}
+
 /** 重畫後把焦點放回這個按鈕（整張卡重畫，原本按的按鈕會消失） */
 const focusLater = (el, want, state) => { if (want && state.remindFocus === want) { state.remindFocus = null; setTimeout(() => el.focus(), 0); } return el; };
 
@@ -35,7 +78,10 @@ function remindBlock(o, { host, t, state, rerender, payload, say = () => {}, loc
   const when = host.arrivalNote?.() === 'whenOpenPage' ? t('trip.remindWhenPage') : '';
   const set = async () => {
     state.explain = null; msg(null);
-    const id = await host.remind(o.leaveAt, t('trip.remindText', { name: o.name, time: o.leaveAt }), { key, opt: o.id, ...(locale === 'en' && { lang: 'en' }) }).catch(() => false);
+    // 台鐵、高鐵、末班車：記下那一班與上車站（提醒響後問「要我用一次位置幫你看還趕不趕得上嗎？」；public/js/catch-train.js）
+    const rl = /^(thsr|tra)$/.test(o.role) && o.train ? o.legs?.find((l) => l.mode === o.role) : null;
+    const rail = rl && Number.isFinite(rl.from?.lat) ? { role: o.role, trainNo: o.train.trainNo, depart: o.train.depart, from: o.train.from, to: o.train.to, date: o.train.date, st: { lat: rl.from.lat, lon: rl.from.lon }, ...(o.lastTrain && { last: true }), ...(d.to && Number.isFinite(d.to.lat) && { dest: { name: d.to.name, lat: d.to.lat, lon: d.to.lon } }), ...(locale === 'en' && { lang: 'en' }) } : null;
+    const id = await host.remind(o.leaveAt, t('trip.remindText', { name: o.name, time: o.leaveAt }), { key, opt: o.id, ...(locale === 'en' && { lang: 'en' }), ...(rail && { rail }) }).catch(() => false);
     state.reminded = id ? { opt: o.id, id } : null;
     if (id) { msg(t('trip.reminded', { time: o.leaveAt }) + when); state.remindFocus = 'cancel'; }
     else { msg(t(host.remindersFull?.() ? 'trip.remindFull' : (host.notifyState && (await host.notifyState().catch(() => 'prompt')) === 'denied') ? 'trip.remindDenied' : 'trip.remindFailed'), 'err'); state.remindFocus = 'trigger'; } // 已經 5 筆：照實說（前端審查 #3）
@@ -67,12 +113,60 @@ function remindBlock(o, { host, t, state, rerender, payload, say = () => {}, loc
     note);
 }
 import { navButton, confirmLinkButton, bookButton } from '../actions.js';
+import { calendarFromTrip, shareFromTrip } from '../../../../core/device-actions.js';
+
+/**
+ * 加到行事曆、分享（ADR-0021）：只放在建議方案下；host 有這兩個動作才顯示（MCP Apps 沒有）。
+ * 內容由程式從這張卡片產生，最後一步在系統畫面（新增行程、分享面板）由使用者確認；結果寫在這一區。
+ */
+/** @returns {{ buttons: Array<HTMLElement|null>, status: HTMLElement|null }|null} */
+function deviceBlock(o, { host, t, state, rerender, payload, locale = null, say = () => {} }) {
+  if (!host?.addCalendar && !host?.share) return null;
+  const lang = locale === 'en' ? 'en' : null;
+  const event = host.addCalendar && calendarFromTrip(payload?.data, { optId: o.id, lang });
+  const shared = host.share && shareFromTrip(payload?.data, { optId: o.id, lang });
+  if (!event && !shared) return null;
+  const run = async (kind) => {
+    const r = await (kind === 'addCalendar' ? host.addCalendar(event) : host.share(shared)).catch(() => 'failed');
+    const text = t(`device.${kind}.${r}`) === `device.${kind}.${r}` ? t('device.failed') : t(`device.${kind}.${r}`);
+    state.device = { text, err: !['saved', 'downloaded', 'shared', 'copied', 'cancelled', 'opened'].includes(r) };
+    say(text); rerender();
+  };
+  // 按鈕併進行程的那一列（設計審查：兩列看起來像兩組不相關的功能）；結果的一句話放在那一列下面
+  return {
+    buttons: [
+      event && h('button', { type: 'button', class: 'ab-btn ab-device-btn', onclick: (e) => { e.stopPropagation(); run('addCalendar'); } }, t('device.addCalendar')),
+      shared && h('button', { type: 'button', class: 'ab-btn ab-device-btn', onclick: (e) => { e.stopPropagation(); run('share'); } }, t('device.share')),
+    ],
+    status: state.device && h('p', { class: state.device.err ? 'ab-fail ab-device-status' : 'ab-sub ab-device-status', role: 'status' }, state.device.text),
+  };
+}
+
+/**
+ * 「設為固定通勤方式」（ADR-0023 §8）：只在網頁／App 的 host（MCP Apps 沒有）、住家↔公司或學校的公車或捷運建議方案下面。
+ * 按了先預覽去回兩趟與時段，確定才存（存在手機）。
+ */
+function commuteBlock(o, { host, t, state, rerender, payload, say = () => {} }) {
+  if (!host?.commutePreview || !host?.saveCommute) return null;
+  const pv = host.commutePreview(payload?.data, o.id);
+  if (!pv) return null;
+  if (state.commute === 'saved') return h('p', { class: 'ab-sub ab-commute', role: 'status' }, t('trip.commuteSaved'));
+  if (state.commute === 'preview') {
+    return h('div', { class: 'ab-commute ab-explain' },
+      h('p', { class: 'ab-sub' }, t('trip.commuteWhy')),
+      h('ul', { class: 'ab-commute-list' }, h('li', {}, pv.out), h('li', {}, pv.back)),
+      state.commuteErr && h('p', { class: 'ab-fail', role: 'status' }, t('trip.commuteFailed')),
+      h('button', { type: 'button', class: 'ab-btn ab-primary', onclick: () => { const r = host.saveCommute(pv.commute); state.commute = r === 'saved' ? 'saved' : 'preview'; state.commuteErr = r !== 'saved'; if (r === 'saved') say(t('trip.commuteSaved')); rerender(); } }, t('trip.commuteConfirm')),
+      h('button', { type: 'button', class: 'ab-btn ab-link', onclick: () => { state.commute = null; rerender(); } }, t('trip.commuteCancel')));
+  }
+  return h('div', { class: 'ab-commute' }, h('button', { type: 'button', class: 'ab-btn ab-link', onclick: () => { state.commute = 'preview'; rerender(); } }, t('trip.commuteSet')));
+}
 
 const MAX_ALT = 2;
 
 /** 按建議方案的導航、叫車、訂票＝選了這種方式：送 abang:choice（網頁 App 的 habits.js 記常選的方式，只有方式；MCP Apps 裡沒人聽） */
 const chose = (el, role) => {
-  el.addEventListener('click', (e) => { if (e.target?.closest?.('button') && typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('abang:choice', { detail: { role } })); }, true); // 捕捉階段：按鈕自己 stopPropagation
+  el.addEventListener('click', (e) => { if (e.target?.closest?.('button') && !e.target.closest('.ab-device-btn') && typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('abang:choice', { detail: { role } })); }, true); // 捕捉階段：按鈕自己 stopPropagation
   return el;
 };
 
@@ -131,7 +225,30 @@ export function optName(o, t, locale) {
   return t(k) === k ? n : t(k);
 }
 
+/** 自己開車：目的地附近停車場（剩幾位、滿了、收費、開過去）；備案只放一行（選之前就看得到停車狀況） */
+function parkingBlock(o, { host, t }, best) {
+  if (o.role !== 'drive' && o.role !== 'scooter') return null;
+  const motor = o.role === 'scooter'; // 騎機車：目的地附近的機車格（2026-11-29）
+  const lots = o.parking || [];
+  if (!lots.length) return h('p', { class: 'ab-park-none' }, t(motor ? 'trip.parkNoneMotor' : o.parkingNoData ? 'trip.parkNone' : 'trip.parkUnknownArea'));
+  const state = (l) => (l.full ? 'full' : l.available == null ? 'unknown' : 'ok');
+  const chip = (l) => h('span', { class: `ab-chip ${state(l) === 'ok' ? 'ok' : state(l) === 'full' ? 'bad' : ''}`.trim() }, state(l) === 'ok' ? t('trip.parkLeft', { n: l.available }) : state(l) === 'full' ? t('trip.parkFull') : t('trip.parkUnknown'));
+  const allFull = lots.every((l) => l.full);
+  if (!best) {
+    const l = lots.find((x) => x.picked) || lots[0];
+    return h('div', { class: 'ab-park-line' }, h('span', {}, t('trip.parkAlt', { name: l.name })), chip(l));
+  }
+  return h('section', { class: 'ab-park', 'aria-label': t(motor ? 'trip.parkTitleMotor' : 'trip.parkTitle') },
+    h('div', { class: 'ab-park-head' }, h('b', {}, t(motor ? 'trip.parkTitleMotor' : 'trip.parkTitle')), allFull && h('span', { class: 'ab-chip bad' }, t('trip.parkAllFull'))),
+    h('ul', { class: 'ab-park-list' }, lots.map((l) => h('li', { class: state(l) === 'full' ? 'off' : '' },
+      h('div', { class: 'ab-row' }, h('span', { class: 'ab-name' }, l.name), l.picked && h('span', { class: 'ab-badge' }, t('trip.parkPicked')), h('span', { class: 'ab-dist' }, t('common.meters', { n: l.distanceM }))),
+      h('div', { class: 'ab-chips' }, chip(l), l.hourly && h('span', { class: 'ab-chip' }, t('trip.parkHourly', { n: l.hourly }))),
+      l.fare && !l.hourly && h('div', { class: 'ab-sub' }, l.fare),
+      !l.picked && state(l) !== 'full' && l.nav && h('div', { class: 'ab-actions' }, navButton(host, l.nav))))));
+}
+
 function optionBlock(o, ctx, best) {
+  let dev = null; // 加到行事曆、分享（併進行程那一列）
   const { host, t } = ctx;
   const name = optName(o, t, ctx.locale);
   const range = o.costRange || [o.cost, o.cost];
@@ -149,23 +266,28 @@ function optionBlock(o, ctx, best) {
       h('span', { class: 'ab-big' }, t('common.minutes', { n: o.minutes })),
       h('span', { class: 'ab-sub' }, t('trip.arrive', { time: o.arriveAt })),
       h('span', { class: 'ab-sub' }, cost, o.estimated ? t('common.estimatedTag') : '')),
+    best && leaveBlock(o, ctx),
     best && legsBar(o, t, ctx.locale),
     best && h('ul', { class: 'ab-legs-detail' }, o.legs.map((l) => h('li', {}, token(l.mode, { size: 'xs' }), ctx.locale === 'en' && l.detailEn ? l.detailEn : l.detail))),
     // YouBike 兩端都要看：起點有車、終點有空位；很緊時警告並給備用站
     o.bike && h('div', { class: 'ab-bike-ends' },
       h('span', { class: `ab-chip${o.bike.rent.tight ? ' warn' : ' ok'}` }, t('trip.bikeRent', { name: o.bike.rent.name, n: o.bike.rent.count })),
       h('span', { class: `ab-chip${o.bike.ret.tight ? ' warn' : ' ok'}` }, t('trip.bikeReturn', { name: o.bike.ret.name, n: o.bike.ret.count }))),
+    parkingBlock(o, ctx, best),
     o.bike && (o.bike.rent.tight || o.bike.ret.tight) && h('ul', { class: 'ab-bike-warn' }, o.notes.filter((n) => /可能/.test(n) && !/變動/.test(n) && !zhOnly(n, ctx.locale)).map((n) => h('li', {}, n))),
-    best && chose(h('div', { class: 'ab-actions' },
+    best && (dev = deviceBlock(o, ctx), chose(h('div', { class: 'ab-actions' },
       navButton(host, o.legs[0]?.nav),
       ride && confirmLinkButton(host, ride, t('trip.ridehailConfirm'), t('trip.ridehail')),
-      o.train && bookButton(host, { system: o.role.toUpperCase(), trainNo: o.train.trainNo, date: o.train.date, from: o.train.from, to: o.train.to }, (m) => { ctx.state.err = m; ctx.rerender(); })), o.role),
+      o.train && bookButton(host, { system: o.role.toUpperCase(), trainNo: o.train.trainNo, date: o.train.date, from: o.train.from, to: o.train.to }, (m) => { ctx.state.err = m; ctx.rerender(); }),
+      ...(dev?.buttons || [])), o.role)),
+    best && dev?.status,
     best && remindBlock(o, ctx),
+    best && commuteBlock(o, ctx),
     pick);
 }
 
 export default {
-  title: (d, { t }) => t('trip.title', { from: d.from.name === '你的位置' ? t('place.here') : d.from.name, to: d.to.name }),
+  title: (d, { t }) => t('trip.title', { from: d.from.name === '您的位置' ? t('place.here') : d.from.name, to: d.to.name }),
   body(d, ctx) {
     const { t, state } = ctx;
     const byId = new Map(d.options.map((o) => [o.id, o]));

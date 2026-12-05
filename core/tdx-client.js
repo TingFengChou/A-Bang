@@ -2,6 +2,7 @@
 // 文件：https://github.com/tdxmotc/SampleCode
 // 只在伺服器端載入（依賴 metrics.js 的 AsyncLocalStorage）；瀏覽器示範版不會打包到這裡。
 import { recordFetch } from './metrics.js';
+import { shown } from './util.js';
 
 const TOKEN_URL = 'https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token';
 const API_BASE = 'https://tdx.transportdata.tw/api';
@@ -144,12 +145,12 @@ export function createTdxClient({ clientId, clientSecret, fetchImpl = fetch, log
   }
 
   /** 逾時（連線或讀 body）→ TdxError 504；其他錯誤原樣 */
-  const timeoutOr = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? new TdxError(504, 'TDX 回應逾時，請稍後再試') : e);
+  const timeoutOr = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? shown(new TdxError(504, 'TDX 回應逾時'), '交通資料（TDX）回應太慢，這次查不到；急的話可以先看官方的交通 App。') : e);
 
   const limitError = (resetMs) => {
     const s = Math.ceil(resetMs / 1000);
     const per = gate.status().limit;
-    return new TdxError(429, `TDX 呼叫次數已達方案上限${per ? `（每分鐘 ${per} 次）` : ''}，請${s > 0 ? `約 ${s} 秒後` : '稍後'}再試`);
+    return shown(new TdxError(429, `TDX 呼叫次數已達方案上限${per ? `（每分鐘 ${per} 次）` : ''}，${s > 0 ? `請約 ${s} 秒後再試` : '這次查不到（額度每分鐘重算，約一分鐘後再問）'}`)); // 額度用完：說要等多久（可以給使用者看）；不知道就說每分鐘重算（不說「稍後」）
   };
 
   /** 取得這一次的額度：使用者請求在幾秒內就重置時等一下；背景工作拿不到就讓位（TdxYield，之後再試） */
@@ -207,10 +208,10 @@ export function createTdxClient({ clientId, clientSecret, fetchImpl = fetch, log
       const perMin = num(h('x-ratelimit-limit-minute'));
       gate.exhausted(reset);
       stats.refused++;
-      throw new TdxError(429, `TDX 呼叫次數已達方案上限${Number.isFinite(perMin) && perMin > 0 ? `（每分鐘 ${perMin} 次）` : ''}，請${Number.isFinite(reset) && reset > 0 ? `約 ${Math.ceil(reset)} 秒後` : '稍後'}再試`);
+      throw shown(new TdxError(429, `TDX 呼叫次數已達方案上限${Number.isFinite(perMin) && perMin > 0 ? `（每分鐘 ${perMin} 次）` : ''}，${Number.isFinite(reset) && reset > 0 ? `請約 ${Math.ceil(reset)} 秒後再試` : '這次查不到（額度每分鐘重算，約一分鐘後再問）'}`));
     }
-    if (!res.ok) throw new TdxError(res.status, `TDX API 錯誤 ${res.status}：${(await res.text().catch(() => '')).slice(0, 200)}`);
-    const data = await res.json().catch((e) => { throw e instanceof SyntaxError ? new TdxError(502, 'TDX 回應格式錯誤') : timeoutOr(e); });
+    if (!res.ok) throw shown(new TdxError(res.status, `TDX API 錯誤 ${res.status}：${(await res.text().catch(() => '')).slice(0, 200)}`), '交通資料（TDX）現在連不上，這次查不到；急的話可以先看官方的交通 App。'); // 上游回應內容只進 log
+    const data = await res.json().catch((e) => { throw e instanceof SyntaxError ? shown(new TdxError(502, 'TDX 回應格式錯誤'), '交通資料（TDX）現在連不上，這次查不到；急的話可以先看官方的交通 App。') : timeoutOr(e); });
     const cat = endpointCategory(path);
     stats.sent++;
     stats.byCategory[cat] = (stats.byCategory[cat] || 0) + 1;
@@ -291,6 +292,17 @@ export function createTdxClient({ clientId, clientSecret, fetchImpl = fetch, log
   /** 空結果（空陣列、null）：不存檔，只在記憶體放 10 分鐘（別每次都打，也別把一時的空當成真的） */
   const isEmpty = (d) => d == null || (Array.isArray(d) && d.length === 0);
   const EMPTY_TTL = 600;
+  /**
+   * 靜態資料下載失敗（上游壞了、整個系統回空）後退避：1、2、4、8、15 分鐘（P0-2 量測）。
+   * 不退避的話，失敗的清單每一題都重新下載（一題最多十幾次），把每分鐘 5 次的額度連同即時到站一起吃光。
+   * 退避期間有舊資料照用舊的（cached 的背景更新也擋），沒有就立刻丟同樣的錯，不打 TDX；預熱（force）照排程重試。
+   * 只算上游的失敗（TDX 錯誤、5xx、連線失敗）；額度用完（429）與背景讓位不算，那由全站的額度閘門管（gate.exhausted）；
+   * 使用者輸入錯誤（UserError）也不算。
+   */
+  const BACKOFF_MS = [1, 2, 4, 8, 15].map((m) => m * 60_000);
+  const failed = new Map(); // key -> { n, until, err }
+  const upstreamFail = (e) => !isYield(e) && e?.status !== 429 && (e instanceof TdxError || e?.status >= 500 || (e instanceof TypeError && /fetch failed/i.test(e.message)));
+  const again = (e) => Object.assign(e instanceof TdxError ? new TdxError(e.status, e.message) : new Error(e.message), { name: e.name, status: e.status, backoff: true }, typeof e.publicMsg === 'string' && { publicMsg: e.publicMsg }); // 給使用者看的那句照帶（util.publicMessage）
   const ttlOf = (v, ttlSec) => Math.min(ttlSec, v.ttl ?? Infinity);
 
   async function fromStore(key) {
@@ -301,14 +313,29 @@ export function createTdxClient({ clientId, clientSecret, fetchImpl = fetch, log
     } catch { return null; }
   }
 
-  function load(key, loader, background, persist) {
+  function load(key, loader, background, persist, force = false) {
     const cur = loading.get(key);
     if (cur) {
       // 使用者併入背景預熱的同一份下載：背景讓位時，使用者以前景身分自己下載（不跟著退回示範）
       return background || !cur.background ? cur.p : cur.p.catch((e) => { if (isYield(e)) return load(key, loader, false, persist); throw e; });
     }
+    const f = failed.get(key);
+    if (f && !force && now() < f.until) return Promise.reject(again(f.err));
     const p = (async () => {
-      const data = await loader({ background });
+      let data;
+      try {
+        data = await loader({ background });
+      } catch (e) {
+        if (upstreamFail(e)) {
+          const n = (failed.get(key)?.n || 0) + 1;
+          failed.delete(key); // 重新放到最後（超過上限淘汰最舊的）
+          failed.set(key, { n, until: now() + BACKOFF_MS[Math.min(n, BACKOFF_MS.length) - 1], err: e });
+          while (failed.size > limit.maxStatics) failed.delete(failed.keys().next().value);
+          if (n === 1) log(`[tdx] ${key} 下載失敗，退避重試：${e?.message || e}`);
+        }
+        throw e;
+      }
+      failed.delete(key);
       const empty = isEmpty(data);
       const v = { at: now(), data, ...(empty && { ttl: EMPTY_TTL }) };
       remember(key, v);
@@ -337,7 +364,7 @@ export function createTdxClient({ clientId, clientSecret, fetchImpl = fetch, log
     }
     const age = v ? now() - v.at : Infinity;
     if (v && age < ttlOf(v, ttlSec) * 1000) { recordFetch({ cacheHit: true, data: v.data }); return v.data; }
-    if (force) return load(key, loader, background, persist);
+    if (force) return load(key, loader, background, persist, true);
     if (v && !v.ttl && age < maxStaleSec * 1000) {
       // 舊資料先用，背景更新（額度不夠就下次再說）
       if (!refreshing.has(key) && !loading.has(key)) {

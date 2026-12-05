@@ -22,6 +22,8 @@ export const railLoaders = {
   // 2026-11-23 實測：DailyTrainTimetable/TrainDate、Today 都回空陣列（來源停在 11-20），定期時刻表有資料
   traGeneral: (tdx) => async (o) => nonEmpty(normGeneralTimetable(await tdx.get('/basic/v3/Rail/TRA/GeneralTrainTimetable', {}, 60, rawOpts(o)), traTypeName), '台鐵定期時刻表'),
 };
+/** 台鐵車站清單裡環島行程用的虛擬站（「臺北-環島」） */
+export const ROUND_ISLAND = /-環島$/;
 /** 台鐵車種名稱：「自強(3000)(EMU3000 型電車)」→「自強」 */
 const traTypeName = (n) => zh(n).replace(/\(.*\)/, '');
 export function railWarmSteps(tdx) {
@@ -36,6 +38,7 @@ export function railWarmSteps(tdx) {
 export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
   const { cached, stored, meta } = cacheOf(tdx);
   const storedOf = (kind, city) => stored(key[kind](city), STATIC_TTL, transitLoaders[kind](tdx, city)).catch(() => undefined);
+  const unlistedGate = createUnlistedGate({ now: () => tdx.now?.() ?? Date.now() });
 
   /**
    * 這個點有沒有預熱過的公車站牌資料涵蓋：最近的站在 1.5 公里內，且站位實際所在的縣市（LocationCityCode）也預熱過
@@ -76,6 +79,12 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
     /** 依關鍵字搜尋路線 */
     async searchRoutes({ city, keyword }) {
       const c = mustCity(city);
+      // 預熱過的路線清單（每天更新）：在本機篩，不打 TDX——每個不同的關鍵字都打一次會把每分鐘 5 次額度用光（V8-1 安全審查）
+      const meta = await storedOf('busMeta', c.city);
+      if (Array.isArray(meta) && meta.length) {
+        const k = String(keyword || '').trim();
+        return meta.filter((r) => r.name && (!k || r.name.includes(k))).slice(0, 30).map((r) => ({ city: c.city, routeName: r.name, departure: r.dep, destination: r.dest }));
+      }
       const rows = await tdx.get(`/basic/v2/Bus/Route/City/${c.city}`, {
         $select: 'RouteName,DepartureStopNameZh,DestinationStopNameZh',
         $filter: `contains(RouteName/Zh_tw,'${q(keyword)}')`,
@@ -94,13 +103,20 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
      */
     async routeEta({ city, routeName, shape = true }) {
       const c = mustCity(city);
-      const [dirs, eta, path, info] = await Promise.all([
+      // 預熱的路線清單（每天更新）裡沒有這個名稱：新路線、清單比較舊時仍逐條查（審查建議 7），但亂填的名稱不能把每分鐘 5 次額度用光（架構第三輪 #1）——
+      // 清單外的名稱全站每分鐘最多查 1 次、查不到的記 10 分鐘，形狀等找到站序才查
+      const notFound = () => new UserError(`${c.name}找不到路線「${routeName}」`);
+      const all = await storedOf('busRoutes', c.city);
+      const unlisted = Array.isArray(all) && all.length > 0 && !all.some((d) => d.name === routeName);
+      if (unlisted && !unlistedGate.allow(`${c.city}|${routeName}`)) throw notFound();
+      let [dirs, eta, path, info] = await Promise.all([
         routeStops(c.city, routeName),
         cityEta(c.city),
-        shape ? routeShapeOf(c.city, routeName) : null,
+        shape && !unlisted ? routeShapeOf(c.city, routeName) : null,
         storedOf('busMeta', c.city),
       ]);
-      if (!dirs.length) throw new UserError(`${c.name}找不到路線「${routeName}」`);
+      if (!dirs.length) { if (unlisted) unlistedGate.missed(`${c.city}|${routeName}`); throw notFound(); }
+      if (unlisted && shape) path = await routeShapeOf(c.city, routeName);
       const etaMap = etaIndex(eta.data);
       // 資料取得後過了幾秒（快取最多 30 秒、額度快用完時的舊資料最多 60 秒）：倒數扣掉，行程判斷與提醒用修正後的值
       const age = Math.max(0, Math.floor(((tdx.now?.() ?? Date.now()) - eta.at) / 1000));
@@ -138,6 +154,30 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
      * 座標附近的公車站位：預熱過的縣市在本機算（不打 TDX），其他地方問 TDX NearBy（不存檔：座標是使用者位置）。
      * limit：最多幾個（近的優先）；直達公車要整個範圍的站牌（台北車站 500 公尺內超過 30 個，只取 30 個會漏掉遠一點站牌的路線）
      */
+    /**
+     * 同名的公車站牌（地標找不到時當概略位置：醫院、學校、區公所多半有同名站牌，2026-11-29 實機「土城醫院」）。
+     * 只查預熱過的縣市站牌清單（存檔，不為這個多打 TDX）；同一個地方的兩側站牌合成一筆（取中心），站牌多的在前。
+     * @returns {Promise<Array<{ name, city, lat, lon, stops }>>}
+     */
+    async stationsNamed({ name, city = null }) {
+      const n = normName(name);
+      if (!n || n.length < 3) return [];
+      const groups = [];
+      for (const c of cities) {
+        if (city && c !== city) continue;
+        const list = await storedOf('busStations', c);
+        if (!Array.isArray(list)) continue;
+        for (const s of list) {
+          if (normName(s.name) !== n || !Number.isFinite(s.lat)) continue;
+          const sc = cityFromUID(s.uid)?.city || c;
+          const g = groups.find((x) => x.city === sc && distanceM(x.lat, x.lon, s.lat, s.lon) < 400);
+          if (!g) { groups.push({ name: s.name, city: sc, lat: s.lat, lon: s.lon, stops: 1 }); continue; }
+          g.stops += 1; g.lat += (s.lat - g.lat) / g.stops; g.lon += (s.lon - g.lon) / g.stops;
+        }
+      }
+      return groups.sort((a, b) => b.stops - a.stops).map((g) => ({ ...g, lat: +g.lat.toFixed(6), lon: +g.lon.toFixed(6) }));
+    },
+
     async nearbyStations({ lat, lon, radius = 400, limit = 30 }) {
       [lat, lon] = assertLatLon(lat, lon);
       const r = Math.min(radius, 1000);
@@ -171,7 +211,12 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
      */
     async stationEta({ city, stationId }) {
       const c = mustCity(city);
+      // 預熱的站牌清單外的站位 ID：跟路線名稱同一個關卡（全站每分鐘 1 次、查不到的記 10 分鐘；V8-1 安全審查）
+      const stations = await storedOf('busStations', c.city);
+      const unlisted = Array.isArray(stations) && stations.length > 0 && !stations.some((s) => s.id === stationId || s.uid === stationId);
+      if (unlisted && !unlistedGate.allow(`station|${c.city}|${stationId}`)) throw new UserError(`${c.name}找不到站位「${stationId}」`);
       const rows = await tdx.get(`/advanced/v2/Bus/EstimatedTimeOfArrival/City/${c.city}/PassThrough/Station/${encodeURIComponent(stationId)}`, {}, 20);
+      if (unlisted && !rows.length) unlistedGate.missed(`station|${c.city}|${stationId}`);
       return rows.map((e) => ({
         routeName: zh(e.RouteName), ...enField('routeNameEn', e.RouteName), direction: e.Direction,
         etaSec: e.EstimateTime ?? null, status: e.StopStatus ?? 0,
@@ -256,7 +301,7 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
       });
       return { system: 'THSR', from: o.name, to: d.name, fares };
     },
-    traStations: () => cached('tra-stations', STATIC_TTL, railLoaders.traStations(tdx)),
+    traStations: async () => (await cached('tra-stations', STATIC_TTL, railLoaders.traStations(tdx))).filter((x) => !ROUND_ISLAND.test(x.name)), // 「臺北-環島」是環島之星的虛擬站，沒有一般班次：當成最近的車站會查到 0 班（2026-12-05 走查：西門去九份說台鐵沒有車）
     /** 台鐵定期時刻表（一天一次）；查不到回 null（不改用示範班表：假的換車走法比沒有更糟） */
     traGeneral: () => cached('tra-general', STATIC_TTL, railLoaders.traGeneral(tdx)).catch(() => null),
     async traTimetable({ from, to, date = todayTW() }) {
@@ -301,15 +346,17 @@ export function createTransitServices(tdx, { cities = INDEX_CITIES } = {}) {
     const city = pickRouteCity(a, b);
     if (!city) return [];
     const inCity = (list) => list.filter((s) => s.city === city);
-    let limited = false;
+    let limited = false, failed = false;
     const out = await Promise.all(commonRoutes(inCity(a), inCity(b)).map(async (routeName) => {
-      const eta = await bus.routeEta({ city, routeName, shape: false }).catch((e) => { if (e?.status === 429) limited = true; return null; });
+      // 429 → limited；上游壞掉（不是使用者輸入錯誤）→ failed：都不能說成「沒有直達公車」（P0-2 B 降級盤點）
+      const eta = await bus.routeEta({ city, routeName, shape: false }).catch((e) => { if (e?.status === 429) limited = true; else if (!(e instanceof UserError)) failed = true; return null; });
       const m = eta && matchDirect(eta.directions, from, to, radius);
       return m && { routeName, city, ...m };
     }));
     // 額度用完（routeEta 429）略過的路線：在結果陣列上標 limited（不可列舉，不改資料形狀；core 共用，不依賴 node 的 metrics），plan_trip 照實說，不說成查不到直達公車
     const list = out.filter(Boolean);
     if (limited) Object.defineProperty(list, 'limited', { value: true });
+    if (failed) Object.defineProperty(list, 'failed', { value: true });
     return list;
   };
 
@@ -439,4 +486,28 @@ export function findStation(list, input, label) {
 export function sortEta(a, b) {
   const k = (x) => (x.etaSec != null ? x.etaSec : 1e6 + x.status);
   return k(a) - k(b);
+}
+
+/**
+ * 預熱清單外的路線名稱（架構第三輪 #1）：全站每分鐘最多逐條查 perMin 次；查不到的名稱記 missMs（最多 maxMissed 筆），期間不再查。
+ * @param {{ now?: () => number, perMin?: number, missMs?: number, maxMissed?: number }} [o]
+ */
+export function createUnlistedGate({ now = Date.now, perMin = 1, missMs = 600_000, maxMissed = 500 } = {}) {
+  const recent = [];
+  const miss = new Map(); // key → 記到什麼時候
+  return {
+    allow(k) {
+      const t = now();
+      if ((miss.get(k) ?? 0) > t) return false;
+      miss.delete(k);
+      while (recent.length && recent[0] <= t - 60_000) recent.shift();
+      if (recent.length >= perMin) return false;
+      recent.push(t);
+      return true;
+    },
+    missed(k) {
+      if (miss.size >= maxMissed) miss.delete(miss.keys().next().value); // 最早記的先刪
+      miss.set(k, now() + missMs);
+    },
+  };
 }

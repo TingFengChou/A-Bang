@@ -16,6 +16,7 @@ const CASES = [
   ['bus_station_eta', { city: 'Taipei', stationId: 'M1000' }],
   ['bus_nearby_stations', P],
   ['youbike_nearby', P],
+  ['parking_nearby', P],
   ['metro_live_board', { system: 'TRTC', station: '台北車站' }],
   ['metro_route', { from: '鶯歌車站', to: '松山' }],
   ['metro_route', { from: '台北車站', to: '內湖' }],
@@ -36,6 +37,8 @@ const CASES = [
   ['outing_advice', { ...P, with: 'kids' }, { weather: 'rain' }],
   ['earthquake_recent', { county: '臺南市' }],
   ['pharmacy_search', { area: '臺北市大安區' }],
+  ['clinic_search', { area: '臺北市中正區' }],
+  ['clinic_search', { area: '大安區', dept: 'peds' }],
   ['garbage_truck_nearby', P],
   ['garbage_truck_nearby', { lat: 25.0183, lon: 121.4717 }],
   ['fuel_price', {}],
@@ -47,6 +50,15 @@ const CASES = [
   ['drama_search', { query: '甜寵' }],
   ['drama_search', { query: '殭屍' }],
   ['drama_series', { id: 'demo-last-train' }],
+  ['gov_service_info', { query: '換身分證' }],
+  ['gov_service_info', { query: '第一次辦護照' }],
+  ['gov_service_info', { query: '量子電腦補助' }],
+  ['gov_office_nearby', { lat: 25.0478, lon: 121.517 }],
+  ['gov_office_nearby', { lat: 22.62, lon: 120.31, limit: 5 }],
+  ['passport_waiting', {}],
+  ['passport_waiting', { office: '高雄' }],
+  ['gov_official_link', { topic: '我想查有沒有罰單' }],
+  ['gov_official_link', { topic: '量子電腦' }],
 ];
 
 test('validate：型別、必要欄位、enum、$ref、additionalProperties', () => {

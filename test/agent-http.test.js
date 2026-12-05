@@ -2,19 +2,21 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { createAgentHandler } from '../server/agent.js';
 import { createServices } from '../core/index.js';
 
-const freePort = () => new Promise((res) => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => res(port)); }); });
 let http, BASE;
 
 before(async () => {
-  const port = await freePort();
-  BASE = `http://127.0.0.1:${port}`;
-  http = spawn(process.execPath, ['server/http.js'], { env: { ...process.env, PORT: String(port), DEMO_MODE: '1', AGENT_RPM: '10', JUDGE: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  // PORT=0 讓伺服器自己挑，從啟動訊息讀實際的 port（先找空 port 再關掉，中間會被同時跑的其他測試搶走，打到別人的伺服器回 404）
+  http = spawn(process.execPath, ['server/http.js'], { env: { ...process.env, PORT: '0', DEMO_MODE: '1', AGENT_RPM: '10', JUDGE: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
-    http.stdout.on('data', (d) => String(d).includes('running') && resolve());
+    let out = '';
+    http.stdout.on('data', (d) => {
+      out += String(d);
+      const m = /running → http:\/\/localhost:(\d+)/.exec(out);
+      if (m) { BASE = `http://127.0.0.1:${m[1]}`; resolve(); }
+    });
     http.on('exit', (c) => reject(new Error(`server exited ${c}`)));
     setTimeout(() => reject(new Error('server start timeout')), 8000);
   });
@@ -33,7 +35,7 @@ test('NDJSON 串流：示範模式完整事件，不帶 CORS', async () => {
   assert.ok(events.some((e) => e.type === 'decision'));
 });
 
-test('client_tool_call：沒起點時請客戶端定位；拿到座標後用「你的位置」規劃；拒絕時用預設起點', async () => {
+test('client_tool_call：沒起點時請客戶端定位；拿到座標後用「您的位置」規劃；拒絕時用預設起點', async () => {
   const { runAgent } = await import('../public/js/agent/client.js');
   const msg = { messages: [{ role: 'user', content: '我想去台北101' }] };
   const collect = async (locate) => { const es = []; await runAgent(msg, (e) => es.push(e), { base: BASE, locate }); return es; };
@@ -43,12 +45,12 @@ test('client_tool_call：沒起點時請客戶端定位；拿到座標後用「�
   assert.deepEqual([call.name, call.id], ['device_location', 'loc1']);
   assert.deepEqual(ok.find((e) => e.type === 'client_tool_result'), { type: 'client_tool_result', id: 'loc1', name: 'device_location', ok: true }, '畫面用：定位完成（不含座標）');
   const trip = ok.find((e) => e.type === 'tool_result' && e.tool === 'plan_trip');
-  assert.equal(trip.data.from.name, '你的位置');
+  assert.equal(trip.data.from.name, '您的位置');
   assert.ok(!ok.find((e) => e.type === 'text').delta.includes('沒說從哪出發'));
   // 拒絕定位：照示範預設起點，總結說明
   const no = await collect(async () => null);
   assert.equal(no.find((e) => e.type === 'client_tool_result').ok, false);
-  assert.match(no.find((e) => e.type === 'text').delta, /沒拿到你的位置，先從「臺北車站」算；告訴我從哪出發就重算/, '拒絕定位不是「你沒說」');
+  assert.match(no.find((e) => e.type === 'text').delta, /沒拿到[你您]的位置，先從「臺北車站」算；告訴我從哪出發就重算/, '拒絕定位不是「您沒說」');
 });
 
 
@@ -76,6 +78,25 @@ test('手機 App 來源（ADR-0013）：預檢與回應帶 CORS；其他網站�
   const rest = (origin) => fetch(`${BASE}/api/v1/status`, { headers: { origin } }).then((x) => x.headers.get('access-control-allow-origin'));
   assert.equal(await rest('https://localhost'), 'https://localhost', 'REST 讀取路由（公車、天氣…）也給 App');
   assert.equal(await rest('https://evil.example'), null);
+});
+
+test('別的網站送不需要預檢的跨站請求擋下（V8-1：會用到模型額度）；本站與 App 照常', async () => {
+  const body = JSON.stringify({ messages: [{ role: 'user', content: '台北到高雄' }] });
+  const send = (path, headers) => fetch(`${BASE}${path}`, { method: 'POST', headers, body: path.includes('suggest') ? JSON.stringify({ asks: ['307 到哪了'] }) : body });
+  for (const path of ['/api/v1/agent', '/api/v1/suggest/check']) {
+    const plain = await send(path, { 'content-type': 'text/plain' }); // no-cors 的 fetch、表單都只能送這種
+    assert.equal(plain.status, 415, `${path} text/plain`);
+    const evil = await send(path, { origin: 'https://evil.example', 'content-type': 'application/json' });
+    assert.equal(evil.status, 403, `${path} 別的網站`);
+    assert.equal(evil.headers.get('access-control-allow-origin'), null, '錯誤也不帶 *');
+    for (const origin of [new URL(BASE).origin, 'capacitor://localhost']) {
+      const ok = await send(path, { origin, 'content-type': 'application/json' });
+      assert.ok(![403, 415].includes(ok.status), `${path} ${origin} → ${ok.status}`); // 本站、App（可能被前面的測試限流 429，但不是擋來源）
+      await ok.body?.cancel();
+    }
+  }
+  const bad = await fetch(`${BASE}/api/v1/agent`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
+  assert.equal(bad.headers.get('access-control-allow-origin'), null, 'agent 出錯的回應不帶 *');
 });
 
 test('handler：計量以 agent id 為單位、上游錯誤以 error 事件結束', async () => {

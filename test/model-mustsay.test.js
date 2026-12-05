@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mustSay } from '../core/agent/model-loop.js';
 
-test('照你說的改交通方式：模型沒說就補在開頭', () => {
-  const trip = { best: 'metro', ranking: { reason: '照你說的選「捷運」（分數 62；分數最高的是叫車 77）。' }, options: [{ id: 'metro', name: '捷運 淡水信義線' }] };
-  assert.equal(mustSay('大概 23 分會到。', trip), '照你說的選「捷運 淡水信義線」。大概 23 分會到。', '只補一句、不帶分數');
-  assert.equal(mustSay('照你所說，搭捷運約 23 分。', trip), '照你所說，搭捷運約 23 分。', '換句話說也不重複');
-  assert.equal(mustSay('捷運 淡水信義線約 23 分。', trip), '照你說的，捷運 淡水信義線約 23 分。', '已經講到方案名稱：只加「照你說的，」');
-  assert.equal(mustSay('照你說的改捷運，約 23 分。', trip), '照你說的改捷運，約 23 分。', '已經說了就不重複');
-  assert.ok(!mustSay('很快。', { best: 'ridehail', ranking: { reason: '叫車 78 分最高。' }, options: [{ id: 'ridehail', name: '叫車' }] }).includes('照你說的'), '沒有指定方式不加');
+test('照您說的改交通方式：模型沒說就補在開頭', () => {
+  const trip = { best: 'metro', ranking: { reason: '照您說的選「捷運」（分數 62；分數最高的是叫車 77）。' }, options: [{ id: 'metro', name: '捷運 淡水信義線' }] };
+  assert.equal(mustSay('大概 23 分會到。', trip), '照您說的選「捷運 淡水信義線」。大概 23 分會到。', '只補一句、不帶分數');
+  assert.equal(mustSay('照您所說，搭捷運約 23 分。', trip), '照您所說，搭捷運約 23 分。', '換句話說也不重複');
+  assert.equal(mustSay('捷運 淡水信義線約 23 分。', trip), '照您說的，捷運 淡水信義線約 23 分。', '已經講到方案名稱：只加「照您說的，」');
+  assert.equal(mustSay('照您說的改捷運，約 23 分。', trip), '照您說的改捷運，約 23 分。', '已經說了就不重複');
+  assert.ok(!mustSay('很快。', { best: 'ridehail', ranking: { reason: '叫車 78 分最高。' }, options: [{ id: 'ridehail', name: '叫車' }] }).includes('照您說的'), '沒有指定方式不加');
 });
 
 test('深夜：公車收班或接近末班，模型沒說就補一句', () => {
@@ -24,7 +24,7 @@ test('預先比較的行程也帶判斷層聽懂的方式（與模型呼叫時�
   const { prefetchCalls, tripKey, groundedPrefs } = await import('../core/agent/model-loop.js');
   const it = { intent: 'trip', to: '台北101' };
   const j = { mode: 'ridehail' };
-  const [c] = prefetchCalls(it, j, { lat: 25.04, lon: 121.51, name: '你的位置' });
+  const [c] = prefetchCalls(it, j, { lat: 25.04, lon: 121.51, name: '您的位置' });
   assert.equal(c.args.prefs.mode, 'ridehail', '腳受傷想坐計程車：規則沒抓到、判斷層聽懂的也算');
   const f = { lat: 25.04, lon: 121.51 }, t = { lat: 25.034, lon: 121.5645 };
   assert.equal(tripKey(f, t, c.args.prefs), tripKey(f, t, groundedPrefs({}, it, j)), '模型再呼叫時同一趟（沿用、不出兩張卡）');
@@ -63,4 +63,22 @@ test('明天出發的行程、模型沒說是哪一天：開頭補「明天 08:0
   assert.equal(mustSay('搭捷運約 20 分鐘。', trip, { intent: 'trip', departDays: 1, departTime: '08:00' }), '明天 08:00 出發：搭捷運約 20 分鐘。');
   assert.equal(mustSay('明天早上搭捷運約 20 分鐘。', trip, { intent: 'trip', departDays: 1, departTime: '08:00' }), '明天早上搭捷運約 20 分鐘。', '已經說了就不補');
   assert.equal(mustSay('搭捷運約 20 分鐘。', trip, { intent: 'trip' }), '搭捷運約 20 分鐘。', '今天出發不補');
+});
+
+test('給了叫車連結卻沒有行程卡：一樣補「付款在叫車 App」（V2-2 評測 P2-10）；已經說了不重複', () => {
+  const out = mustSay('已經幫您準備好叫車連結。', null, { intent: 'trip', mode: 'ridehail' }, { rideLink: true });
+  assert.match(out, /付款在叫車 App/);
+  assert.doesNotMatch(out, /已經幫[你您]叫好/);
+  const said = '按卡片上的叫車連結，付款在叫車 App 完成。';
+  assert.equal(mustSay(said, null, { intent: 'trip' }, { rideLink: true }), said);
+  assert.equal(mustSay('好的。', null, { intent: 'trip' }), '好的。', '沒有叫車連結不補');
+});
+
+test('今天不會來的直達公車：模型沒說就先說「這次不推」並講改推哪一個（V2-2 評測 S20-1、S20-3）；說了不重複', () => {
+  const trip = { best: 'b2', options: [{ id: 'b1', name: '公車 601' }, { id: 'b2', name: '公車 212' }], missing: [{ kind: 'route', route: '601', why: '今天沒有營運（站牌即時資訊）' }] };
+  assert.equal(mustSay('坐公車約 25 分。', trip, { intent: 'trip' }), '公車 601 今天沒有營運（站牌即時資訊），這次不推。選「公車 212」。坐公車約 25 分。');
+  assert.equal(mustSay('建議坐公車 212，約 25 分。', trip, { intent: 'trip' }), '公車 601 今天沒有營運（站牌即時資訊），這次不推。建議坐公車 212，約 25 分。', '講到推薦的就不再補「選」');
+  const said = '公車 601 今天沒有營運，改坐公車 212。';
+  assert.equal(mustSay(said, trip, { intent: 'trip' }), said);
+  assert.equal(mustSay('坐公車約 25 分。', { ...trip, missing: [] }, { intent: 'trip' }), '坐公車約 25 分。', '沒有不會來的不補');
 });

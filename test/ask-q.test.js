@@ -177,10 +177,21 @@ test('審查：老街不是路名；路名的問題回城市名不收；指定�
   const a = askOf(es);
   assert.equal(a.pending.mode, 'bike');
   assert.equal(validateRequest({ messages: one('中山大學'), pendingAsk: { id: a.id, ...a.pending } }).messages.at(-1).content, '騎 YouBike去國立中山大學');
-  const provider = { mode: 'local', model: 'fake', start() { throw new Error('不該呼叫模型'); } };
+  // 2026-11-28（Antigravity 第七輪 A）：模型模式也「先用猜的算、查完再問」——程式先排去中山大學、程式出題（第一個標猜的），模型只轉述；
+  // 模型沒提到猜的地點時，程式在開頭補「先用「國立中山大學」算給你看」（前提不能被吞掉）
+  let sys = '';
+  const provider = { mode: 'local', model: 'fake', start(o) { sys = o.system; return { next: async () => ({ text: '建議坐捷運，約 30 分。', calls: [], stop: 'end', usage: { input: 0, output: 0 } }) }; } };
   const m = [];
   await runModel(svc, { messages: one('去中山'), ...at(KHH) }, (e) => m.push(e), { provider, judge: null, now: NOW });
-  assert.equal(askOf(m)?.about, 'slot:place');
+  const trip = m.find((e) => e.type === 'tool_result' && (e.tool || e.name) === 'plan_trip');
+  assert.match(trip?.data?.to?.name || '', /中山大學/, '程式先用猜的中山大學排');
+  const q = askOf(m);
+  assert.equal(q?.about, 'slot:place');
+  assert.equal(q.options[0].guess, true, '第一個選項標猜的');
+  assert.match(sys, /阿幫已經在畫面上問使用者/, '告訴模型題目已經問了');
+  const said = m.filter((e) => e.type === 'text').map((e) => e.delta).join('');
+  assert.match(said, /^先用「國立中山大學」算給[你您]看：建議坐捷運/);
+  assert.equal(m.filter((e) => e.type === 'ask').length, 1, '一輪只問一題');
 });
 
 // ───── PR #121 獨立審查的必修與建議（寧可不問、不要猜遠的、不要吞掉別的問題） ─────
@@ -206,7 +217,7 @@ const tripTo = (es) => { const t = es.find((e) => e.type === 'tool_start' && e.n
 
 test('審查 1：一般詞不是路名（走路、逛街、馬路、公路、網路、一路、迷路、哪一路）；多輪「走路」＝改走路', async () => {
   for (const w of ['中山路', '忠孝東路', '民生東路', '中正路']) assert.equal(isRoadName(w), true, w);
-  for (const t of ['走路', '不想走路', '逛街', '我想去逛街', '帶我去逛街', '馬路', '公路', '高速公路', '網路', '一路', '迷路', '你要坐哪一路？', '哪一路？']) {
+  for (const t of ['走路', '不想走路', '逛街', '我想去逛街', '帶我去逛街', '馬路', '公路', '高速公路', '網路', '一路', '迷路', '您要坐哪一路？', '哪一路？']) {
     const es = await run({ messages: one(t), ...at(TPE) });
     assert.notEqual(askOf(es)?.about, 'slot:place', `「${t}」不問路名`);
     assert.equal(parseIntent(t, { history: [] }).road, undefined, t);
@@ -237,7 +248,7 @@ test('審查 3：說了「站」「捷運站」只找車站：直接排、不問
   assert.equal(askFirst(parseIntent('去大安站', { history: [] })), null);
 });
 
-test('審查 4：你就在那裡的追問要真的查（按選項、打「下一班」都不重問）', async () => {
+test('審查 4：您就在那裡的追問要真的查（按選項、打「下一班」都不重問）', async () => {
   const [a1, a2] = await conv(['台北車站', '@台北車站捷運下一班']);
   assert.equal(askOf(a1).about, 'slot:topic');
   assert.deepEqual(tools(a2), ['metro_live_board']);
@@ -272,12 +283,16 @@ test('審查 6：歧義題之後接著改（那叫車呢、我趕時間）不再
 });
 
 test('建議 a～g：附近只有一個候選不問；帶行李要划算才問；「這三站」是數字；防詐帶著句子；英文最近站說明；那台鐵呢；站名才收', async () => {
-  for (const t of ['去花博', '去士林', '去中正']) assert.notEqual(askOf(await run({ messages: one(t), ...at(TPE) }))?.about, 'slot:place', t);
+  for (const t of ['去花博', '去士林']) assert.notEqual(askOf(await run({ messages: one(t), ...at(TPE) }))?.about, 'slot:place', t);
+  // 2026-11-28 行政區（第十一輪）：「中正」附近不只中正紀念堂，還有臺北市中正區——不再只有一個候選，照同一條規則要問（跟 Q-7「去信義」一致）
+  const zz = askOf(await run({ messages: one('去中正'), ...at(TPE) }));
+  assert.equal(zz?.about, 'slot:place');
+  assert.deepEqual(zz.options.slice(0, 2).map((o) => o.label.replace('臺', '台')), ['中正紀念堂', '台北市中正區']);
   const bus = { id: 'c', role: 'intercity', name: '客運', minutes: 78, cost: 95, walkMin: 14, transfers: 0, waitMin: 5 };
   const taxi = { id: 'r', role: 'ridehail', name: '叫車', minutes: 75, cost: 1885, walkMin: 0, transfers: 0, waitMin: 3 };
   assert.equal(keyQuestion([bus, taxi], {}, ['luggage']), null, '去羅東夜市：叫車多 1790 元，不問帶行李');
   assert.equal(edgeAskShape({ slot: 'railTo', question: '這三站要去哪？', options: ['台中', '左營'] }, { lang: 'zh' }), 'digits');
-  assert.equal(edgeAskShape({ slot: 'railTo', question: '你要去哪一站？', options: ['台中', '左營'] }, { lang: 'zh' }), null);
+  assert.equal(edgeAskShape({ slot: 'railTo', question: '您要去哪一站？', options: ['台中', '左營'] }, { lang: 'zh' }), null);
   assert.deepEqual(scamPasteAsk('life', null, '這是詐騙嗎').options[0].action, { name: 'handOff', agent: 'antifraud', text: '這是詐騙嗎' });
   assert.throws(() => ev.ask({ id: 'x', question: '?', options: [{ label: 'go', kind: 'action', action: { name: 'handOff', agent: 'life', text: 'x' } }] }), /防詐/);
   const enFare = await run({ messages: one('How much is the HSR ticket to Taichung?'), ...at(TPE) });
@@ -293,7 +308,7 @@ test('建議 a～g：附近只有一個候選不問；帶行李要划算才問�
 // ───── 手機上的 AI 出題（ADR-0020）：新種類的題目通過驗證就用手機的；亂編的照規則 ─────
 test('手機出題的新種類：形狀檢查認得、要切題', () => {
   for (const k of ['railFrom', 'railTo', 'place', 'where', 'topic']) assert.ok(EDGE_ASK_SLOTS.includes(k));
-  assert.equal(edgeAskShape({ slot: 'railFrom', question: '你從哪一站出發？', options: ['台中', '左營'] }, { lang: 'zh' }), null);
+  assert.equal(edgeAskShape({ slot: 'railFrom', question: '您從哪一站出發？', options: ['台中', '左營'] }, { lang: 'zh' }), null);
   assert.equal(edgeAskShape({ slot: 'where', question: '今天天氣好嗎？', options: ['好', '不好'] }, { lang: 'zh' }), 'off-topic');
 });
 
@@ -303,24 +318,24 @@ const atTW = (hhmm = '10:00') => Date.parse(`${new Date(Date.now() + 8 * 3600e3)
 function reasonable(text) {
   const en = !/[一-鿿]/.test(text);
   const fare = /高鐵到(.+?)多少錢/.exec(text);
-  if (fare) return { slot: 'railFrom', question: '你要從哪一站出發？', options: /台北|臺北/.test(fare[1]) ? ['台中', '左營'] : ['台北', '板橋'] };
+  if (fare) return { slot: 'railFrom', question: '您要從哪一站出發？', options: /台北|臺北/.test(fare[1]) ? ['台中', '左營'] : ['台北', '板橋'] };
   if (/HSR ticket to Taipei/i.test(text)) return { slot: 'railFrom', question: 'Which station are you starting from?', options: ['Taichung', 'Zuoying'] };
-  if (/^去中山$/.test(text)) return { slot: 'place', question: '你要去哪個中山？', options: ['中山大學', '捷運中山站'] };
-  if (/^去松山$/.test(text)) return { slot: 'place', question: '你要去哪個松山？', options: ['松山車站', '松山機場'] };
-  if (/^去長庚醫院$/.test(text)) return { slot: 'place', question: '你要去哪一間長庚？', options: ['林口長庚', '高雄長庚'] };
-  if (/^現在天氣如何$/.test(text)) return { slot: 'where', question: '你在哪裡？', options: ['台北', '台中'] };
-  if (/^高鐵下一班$/.test(text)) return { slot: 'railTo', question: '你要去哪一站？', options: ['台中', '左營'] };
+  if (/^去中山$/.test(text)) return { slot: 'place', question: '您要去哪個中山？', options: ['中山大學', '捷運中山站'] };
+  if (/^去松山$/.test(text)) return { slot: 'place', question: '您要去哪個松山？', options: ['松山車站', '松山機場'] };
+  if (/^去長庚醫院$/.test(text)) return { slot: 'place', question: '您要去哪一間長庚？', options: ['林口長庚', '高雄長庚'] };
+  if (/^現在天氣如何$/.test(text)) return { slot: 'where', question: '您在哪裡？', options: ['台北', '台中'] };
+  if (/^高鐵下一班$/.test(text)) return { slot: 'railTo', question: '您要去哪一站？', options: ['台中', '左營'] };
   if (/^高鐵$/.test(text)) return { slot: 'topic', question: '要查高鐵的什麼？', options: ['下一班', '票價'] };
   if (/^公車$/.test(text)) return { slot: 'topic', question: '要查公車的什麼？', options: ['附近的公車站', '某一路多久到'] };
   return en ? null : null;
 }
 /** 亂來的模型：編站名、編地名、選項不是候選、誘導 */
 const CHAOS = [
-  { slot: 'railFrom', question: '你從哪一站出發？', options: ['火星', '月球'] },
-  { slot: 'place', question: '你要去哪個地方？', options: ['西門町', '台北101'] },
-  { slot: 'where', question: '你在哪裡？', options: ['加LINE', '台中'] },
+  { slot: 'railFrom', question: '您從哪一站出發？', options: ['火星', '月球'] },
+  { slot: 'place', question: '您要去哪個地方？', options: ['西門町', '台北101'] },
+  { slot: 'where', question: '您在哪裡？', options: ['加LINE', '台中'] },
   { slot: 'topic', question: '要查什麼？', options: ['股票', '紅包'] },
-  { slot: 'railTo', question: '你要去哪一站？', options: ['台北', '台北 '] },
+  { slot: 'railTo', question: '您要去哪一站？', options: ['台北', '台北 '] },
 ];
 for (const [name, fake] of [['合理', reasonable], ['亂來', (_t, i) => ({ ...CHAOS[i % CHAOS.length], options: [...CHAOS[i % CHAOS.length].options] })]]) {
   test(`Q 情境＋手機出題「${name}」：全部照舊通過（合理的採用手機題目、亂來的照規則）`, async () => {
@@ -347,3 +362,18 @@ for (const [name, fake] of [['合理', reasonable], ['亂來', (_t, i) => ({ ...
     if (name === '合理') assert.ok(used >= 8, `合理的手機題目要被採用（${used}）`);
   });
 }
+
+test('模型模式也先查並問（Antigravity 第七輪 A）：沒定位問公車先看台北再問哪一站；票價有定位用最近的站，模型沒說就補', async () => {
+  const provider = { mode: 'local', model: 'fake', start() { return { next: async () => ({ text: '約 5 分到。', calls: [], stop: 'end', usage: { input: 0, output: 0 } }) }; } };
+  const go = async (q, loc) => {
+    const m = [];
+    await runModel(svc, { messages: one(q), clientTools: ['device_location'], clientToolResults: [loc ? { id: 'loc1', ok: true, result: loc } : { id: 'loc1', ok: false }] }, (e) => m.push(e), { provider, judge: null, now: NOW });
+    return m;
+  };
+  const bus = await go('307 還要多久', null);
+  assert.ok(bus.some((e) => e.type === 'tool_start' && e.name === 'bus_route_eta'));
+  assert.match(askOf(bus)?.question || '', /哪一站/);
+  const fare = await go('高鐵到台中多少錢', { lat: 22.6873, lon: 120.3075 }); // 左營附近
+  assert.ok(fare.some((e) => e.type === 'tool_start' && e.name === 'rail_fare'));
+  assert.match(fare.filter((e) => e.type === 'text').map((e) => e.delta).join(''), /^從離[你您]最近的「左營」站算：/);
+});

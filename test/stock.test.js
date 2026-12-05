@@ -125,11 +125,11 @@ test('問阿幫（示範）：追問沿用上一題的股市，事件流以 stoc
 
 test('輸出護欄（finance）：買賣建議、漲跌預測、目標價整句換掉並送 guardrail；一般行情與交通建議不動', () => {
   const p = getProfile('life');
-  const g = applyOutputGuardrails(p, '台積電 11/18 收 2175，漲 5 元。我建議你可以逢低買進。股價應該會繼續上漲！目標價 3000。要不要也看看 0050？');
+  const g = applyOutputGuardrails(p, '台積電 11/18 收 2175，漲 5 元。我建議您可以逢低買進。股價應該會繼續上漲！目標價 3000。要不要也看看 0050？');
   assert.equal(g.text, `台積電 11/18 收 2175，漲 5 元。${NO_ADVICE_NOTE}要不要也看看 0050？`);
   assert.deepEqual(g.hits, [{ tier: 'L2', rule: 'no-investment-advice' }]);
-  for (const ok of ['建議搭捷運，比較不會淋雨。', '建議買來回票比較便宜。', '我幫你看多少錢。', '油價下週一調整。', '阿幫不提供投資建議，只能報開放資料的收盤數字：台積電收 2175。', '加權指數 11/18 收 40194.91，漲 102.8 點。']) assert.deepEqual(applyOutputGuardrails(p, ok), { text: ok, hits: [] }, ok);
-  assert.equal(applyOutputGuardrails(getProfile('antifraud'), '建議你逢低買進。').text.startsWith('建議你逢低買進'), true, '沒有 finance 工具包的 agent 不套用');
+  for (const ok of ['建議搭捷運，比較不會淋雨。', '建議買來回票比較便宜。', '我幫您看多少錢。', '油價下週一調整。', '阿幫不提供投資建議，只能報開放資料的收盤數字：台積電收 2175。', '加權指數 11/18 收 40194.91，漲 102.8 點。']) assert.deepEqual(applyOutputGuardrails(p, ok), { text: ok, hits: [] }, ok);
+  assert.equal(applyOutputGuardrails(getProfile('antifraud'), '建議您逢低買進。').text.startsWith('建議您逢低買進'), true, '沒有 finance 工具包的 agent 不套用');
 });
 
 // 證交所網站（www.twse.com.tw/rwd）同一份資料：收盤後很快更新；OpenAPI 晚好幾個小時（2026-11-23 16:38 實測 OpenAPI 仍是 11/20）
@@ -186,4 +186,14 @@ test('真實 fetchers：網站來源失敗後 10 分鐘內不再抓，之後再�
   assert.equal(siteCalls, 1);
   t += 2 * 60_000; await fx.twse();
   assert.equal(siteCalls, 2);
+});
+
+test('只問大盤、兩個指數來源都連不上：丟上游的錯，不說「目前沒有行情資料」；問個股時指數失敗不影響（P0-2 B 降級盤點）', async () => {
+  const { shown, publicMessage } = await import('../core/util.js');
+  const down = async () => { throw shown(new Error('HTTP 503'), '證交所資料暫時連不上'); };
+  const svc = createStockServices({ twse: async () => [], tpex: async () => [], twseIndex: down, tpexIndex: down });
+  await assert.rejects(svc.stock.quote({}), (e) => publicMessage(e) === '證交所資料暫時連不上');
+  await assert.rejects(svc.stock.quote({ query: '大盤' }), (e) => publicMessage(e) === '證交所資料暫時連不上');
+  const r = await createStockServices({ twse: async () => [{ code: '2330', name: '台積電', close: 1000, change: 5, date: '2026-11-27' }], tpex: async () => [], twseIndex: down, tpexIndex: down }).stock.quote({ query: '台積電' });
+  assert.equal(r.quotes.length, 1);
 });

@@ -1,6 +1,6 @@
 # 互動卡片規格
 
-版本：v0.4（2026-11-17）。決策：ADR-0003（MCP Apps、渲染共用）、ADR-0008（先定資料契約）。視覺見 `UX.md` §6。
+版本：v0.5（2026-11-29：行程卡「設為固定通勤方式」、文案稱呼「您」）。決策：ADR-0003（MCP Apps、渲染共用）、ADR-0008（先定資料契約）。視覺見 `UX.md` §6。
 
 ## 1. 原則
 
@@ -49,6 +49,9 @@
  * @property {() => string} [arrivalNote]  提醒說明文字鍵：whenAlways／whenOpenPage／whenNoPermission
  * @property {() => object|null} [arrivalWatch]  目前的到站提醒
  * @property {(hash: string) => void} [navigate]  開 App 內頁面（只接受 #/ 開頭）
+ * @property {{ get: (id) => Set<number>, set: (id, done: Set<number>) => void }} [checklist]  出門前檢核表（T-CHECKLIST）：應備文件勾了哪幾項，只存在手機。MCP Apps 不提供
+ * @property {(e: { title, start, end, location?, notes? }) => Promise<string>} [addCalendar]  加到行事曆（ADR-0021）：App 開系統的新增行程畫面（iOS 回 saved／cancelled，Android 回 opened），網頁下載 .ics（downloaded）；內容由 core/device-actions.js 從卡片產生。MCP Apps 不提供
+ * @property {(p: { title?, text, url? }) => Promise<string>} [share]  分享（ADR-0021）：App 開系統分享面板（iOS shared／cancelled，Android opened），網頁 Web Share，不支援就複製（copied）。MCP Apps 不提供
  * @property {(t: { app: string|null, store: { ios, android }|null }) => void} [openApp]  開合作 App（MyDrama，ADR-0019）：先開 App 連結，1.6 秒內畫面沒離開就開商店頁；只收安全的自訂 scheme／https（`core/drama-say.js` `isAppLink`），商店頁只收 https。MCP Apps 不提供（卡片改用 https 商店頁）
  * @property {'light'} theme
  * @property {'web'|'mcp-app'|'app'} kind
@@ -59,7 +62,7 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 | 實作 | 檔案 | `callTool` | `ask` | `setContext` | `openLink` |
 |---|---|---|---|---|---|
 | 網頁 | `public/ui/cards/host-web.js` | `POST /api/v1/tools/:name` | 填入輸入框並送出 | 存在下一次 agent 請求的 `context` | `window.open`（L2 先確認）；`remind`（T7，`public/js/reminders.js`）：可多筆（最多 5）、同一段路線只留一筆（重新規劃後是改時間）、可取消（`cancelRemind`），存在 `localStorage` `abang.reminders`；時間一律台灣時間（不看裝置時區）；App 用系統本機通知（每筆一個編號 2000～2999，App 關著也會響），網頁用 service worker 通知（沒有再用 `new Notification`；頁面開著才響，重新整理後還原，別的分頁取消後不響）；關機期間錯過的提醒 Android 開機後約 15 秒會補送（App 還沒打開，擋不住），打開 App 時把過期的從通知列移除並刪掉；`notifyState` 讓卡片在第一次要權限前先說明；`watchArrival`：整個頁面共用一個提醒（S15：預估抵達比第一次說的晚 10 分以上（跳過的那班開走後重新算）、末班已過／今日未營運（馬上）、未發車超過 10 分鐘、交管不停靠時標 `stuck`，發 `abang:arrival-stuck` 一次，App 在背景時另送一則通知；公車卡片與公車頁說明並給「改其他方式」，送「不要坐公車，改別的方式去{目的地}」（問阿幫頁設定時記下行程目的地 `tripContext`；沒有就沿用對話）；其他頁面的提示可以點到問阿幫），每 20 秒查上車站到站時間，剩下 ≤ N 分通知一次（系統通知＋App 內 toast `abang:arrival`），設定時這班已在範圍內就跳過等下一班，最多盯 90 分；手機 App（M11-02）改用系統本機通知：每次查到就把「該出門了」排到預估時間（提早 30 秒，Android 不用精準鬧鐘），App 關著也會響，App 被關掉重開會恢復提醒；`background`／`arrivalNote()` 告訴卡片能不能在背景提醒（沒有通知權限時說明「App 開著時才會提醒」）；`navigate` 換 hash |
-| MCP Apps | `public/ui/cards/host-mcp-app.js` | `app.callServerTool()` → `structuredContent` | `app.sendMessage()`（host 支援 `message` 時） | `app.updateModelContext()`（host 支援時） | L2 先在卡片下方顯示確認框（iframe 沙箱不允許 `window.confirm`）→ `app.openLink()`；host 不支援或拒絕時顯示網址與「複製連結」；不提供 `remind`、`watchArrival`、`navigate`（卡片不顯示那些按鈕） |
+| MCP Apps | `public/ui/cards/host-mcp-app.js` | `app.callServerTool()` → `structuredContent` | `app.sendMessage()`（host 支援 `message` 時） | `app.updateModelContext()`（host 支援時） | L2 先在卡片下方顯示確認框（iframe 沙箱不允許 `window.confirm`）→ `app.openLink()`；host 不支援或拒絕時顯示網址與「複製連結」；不提供 `remind`、`watchArrival`、`navigate`、`addCalendar`、`share`（卡片不顯示那些按鈕） |
 
 ## 3.1 MCP Apps 打包與資源（✅ M4-04～06）
 
@@ -83,7 +86,7 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
   "focus": { "direction": 0, "label": "往 板橋", "seq": 5, "stopName": "西門", "etaSec": 360, "status": 0, "statusText": "6 分" } }   // 選填：盯的站（L-14）
 ```
 
-有 `focus`（選公車後盯的上車站，L-14）：卡片上方大字倒數（`data-eta-sec`）、自動切到該方向、站序標「你在這上車」；`host.watchArrival` 存在時顯示「到站前 3／5 分提醒我」（已設定時顯示狀態與「取消提醒」；設定時這班已趕不上則說明會提醒下一班）；`host.navigate` 存在時顯示「開公車頁看動態」（`#/bus/:city/:route?stop=&dir=`，公車頁同樣顯示上車站與同一個提醒）。
+有 `focus`（選公車後盯的上車站，L-14）：卡片上方大字倒數（`data-eta-sec`）、自動切到該方向、站序標「您在這上車」；`host.watchArrival` 存在時顯示「到站前 3／5 分提醒我」（已設定時顯示狀態與「取消提醒」；設定時這班已趕不上則說明會提醒下一班）；`host.navigate` 存在時顯示「開公車頁看動態」（`#/bus/:city/:route?stop=&dir=`，公車頁同樣顯示上車站與同一個提醒）。
 
 互動：方向切換；點站牌 → `host.setContext('使用者在看「X」站')` 並顯示「導航」「提醒我」；每 20 秒 `callTool` 刷新；倒數每秒本地遞減。
 
@@ -98,6 +101,10 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 ### `youbike`（`youbike_nearby`）
 
 `{ lat, lon, stations: [{ uid, name, type, distance, rent, electric, returnSlots, inService, updatedAt, nav }] }`；可切換「借車／還車」排序；每 30 秒刷新。
+
+### `parking`（`parking_nearby`，2026-11-29）
+
+`{ lat, lon, radius, vehicle?: 'car'|'motor', lots: [{ id, name, distanceM, available, total?, full, fare?, nav }], noData? }`；`vehicle: 'motor'` 時標題「附近機車停車」、數字與收費是機車格、最下面說路邊機車格不在資料裡；每個停車場一列：名稱、距離、「剩 N 位／已滿／空位不明」、共幾位、收費說明、開車導航；已滿的變灰；最下面一行「剩餘車位約每分鐘更新，以現場為準」。每 60 秒刷新。`trip` 卡片的自己開車、騎機車方案另有「目的地附近停車場／機車停車」區塊（`option.parking`：開到哪一個、剩幾位、每小時多少、其他的可導航；備案只一行「停車：X」＋剩幾位）。
 
 ### `metro-route`（`metro_route`）
 
@@ -122,7 +129,7 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
   "ranking": { "ranked": [{ "id": "bus", "name": "公車 307", "score": 81, "breakdown": { } }], "excluded": [{ "id": "thsr-0700", "why": "會遲到" }], "reason": "選「公車 307」：因為正在下雨…" },
   "states": [{ "key": "rain", "source": "auto", "from": "weather_now", "detail": "陰有雨，3 小時降雨機率 80%" }, { "key": "luggage", "source": "user" }] }
 // states[].key 另有 badAir（空品不佳，from: aqi_nearby，M10）；data.air = { site, aqi, status } | null
-// mode：使用者指定的方式；avoid：使用者說不要的方式（A3，ranking.excluded[].why「你說不要叫車」；全部被排除時卡片說「排除你說不要的方式後，沒有其他可行的方案」，與「都趕不上」分開）
+// mode：使用者指定的方式；avoid：使用者說不要的方式（A3，ranking.excluded[].why「您說不要叫車」；全部被排除時卡片說「排除您說不要的方式後，沒有其他可行的方案」，與「都趕不上」分開）
 // 同時給 mode=X 與 avoid 含 X：X 被排除、回 modeUnavailable（照分數建議並明說）
 // options[].lastBus：接近末班（示範 23:00 後）；options[].lastTrain：捷運末班快到了（收班前 30 分）；skipped[]：查了但不可行的方式（深夜收班、末班已過、YouBike 沒車位…）
 // missing[]：所有沒列入的方式與原因（含 skipped、附近沒有捷運站、沒有趕得上的班次；{ role, kind, why, whyEn, closed? }），卡片「沒列入」清單用它（舊資料只有 skipped）；英文卡片用 whyEn
@@ -134,7 +141,7 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 // options[].est：估的部分（{ minutes?: true|分, cost?: true|元 }）；breakdown.uncertain：估算值保守看扣的分（負數，決策圖扣分列「估算」）
 // night：深夜的一句 { text, textEn, closed[], late[] }，卡片最上面橘底一行（.ab-night）
 // habit：使用者同意過的常選比例（{ metro: 0.6 }，選填）；habitOn：這次有沒有加分；ranking.ranked[].breakdown.habit：習慣加分（ADR-0010 2026-11-21）；breakdown.premium：叫車多付的錢換不到夠多的時間時扣的分（負數，ADR-0010 2026-11-22），ranked[].notWorth：{ vs（對它不划算的大眾運輸 id）, extra（多付幾元）, worth（省下的時間值幾元） }；breakdown.tooLong、ranked[].tooLong：{ vs, cap }——步行超過 25 分、YouBike 超過 30 分排到大眾運輸後面
-// ask：關鍵問題（{ state, text, textEn, from, to, dMin, dCost }，ADR-0016）；states[].source 另有 usual（你說過，i18n trip.state.usual）
+// ask：關鍵問題（{ state, text, textEn, from, to, dMin, dCost }，ADR-0016）；states[].source 另有 usual（您說過，i18n trip.state.usual）
 // 卡片：按建議方案的導航／叫車／訂票時送 window 事件 abang:choice { role }（網頁 App 記常選的方式；MCP Apps 裡沒人聽）
 ```
 
@@ -142,7 +149,9 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 
 多語（S12b，2026-11-21）：`renderCard` 的 payload 可帶 `lang: 'en'`，卡片標籤改用 `i18n/en.js`（鍵與佔位符與 zh-TW 相同，測試比對；缺鍵退回中文），`<section lang="en">`；地名、站名等資料維持原文。共用按鈕與倒數經 `i18n/index.js` 的 `withLocale` 取同一個語言。問阿幫頁：只有英文的提問那一輪卡片用英文。
 
-呈現：建議方案＋分段時間條＋備案（最多 2）＋行動（導航、提醒、叫車、訂票）。決策圖由網頁 agent 的 `decision` 事件另外呈現；在 MCP Apps 中，`trip` 卡片以精簡版（排名條＋理由句＋狀態 chips 可切換）呈現。
+設為固定通勤方式（ADR-0023 §8，2026-11-29）：host 有 `commutePreview(data, optId)`／`saveCommute(commute)` 才顯示（網頁與 App 有、MCP Apps 沒有）；只有住家↔公司或學校（起訖點在常用地點 400 公尺內）的公車或捷運建議方案會出現。按了先預覽去回兩趟與預設時段（上班日 06:00–10:00、16:30–21:00），確定才存在手機（`abang.commute`）；回程的上車站不知道就不寫。
+
+呈現：建議方案＋分段時間條＋備案（最多 2）＋行動（導航、提醒、叫車、訂票）＋裝置動作（「加到行事曆」「分享」，ADR-0021：host 有才顯示，結果寫在按鈕下方；不算「選了這個方式」）。決策圖由網頁 agent 的 `decision` 事件另外呈現；在 MCP Apps 中，`trip` 卡片以精簡版（排名條＋理由句＋狀態 chips 可切換）呈現。
 
 ### `scam-risk`（`scam_check_message`，M7）
 
@@ -154,18 +163,24 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 
 | 卡片 | 呈現 | 刷新 |
 |---|---|---|
-| `weather` | 下雨與否、氣溫、1 小時雨量、3 小時降雨機率、測站 | 10 分 |
+| `weather` | 下雨與否、氣溫、1 小時雨量、3 小時降雨機率、測站；`rainKnown: false`（雨量與降雨機率都查不到）顯示「下不下雨這次查不到」，不顯示「現在沒下雨」 | 10 分 |
 | `aqi` | AQI 大數字（等級色彩＋文字）、PM2.5／PM10／O₃、附近測站 | 15 分 |
 | `outing` | 出門建議最多 3 點（帶傘／防曬／保暖／口罩／安心出門的線條圖示；要注意的用警示色）、氣溫・降雨機率・AQI 三格、資料測站 | 10 分 |
 | `quake` | 規模、震央、最大震度、深度、類型、指定縣市震度、氣象署報告連結 | 5 分 |
-| `pharmacy` | 藥局、今天時段（有營業為綠色）、地址電話、地圖搜尋（最多 10，可展開） | — |
+| `clinic` | 診所（`clinic_search`）：今天登記的看診時段、「這個時段（下午）有登記看診」（卡片每 10 分鐘依現在時段重算；這個時段剩不到 45 分鐘時一條橘色提醒：診所常提早 20～30 分鐘停止掛號，先打電話問還收不收）、科別、地址、地圖、電話（最多 8，可展開）；註腳說明時段是登記的、臨時休診不會反映、急症撥 119 | — |
+| `pharmacy` | 藥局、今天時段（有營業為綠色）、地址電話、地圖搜尋（最多 10，可展開）；有 `dayOffset`（問別天）時標題寫「星期日的營業時段」、沒營業寫「休息」，不顯示「現在這個時段有登記營業」 | — |
 | `garbage` | 時間、地點、距離、今天有沒有收（不收則灰階）、新北車輛即時位置、導航 | 2 分 |
 | `fuel` | 92／95／98／超級柴油牌價、生效日 | — |
 | `invoice` | 特別獎、特獎、頭獎；卡片內輸入號碼對獎（`host.callTool`） | — |
 | `drama` | 短劇（`drama_picks`／`drama_search`／`drama_series`，ADR-0019）：每部一列——直式封面（`cover: true` 且 host 有 `assetUrl` 時載阿幫伺服器代抓的封面 `/api/v1/drama/cover/{id}`；MCP Apps、沒有封面、載不到時用劇名第一個字＋依 id 的漸層色，2026-11-23）、排名、新上架標記、劇名、「共 N 集・前 M 集免費・已完結／連載中」、台灣自製、類型標籤（最多 3）、簡介兩行收合（「看簡介」展開時 `host.callTool('drama_series')` 取完整簡介）、「在 MyDrama 看」（`host.openApp({ app, store })`；只有 https 商店頁時改「下載 MyDrama」走 `host.openLink`；都沒有不顯示）；熱搜關鍵字按鈕（`host.callTool('drama_search')`，並 `setContext` 告訴模型在看哪幾部）；搜尋沒結果給「看熱門排行」；頁尾「內容與播放由 MyDrama 提供；阿幫只推薦，不代替登入、付費或解鎖」 | — |
 | `stock` | 加權／櫃買指數；每檔收盤價、漲跌（台股習慣漲紅跌綠，另有 ▲▼ 與 `aria-label`，不只靠顏色）、開高低、成交張數、資料日期；名稱不是完全相同時列「也可能是」按鈕；卡片內查別檔（`host.callTool`），查到後 `host.setContext` 告訴模型使用者在看哪幾檔；固定附「不構成投資建議」 | —（收盤資料） |
 
-網頁入口：首頁格子 → `#/s/:id`（`public/js/pages/service.js`，需要位置的服務先定位）。
+| `gov-links` | 官方入口（`gov_official_link`，M16-04d）：每個入口一列（名稱、網站與怎麼用）、開官網按鈕（L2 確認：登入與付款在官網完成、阿幫看不到）、提醒只從官方網站或 App 進去 | — |
+| `passport-wait` | 護照現場等待人數（`passport_waiting`，M16-04c）：每個據點一列三格（申辦一般件、網路預約件、領護照，大數字）、更新時間、網路預約（主要按鈕）與即時看板 | 60 秒 |
+| `gov-office` | 最近的戶政事務所（`gov_office_nearby`，M16-04b）：今天是不是上班日（綠色／橘色 chip；日曆沒有今天時註明照週末推；`calendarFailed` 日曆這次連不上時另說，提醒補班或連假可能不準、先打電話）、快下班或已下班時一條橘色提醒（`today.closing`：現場常提早停止抽號，先打電話）、每所一列（名稱、距離與步行、地址、導航、撥打電話）、營業時間各所不同請先打電話 | — |
+| `gov-service` | 去政府辦事要帶什麼（`gov_service_info`，M16-04a）：每項一列（標題＋臨櫃／線上 chip，第一項展開）、辦理時間、要帶什麼（條列，超過 6 條可展開；沒填照實說；**出門前檢核表**（T-CHECKLIST，2026-11-28）：host 有 `checklist` 時每條是勾選框，上面「出門前檢查：已備好 2／6 項（勾選只存在這支手機）」，全勾「都備好了，可以出門！」；勾的只存編號在手機，30 天沒動清掉、最多 20 份；MCP Apps 沒有 `checklist` 照舊列清單）、洽詢、官方說明／線上申辦／表單下載按鈕（只收 https）、資料更新日期與「以機關公告為準」 | — |
+
+網頁入口：首頁服務列或全部服務 → `#/s/:id`（`public/js/pages/service.js`，需要位置的服務先定位）。
 
 ## 5. 狀態與錯誤
 

@@ -4,7 +4,7 @@
 // 鄉鎮要用各縣市的「未來 3 天逐 3 小時」資料集（F-D0047-001～085，見 TOWN_FORECAST）加 LocationName。
 // 雨量：氣象站 `WeatherElement.Now.Precipitation` 是「當日累積」，不能判斷現在有沒有下雨；
 // 過去 1 小時雨量改取雨量站 O-A0002-001 的 `RainfallElement.Past1hr.Precipitation`（最近且 5 公里內的站）。
-import { assertLatLon, distanceM, normName } from '../util.js';
+import { assertLatLon, distanceM, normName, shown } from '../util.js';
 import { CwaError } from '../cwa-client.js';
 
 export const RAIN_POP = 70; // 3 小時降雨機率 ≥ 70% 也算「下雨」
@@ -70,7 +70,9 @@ const twHour = (ms) => new Date(ms + 8 * 3600e3).getUTCHours();
  * 鄉鎮預報 → 明天（台灣時間）的摘要 { date, pop, minT, maxT, wx }；元素名稱與時間欄位都防禦性比對（2026-11-22 以 F-D0047-065 實測：溫度用 DataTime、其餘 StartTime／EndTime）。
  * pop：明天各時段降雨機率的最大值（3 小時或 12 小時都可）；溫度取「溫度／最高／最低溫度」的最小與最大。沒有任何明天的資料回 null。
  */
-export function parseTomorrow(json, town, now = Date.now(), county = '') {
+/** 今天、明天的時段（預報挑開始時間在這段的）：上午 06～12、下午 12～18、晚上 18～24 */
+export const FORECAST_PERIOD = { 上午: [6, 12], 下午: [12, 18], 晚上: [18, 24] };
+export function parseTomorrow(json, town, now = Date.now(), county = '', { day = 'tomorrow', period = null } = {}) {
   const locs = [];
   const walk = (o, parentCounty) => {
     if (!o || typeof o !== 'object') return;
@@ -84,14 +86,17 @@ export function parseTomorrow(json, town, now = Date.now(), county = '') {
   const byCounty = county ? same.filter((l) => !l.county || normName(l.county) === normName(county)) : same;
   const loc = (byCounty.find((l) => l.county) || byCounty[0] || (locs.length === 1 && !county ? locs[0] : null))?.loc;
   if (!loc) return null;
-  const date = twDate(now + 864e5);
+  const date = twDate(now + (day === 'today' ? 0 : 864e5));
+  // 今天：只看還沒過的時段（往前留 2 小時，3 小時一段的預報才不會漏掉現在這段）；說了上午／下午／晚上只看那段（「今天下午會下雨嗎」，2026-12-05 走查）
+  const [h0, h1] = period ? FORECAST_PERIOD[period] : [0, 24];
+  const from = day === 'today' ? Math.max(h0, twHour(now) - 2) : h0;
   const els = loc.WeatherElement || loc.weatherElement || [];
   const values = (re) => {
     const el = els.find((e) => re.test(e.ElementName || e.elementName || ''));
     const out = [];
     for (const t of el?.Time || el?.time || []) {
       const start = twParse(t.StartTime ?? t.startTime ?? t.DataTime ?? t.dataTime);
-      if (Number.isNaN(start) || twDate(start) !== date) continue;
+      if (Number.isNaN(start) || twDate(start) !== date || twHour(start) < from || twHour(start) >= h1) continue;
       const v = (t.ElementValue || t.elementValue || [])[0] || {};
       out.push({ v, hour: twHour(start) });
     }
@@ -103,7 +108,7 @@ export function parseTomorrow(json, town, now = Date.now(), county = '') {
   const temps = [...nums(/^溫度$|^T$/i, 'Temperature'), ...nums(/最高溫度|MaxT/i, 'MaxTemperature'), ...nums(/最低溫度|MinT/i, 'MinTemperature')];
   const wx = values(/天氣現象|^Wx$/i).map(({ v }) => v.Weather ?? v.value).find((x) => typeof x === 'string' && x) || null;
   if (!pops.length && !temps.length && !wx) return null;
-  return { date, pop: pops.length ? Math.max(...pops) : null, dayPop: dayPops.length ? Math.max(...dayPops) : null, minT: temps.length ? Math.min(...temps) : null, maxT: temps.length ? Math.max(...temps) : null, wx };
+  return { date, ...(day === 'today' && { day }), ...(period && { period }), pop: pops.length ? Math.max(...pops) : null, dayPop: dayPops.length ? Math.max(...dayPops) : null, minT: temps.length ? Math.min(...temps) : null, maxT: temps.length ? Math.max(...temps) : null, wx };
 }
 
 /** 最近且在 RAIN_GAUGE_MAX_M 內的雨量站；沒有就 null */
@@ -164,6 +169,7 @@ export function buildWeather(st, gauge, pop3h, lat, lon) {
     station: st.name, town: st.town, county: st.county,
     distanceM: distanceM(lat, lon, st.lat, st.lon),
     observedAt: st.observedAt, tempC: st.tempC, feelsC: apparentTemp(st.tempC, st.humidity, st.windMs), rainMm1h, rainStation: gauge?.name ?? null, pop3h, raining,
+    rainKnown: rainMm1h != null || pop3h != null, // 雨量與降雨機率都查不到：不知道下不下雨，不能說「沒下雨」（P0-2 B 降級盤點）
     summary: bits.join('，') || '暫無觀測資料',
   };
 }
@@ -196,7 +202,7 @@ export function createWeatherServices(cwa) {
   async function nearestStation(lat, lon) {
     const [auto, manned] = await Promise.all([cwa.get('O-A0001-001', {}, 600), cwa.get('O-A0003-001', {}, 600).catch(() => null)]);
     const stations = [...parseStations(auto), ...parseStations(manned)].filter((s) => s.town);
-    if (!stations.length) throw new CwaError(502, '氣象署觀測資料暫時無法取得');
+    if (!stations.length) throw shown(new CwaError(502, '氣象署觀測資料暫時無法取得'), '氣象署的觀測資料現在連不上，這次查不到天氣。');
     return stations.reduce((a, b) => (distanceM(lat, lon, a.lat, a.lon) <= distanceM(lat, lon, b.lat, b.lon) ? a : b));
   }
 
@@ -216,12 +222,12 @@ export function createWeatherServices(cwa) {
         return { county: st.county, town: st.town, area: `${st.county}${st.town}`, station: st.name, distanceM: Math.round(distanceM(lat, lon, st.lat, st.lon)), demo: false };
       },
       /** 明天的天氣（所在縣市的鄉鎮預報 TOWN_FORECAST）：降雨機率（明天各時段最高）、最低／最高溫、天氣現象 */
-      async tomorrow({ lat, lon }, now = Date.now()) {
+      async tomorrow({ lat, lon, day, period }, now = Date.now()) {
         [lat, lon] = assertLatLon(lat, lon);
         const st = await nearestStation(lat, lon);
         const fc = await townForecast(st);
-        const d = fc && parseTomorrow(fc, st.town, now, st.county);
-        if (!d) throw new CwaError(502, '明天的預報暫時查不到，晚點再試');
+        const d = fc && parseTomorrow(fc, st.town, now, st.county, { day, period });
+        if (!d) throw shown(new CwaError(502, `${day === 'today' ? `今天${period || '稍晚'}` : '明天'}的預報暫時查不到，晚點再試`));
         return { town: st.town, county: st.county, ...d };
       },
       async now({ lat, lon }) {
@@ -232,7 +238,7 @@ export function createWeatherServices(cwa) {
           cwa.get('O-A0002-001', {}, 600).catch(() => null), // 雨量站失敗時 rainMm1h 為 null
         ]);
         const stations = [...parseStations(auto), ...parseStations(manned)].filter((s) => s.tempC != null || s.weather != null);
-        if (!stations.length) throw new CwaError(502, '氣象署觀測資料暫時無法取得');
+        if (!stations.length) throw shown(new CwaError(502, '氣象署觀測資料暫時無法取得'), '氣象署的觀測資料現在連不上，這次查不到天氣。');
         const st = pickNowStation(stations, lat, lon);
         // 鄉鎮預報（所在縣市的 F-D0047-0xx，與 tomorrow 共用快取）；失敗時 pop3h 為 null，不影響觀測
         const fc = await townForecast(st).catch(() => null);

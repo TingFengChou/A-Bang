@@ -9,7 +9,7 @@ import { createServices } from '../core/index.js';
 test('enNote：常見說明換英文、@標籤保留、對不上照原文', () => {
   assert.equal(enNote('@地點 先確認「臺北車站」和「台北101」在哪'), '@地點 finding where 臺北車站 and 台北101 are');
   assert.equal(enNote('@天氣 @空品 @路況 看一下外面的狀況'), '@天氣 @空品 @路況 checking weather, air and traffic');
-  assert.equal(enNote('@行程 幫你比較幾種走法'), '@行程 comparing ways to get there');
+  assert.equal(enNote('@行程 幫您比較幾種走法'), '@行程 comparing ways to get there');
   assert.equal(enNote('@公車 307 現在到哪了'), '@公車 where bus 307 is now');
   assert.equal(enNote('@高鐵 台北到左營的班次'), '@高鐵 trains from 台北 to 左營');
   assert.equal(enNote('@股市 看一下大盤收盤'), '@股市 看一下大盤收盤', '沒有英文規則的照原文');
@@ -56,9 +56,9 @@ test('每個英文回報都能用工具的實際輸出算出來（不丟錯、�
   const P = { lat: 25.0478, lon: 121.517 };
   const ARGS = {
     find_place: { query: '台北車站' }, plan_trip: { from: '臺北車站', to: '台北101', departAt: '09:00' }, weather_now: P, weather_tomorrow: P, aqi_nearby: P, outing_advice: P,
-    youbike_nearby: P, bus_nearby_stations: P, bus_station_eta: { city: 'Taipei', stationId: 'M1000' }, bus_route_eta: { city: 'Taipei', routeName: '307' },
+    youbike_nearby: P, parking_nearby: P, bus_nearby_stations: P, bus_station_eta: { city: 'Taipei', stationId: 'M1000' }, bus_route_eta: { city: 'Taipei', routeName: '307' },
     metro_live_board: { near: '台北車站' }, thsr_timetable: { from: '台北', to: '左營' }, tra_timetable: { from: '臺北', to: '高雄' },
-    rail_fare: { system: 'THSR', from: '台北', to: '左營' }, pharmacy_search: { area: '臺北市大安區' }, ridehail_link: { to: '台北101', from: '臺北車站' }, traffic_status: { from: '臺北車站', to: '高雄車站' },
+    rail_fare: { system: 'THSR', from: '台北', to: '左營' }, pharmacy_search: { area: '臺北市大安區' }, clinic_search: { area: '臺北市中正區' }, gov_office_nearby: P, passport_waiting: {}, ridehail_link: { to: '台北101', from: '臺北車站' }, traffic_status: { from: '臺北車站', to: '高雄車站' },
     drama_picks: {}, drama_search: { query: '甜寵' }, drama_series: { id: 'demo-night-bus' },
   };
   for (const name of Object.keys(SPEAK_EN)) {

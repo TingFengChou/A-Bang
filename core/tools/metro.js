@@ -1,12 +1,12 @@
 // 工具包：transit（交通）／捷運 — 風險分級 L1
 import { z } from 'zod';
 import { defineTool, T, clip } from './define.js';
-import { distanceM, normName, UserError } from '../util.js';
+import { distanceM, normName, UserError, shown } from '../util.js';
 import { TdxError } from '../tdx-client.js';
 import { resolvePoint } from '../services/places.js';
 import { withNav, navLinks } from '../nav.js';
-import { METRO_SYSTEMS, METRO_STATUS, metroStatusText, findMetroStation } from '../services/metro.js';
-import { trainGoesWay, stationKey, TRANSFER_MIN, REGION, regionSystems, linkedSystems } from '../metro-route.js';
+import { METRO_SYSTEMS, METRO_STATUS, metroStatusText, findMetroStation, lastTrainsSay } from '../services/metro.js';
+import { trainGoesWay, stationKey, TRANSFER_MIN, REGION, regionSystems, linkedSystems, towardTrains } from '../metro-route.js';
 import { metroNetRoute } from '../services/metro-net.js';
 
 const PACK = 'transit';
@@ -15,15 +15,29 @@ const system = z.enum(Object.keys(METRO_SYSTEMS)).describe(`捷運系統：${Obj
 export const metroStations = defineTool({
   name: 'metro_stations',
   title: '捷運車站清單',
-  description: '列出某捷運系統的車站代碼、名稱與座標；每站附導航連結 nav。站名可直接給 metro_live_board 使用。',
+  description: '列出某捷運系統的車站代碼、名稱與座標；每站附導航連結 nav。站名可直接給 metro_live_board 使用。給 line（路線代碼 BL、R 或路線名「板南線」）時只列那一條線，依行駛順序。',
   pack: PACK, tier: 'L1',
-  input: { system },
-  speak: (d, a) => `${METRO_SYSTEMS[a.system]}共有 ${d.length} 個車站。`,
+  input: { system, line: z.string().max(20).optional().describe('只列這一條線（代碼 BL／R／G／O／BR／Y 或路線名，例：板南線），依行駛順序') },
+  speak: (d, a) => (a.line && d.length ? `${lineLabel(a)}共 ${d.length} 站：${d.map((x) => x.name).join('、')}。` : `${METRO_SYSTEMS[a.system]}共有 ${d.length} 個車站。`),
   async run(svc, a) {
-    const data = withNav(await svc.metro.stations(a));
-    return { data, text: clip([`${METRO_SYSTEMS[a.system]}車站 ${data.length} 個：`, data.map((s) => `${s.name}(${s.id})`).join('、')]) };
+    const all = await svc.metro.stations(a);
+    if (!a.line) {
+      const data = withNav(all);
+      return { data, text: clip([`${METRO_SYSTEMS[a.system]}車站 ${data.length} 個：`, data.map((s) => `${s.name}(${s.id})`).join('、')]) };
+    }
+    // 問「板南線有哪些站」（2026-11-29 驗證）：照路線的站序（StationOfLine），座標從車站清單補
+    const lines = await svc.metro.lines({ system: a.system });
+    const want = normName(a.line).replace(/線$/, '');
+    const L = lines.find((l) => String(l.lineId).toUpperCase() === a.line.trim().toUpperCase() || normName(l.line || '').replace(/線$/, '') === want);
+    if (!L) throw new UserError(`${METRO_SYSTEMS[a.system]}沒有「${a.line}」這條線；可以說${lines.map((l) => l.line).filter(Boolean).join('、')}。`);
+    const byId = new Map(all.flatMap((st) => (st.ids || [st.id]).map((id) => [id, st])));
+    const data = L.stations.map((x) => byId.get(x.id) || all.find((st) => st.name === x.name) || { id: x.id, ids: [x.id], name: x.name }).map((x) => (x.lat != null ? withNav([x])[0] : x)); // 沒有座標的站不給導航
+    return { data, text: clip([`${L.line} ${data.length} 站（依行駛順序）：`, data.map((s) => s.name).join('、')]) };
   },
 });
+
+const LINE_NAMES = { BL: '板南線', R: '淡水信義線', G: '松山新店線', O: '中和新蘆線', BR: '文湖線', Y: '環狀線', A: '機場線' };
+const lineLabel = (a) => (['TRTC', 'TYMC'].includes(a.system) && LINE_NAMES[a.line.trim().toUpperCase()]) || (/線$/.test(a.line) ? a.line : `${a.line}線`); // 代碼只認台北、機場捷運（高雄捷運也有 R）
 
 export const metroLiveBoard = defineTool({
   name: 'metro_live_board',
@@ -36,10 +50,11 @@ export const metroLiveBoard = defineTool({
     near: T.point('使用者現在的位置（沒說站名時用）：自動找最近的捷運站').optional(),
     line: z.string().trim().max(10).optional().describe('路線名稱或代碼（選填），例如 板南線、文湖線、BL、BR'),
     last: z.boolean().optional().describe('問末班車時給 true：多回 lastTrains（依時刻表，各線各方向今天最後一班的時間）'),
+    toward: z.string().trim().min(1).max(20).optional().describe('只看往這個方向的車（站名，例如「南港」「淡水」）；「往南港的板南線」就給 南港'),
   },
   speak: (d) => {
     if (d.source === 'frequency') return d.headway ? `${d.station}：台中捷運沒有到站時間的開放資料，現在大約${headwaySay(d.headway)}一班。` : `${d.station}：台中捷運現在不在營運時間（約 06:00～24:00）。`;
-    if (d.lastTrains) return d.lastTrains.length ? `${d.station}的末班車（時刻表）：${d.lastTrains.slice(0, 4).map((x) => `往${x.destination} ${x.time}`).join('、')}。` : `${d.station}查不到時刻表的末班車資料。`;
+    if (d.lastTrains) return d.lastTrains.length ? lastTrainsSay(d.station.replace(/站$/, ''), d.lastTrains) : `${d.station}查不到時刻表的末班車資料。`;
     const t = d.trains.find((x) => x.etaMin != null);
     const lineSay = t?.line ? `${t.line}` : '';
     // 時刻表估算的班次（北捷即時到站只有進站中）：照實說「依時刻表約」
@@ -47,7 +62,7 @@ export const metroLiveBoard = defineTool({
     if (d.nearest) {
       // 用預設地點（沒拿到位置）時不說「離你」；地點就是那一站時不重複（「臺北車站」→ 台北車站）
       const same = d.nearest.from && normName(d.nearest.from).replace(/站$/, '') === normName(d.station).replace(/站$/, '');
-      const who = !d.nearest.from ? `離你最近的是${d.station}（約 ${fmtM(d.nearest.distanceM)}）` : same ? d.station.replace(/(?<!站)$/, '站') : `離「${d.nearest.from}」最近的是${d.station}（約 ${fmtM(d.nearest.distanceM)}）`;
+      const who = !d.nearest.from ? `離您最近的是${d.station}（約 ${fmtM(d.nearest.distanceM)}）` : same ? d.station.replace(/(?<!站)$/, '站') : `離「${d.nearest.from}」最近的是${d.station}（約 ${fmtM(d.nearest.distanceM)}）`;
       return train ? `${who}：${train}。` : `${who}目前沒有即時到站資料。`;
     }
     if (!t) return `${d.station}目前沒有即時到站資料。`;
@@ -56,14 +71,18 @@ export const metroLiveBoard = defineTool({
   async run(svc, a) {
     const line = lineCode(a.line);
     const near = !a.station && a.near ? await nearestMetro(svc, await resolvePoint(svc.places, a.near), a.system, line) : null;
-    if (!a.station && !near) throw new UserError(a.near ? `你附近 3 公里內沒有${a.line ? `${a.line}的` : ''}捷運站；請告訴我站名，例如「市政府站下一班」` : '請告訴我哪一站，例如「市政府站下一班」');
+    if (!a.station && !near) throw new UserError(a.near ? `您附近 ${a.line ? '20' : '3'} 公里內沒有${a.line ? `${a.line}的` : ''}捷運站；請告訴我站名，例如「市政府站下一班」` : '請告訴我哪一站，例如「市政府站下一班」');
     // 只給站名沒給系統：在各系統的站名裡找（台北優先；有位置時找離他近的那個系統），不預設台北（「美麗島」是高雄捷運，S5）
     const sys = near ? near.system : a.system || await systemOfStation(svc, a.station, a.near ? await resolvePoint(svc.places, a.near).catch(() => null) : null);
     const raw = await svc.metro.liveBoard({ system: sys, station: near ? near.station : a.station, ...(a.last && { last: true }) });
     // 指定路線：只列這條線的車（看板其他線的車放後面不列）
     const trains = line ? raw.trains.filter((t) => (t.lineId || '').startsWith(line)) : raw.trains;
     const data = { ...raw, trains: line && trains.length ? trains : raw.trains, nav: navLinks(raw.lat, raw.lon), ...(near && { nearest: { distanceM: near.distanceM, ...(typeof a.near === 'string' && { from: a.near }) } }) };
-    const lastLines = data.lastTrains ? (data.lastTrains.length ? [`末班車（時刻表）：${data.lastTrains.map((x) => `${x.line || ''} 往 ${x.destination} ${x.time}`).join('、')}`] : ['末班車：查不到時刻表']) : [];
+    if (a.toward) { // 只看往那個方向的車（PM 第二輪：「往南港的板南線」）；對不到照原本全部列，並記下沒對到
+      const way = towardTrains(data.trains, await svc.metro.lines({ system: sys }).catch(() => []) || [], data.station, a.toward);
+      if (way) { data.trains = way; data.toward = a.toward; } else data.towardMissed = a.toward;
+    }
+    const lastLines = data.lastTrains ? (data.lastTrains.length ? [`末班車（時刻表）：${data.lastTrains.map((x) => `${x.line || ''} 往 ${x.destination} ${x.time}${x.gone ? '（今天已開走）' : ''}`).join('、')}`] : ['末班車：查不到時刻表']) : [];
     const text = data.source === 'frequency'
       ? `${METRO_SYSTEMS[data.system]} ${data.station}：${data.note}；${data.headway ? `現在約${headwaySay(data.headway)}一班` : '現在不在營運時間'}。`
       : data.trains.length
@@ -85,7 +104,7 @@ const NEAR_MAX_M = 3000;
 export async function systemOfStation(svc, station, pt = null) {
   const systems = Object.keys(METRO_SYSTEMS);
   const lists = await Promise.allSettled(systems.map((sys) => svc.metro.stations({ system: sys })));
-  if (lists.every((r) => r.status === 'rejected')) throw new TdxError(503, '捷運車站資料暫時查不到，請稍後再試');
+  if (lists.every((r) => r.status === 'rejected')) throw shown(new TdxError(503, '捷運車站資料現在連不上，這次查不到；急的話可以先看官方的捷運 App'));
   const hits = [];
   lists.forEach((r, i) => {
     if (r.status !== 'fulfilled') return;
@@ -111,7 +130,7 @@ export async function nearestMetro(svc, pt, only, line = null) {
   if (!pt) return null;
   const systems = only ? [only] : Object.keys(METRO_SYSTEMS);
   const lists = await Promise.allSettled(systems.map((sys) => svc.metro.stations({ system: sys })));
-  if (lists.every((r) => r.status === 'rejected')) throw new TdxError(503, '捷運車站資料暫時查不到，請稍後再試');
+  if (lists.every((r) => r.status === 'rejected')) throw shown(new TdxError(503, '捷運車站資料現在連不上，這次查不到；急的話可以先看官方的捷運 App'));
   let best = null;
   lists.forEach((r, i) => {
     for (const s of r.status === 'fulfilled' ? r.value : []) {
@@ -120,8 +139,10 @@ export async function nearestMetro(svc, pt, only, line = null) {
       if (!best || m < best.distanceM) best = { system: systems[i], station: s.name, distanceM: m };
     }
   });
-  return best && best.distanceM <= NEAR_MAX_M ? best : null;
+  return best && best.distanceM <= (line ? LINE_NEAR_MAX_M : NEAR_MAX_M) ? best : null;
 }
+/** 指名哪一條線（「文湖線停駛了嗎」）：那條線最近的站放寬到 20 公里（從西門問文湖線，最近的忠孝復興約 3.5 公里；2026-12-05 走查） */
+const LINE_NEAR_MAX_M = 20_000;
 
 const TIME_NOTE = `時間依站數估算（每站約 2 分、轉乘約 ${TRANSFER_MIN} 分），不含等車`;
 const TIME_NOTE_EN = `Times are estimated from the number of stops (about 2 min a stop, ${TRANSFER_MIN} min a transfer), not counting the wait`;
@@ -160,7 +181,7 @@ export const metroRoute = defineTool({
     if (REGION[A.system] !== REGION[B.system]) throw new UserError(`${A.st.name}（${METRO_SYSTEMS[A.system]}）和 ${B.st.name}（${METRO_SYSTEMS[B.system]}）在不同城市，捷運不相通；要跨縣市請用行程規劃（例如「台北到台中」）`);
     if (stationKey(A.st.name) === stationKey(B.st.name)) throw new UserError(`上車站和下車站都是${A.st.name}；請給兩個不同的站`);
     // 北部：上下車的系統＋台北捷運（三鶯線、淡海輕軌等都靠北捷轉）；南部：高雄捷運＋高雄輕軌（linkedSystems）
-    const found = await metroNetRoute(svc.metro, { from: A.st.name, to: B.st.name, systems: linkedSystems(A.system, B.system) });
+    const found = await metroNetRoute(svc.metro, { from: A.st.name, to: B.st.name, systems: linkedSystems(A.system, B.system), strict: true }); // 路網載不到：丟原本的錯（連不上），不說成路網沒有這一站
     if (!found) throw new UserError(`查不到從${A.st.name}到${B.st.name}的捷運路線（路網資料可能還沒有這一站）；可以改用行程規劃`);
     const { routes, fare, fares } = found;
     // 第一段的下一班（看板＋時刻表；台中捷運只有班距）

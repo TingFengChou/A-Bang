@@ -24,11 +24,11 @@ export default {
     main.innerHTML = `
       <form class="form" id="f">
         <div class="row">
-          <select class="field" name="from">${opts(from0)}</select>
+          <select class="field" name="from" aria-label="起站">${opts(from0)}</select>
           <button type="button" class="icon-btn" id="swap" aria-label="交換起訖站">${icons.swap}</button>
-          <select class="field" name="to">${opts(to0)}</select>
+          <select class="field" name="to" aria-label="迄站">${opts(to0)}</select>
         </div>
-        <div class="row"><input class="field" type="date" name="date" value="${today}"><button class="btn">查詢</button></div>
+        <div class="row"><input class="field" type="date" name="date" value="${today}" aria-label="日期"><button class="btn">查詢</button></div>
       </form>
       <div id="res"></div>`;
     const f = main.querySelector('#f');
@@ -42,7 +42,7 @@ export default {
       res.innerHTML = loading();
       try {
         const r = await cfg.timetable(f.from.value, f.to.value, f.date.value);
-        if (!r.trains.length) return (res.innerHTML = empty(r.transfersUnavailable ? '當日沒有直達班次；換車的走法暫時查不到，請稍後再查' : sys === 'tra' ? '當日沒有直達班次，也找不到換車的走法' : '當日沒有直達班次'));
+        if (!r.trains.length) return (res.innerHTML = empty(r.transfersUnavailable ? '當日沒有直達班次；換車的走法這次查不到（不是沒有）；可以到「問阿幫」問怎麼去' : sys === 'tra' ? '當日沒有直達班次，也找不到換車的走法' : '當日沒有直達班次'));
         const now = new Date(Date.now() + 8 * 3600e3).toISOString().slice(11, 16);
         const isToday = r.date === today;
         const nextIdx = isToday ? r.trains.findIndex((t) => t.depart >= now) : -1;

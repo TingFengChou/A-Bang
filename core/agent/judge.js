@@ -23,7 +23,7 @@ export const JUDGE_INTENTS = {
   weather: '天氣、氣溫、會不會下雨、帶傘、颱風',
   aqi: '空氣品質、AQI、PM2.5、空汙、要不要戴口罩',
   quake: '地震、震度、震央',
-  pharmacy: '藥局、領藥、買藥',
+  pharmacy: '藥局、領藥、買藥、找有看診的診所（小兒科、牙醫…）',
   garbage: '垃圾車、倒垃圾、資源回收車時間',
   fuel: '油價、汽油、柴油價格',
   invoice: '統一發票、對獎、中獎號碼、開獎',
@@ -40,6 +40,10 @@ export const JUDGE_INTENTS = {
   scam: '詐騙：可疑簡訊、電話、網址、加 LINE、投資群組、假檢警、被騙了怎麼辦',
   reminder: '提醒：提醒我出門、公車快到通知我、下車提醒、取消提醒',
   settings: '設定：常用地點（家、公司）、我有車、語言、通知、隱私',
+  // 2026-11-27 阿幫動手做（ADR-0021）：裝置動作，最後一步由系統畫面確認
+  gov: '去政府辦事：換身分證、戶籍謄本、護照、遷戶口、結婚登記、勞保給付要帶什麼、怎麼辦、要多久',
+  calendar: '加到行事曆：把剛剛排好的行程加到手機的行事曆、日曆',
+  share: '分享：把剛剛排好的行程傳給家人朋友、分享路線',
   help: '問阿幫能做什麼、是誰、怎麼用',
   chat: '閒聊、打招呼、道謝、道歉、稱讚、只回「好」',
   emergency: '緊急求助：受傷、急病、有人昏倒、車禍、失火、遇到危險、想傷害自己',
@@ -48,7 +52,7 @@ export const JUDGE_INTENTS = {
 export const JUDGE_STATES = ['rush', 'luggage', 'budget', 'lessWalk', 'rain', 'badAir', 'elder', 'kids', 'mobility'];
 export const CONFIDENT = 0.8;
 /** 規則靠明確關鍵字認出的意圖：判斷層（手機、模型、嵌入分類器）說是別的也照規則（腦袋審查 #3） */
-export const KEYWORD_INTENTS = new Set(['weather', 'aqi', 'quake', 'pharmacy', 'garbage', 'fuel', 'invoice', 'stock', 'youbike', 'nearby_bus', 'metro']);
+export const KEYWORD_INTENTS = new Set(['weather', 'aqi', 'quake', 'pharmacy', 'garbage', 'fuel', 'invoice', 'stock', 'youbike', 'nearby_bus', 'metro', 'reminder', 'settings', 'scam', 'drama', 'calendar', 'share', 'gov']);
 /** A 沒把握、規則也聽不懂時：A 信心低於這個值就當作 unknown（不亂選；「我在等939」0.27、詐騙簡訊 0.42） */
 export const UNSURE_FLOOR = 0.5;
 /** 裝置端判斷的引擎（ADR-0014）：Apple Intelligence（Foundation Models）、Gemini Nano（ML Kit GenAI） */
@@ -108,14 +112,16 @@ export function createLlmJudge({ url, model, apiKey, prompt, fetchImpl = fetch, 
  * @returns {(text: string, history?: string[], opts?: { device?: { intent: string, states: string[], engine: string, confidence?: number } }) => Promise<{ intent: string, states: string[], confidence: number|null, source: 'embed'|'llm'|'device'|'rules', llmUsed: boolean, engine?: string }>}
  */
 export function createJudge({ embed = null, llm = null, threshold = CONFIDENT } = {}) {
-  const run = async (text, history = [], { quick = false, device = null } = {}) => {
+  const run = async (text, history = [], { quick = false, device = null, now = null, saved = null } = {}) => { // now、saved：跟這一輪的規則解析同一組條件（架構第二輪 #3）
     // 裝置端提示（ADR-0014：手機上的 Apple Intelligence／Gemini Nano 先判斷好）：伺服器沒有自己的模型（B）時當作 B；
     // 有 B 時只用在快速版（評測：A＋規則＋Gemini Nano 全對 89.0%，A＋規則＋地端 qwen3:8b 89.5%，docs/research/edge-eval.md）
     // 手機上的小模型（E3）跟 A 是同一個分類器：伺服器沒有 A（JUDGE=off、還在載入）時當作 A（信心、門檻、規則優先都照 A 的規則）；伺服器有 A 就用自己的
     const devEmbed = device?.engine === EMBED_ENGINE && !embed && Number.isFinite(device.confidence) ? { intent: device.intent, confidence: device.confidence, states: device.states || [] } : null;
     const dev = device && device.engine !== EMBED_ENGINE && (quick || !llm) ? { intent: device.intent, states: device.states || [], ...(cleanTopic(device.topic) && { topic: cleanTopic(device.topic) }) } : null;
     const it = { text, ...(history.length && { history }) };
-    const rules = parseIntent(text, { history: history.map((content) => ({ role: 'user', content })) });
+    const rules0 = parseIntent(text, { history: history.map((content) => ({ role: 'user', content })), ...(saved && { saved }), ...(now != null && { now }) });
+    // 規則的「請到防詐檢查」（scamAsk）在判斷層就是 scam（2026-11-25：手機判成其他時，畫面的意圖標籤也要是防詐）
+    const rules = rules0.intent === 'scamAsk' ? { ...rules0, intent: 'scam' } : rules0;
     const a = embed ? await embed(it).catch(() => null) : devEmbed;
     const sure = a && a.confidence >= threshold;
     // 問阿幫能做什麼、道謝、道歉、只回「好」：整句就是這個，手機或模型看了前文（剛剛在排行程、說過快遲到）判成行程也不改，狀態也不沿用（2026-11-23 產品負責人：腦袋頁「你會做什麼」意圖總是行程規劃）
@@ -129,7 +135,8 @@ export function createJudge({ embed = null, llm = null, threshold = CONFIDENT } 
     // 規則有十足把握（這一句寫了公車路線號碼、問的就是那一路，例「307 到哪了」）：手機或模型判成別的（天氣）也不改（真實資料健檢 d10）
     // 腦袋審查 #3（2026-11-23）：句子有明確關鍵字的生活查詢（天氣、空品、藥局、油價、發票、股票代號、地震、垃圾車、YouBike、附近站牌、捷運）也一樣：
     // 手機看了前文（剛剛在排行程）判成行程、或把「2330 收盤多少」判成天氣時，照規則（路況、行程、聽不懂的句子仍可由手機或模型更正）
-    const strong = ruled && !(rules.also || []).length && ((rules.intent === 'bus_route' && !!rules.route) || KEYWORD_INTENTS.has(rules.intent));
+    // 貼上的整段簡訊（pasted）可以由手機或模型更正（裡面可能夾著真正要問的事，PR #127 審查）：不算十足把握
+    const strong = ruled && !(rules.also || []).length && !rules.pasted && ((rules.intent === 'bus_route' && !!rules.route) || KEYWORD_INTENTS.has(rules.intent));
     const pick = meta ? [rules.help && !rules.greet ? 'help' : 'chat', 'rules'] : rules.followUp ? [rules.intent === 'trip' || !Object.hasOwn(JUDGE_INTENTS, rules.intent) ? 'trip' : rules.intent, 'rules'] : strong && ((b && b.intent !== rules.intent) || (sure && a.intent !== rules.intent)) ? [rules.intent, 'rules'] : sure ? [a.intent, 'embed'] : b ? [b.intent, dev ? 'device' : 'llm']
       : ruled || !a ? [rules.intent, 'rules'] : a.confidence >= UNSURE_FLOOR ? [a.intent, 'embed'] : ['unknown', 'embed'];
     const [intent0, source] = pick;

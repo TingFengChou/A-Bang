@@ -86,7 +86,7 @@ html.lite-motion .ai-hero * { animation: none !important; transition: none !impo
 .ai-try-form .btn[disabled] { opacity: .6; }
 .ai-ex { flex-wrap: wrap; overflow: visible; margin-top: 10px; }
 .ai-ex .chip { min-height: 44px; white-space: normal; text-align: left; line-height: 1.4; }
-.ai-local { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); color: #0b4f49; font-size: 14px; line-height: 1.6; }
+.ai-local { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); color: var(--teal-ink); font-size: 14px; line-height: 1.6; }
 .ai-local svg { flex: none; margin-top: 2px; }
 .ai-dl { margin: 0; }
 .ai-dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); }
@@ -129,7 +129,7 @@ html.lite-motion .ai-sec { animation: none; }
 .ai-sec-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); font-size: 13px; font-weight: 700; }
 .ai-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; font-size: 12px; }
 .ai-meta span { padding: 2px 8px; border-radius: 999px; background: var(--off-soft); color: var(--off); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ai-meta .ai-by { background: var(--brand-soft); color: #0b4f49; font-weight: 600; }
+.ai-meta .ai-by { background: var(--brand-soft); color: var(--teal-ink); font-weight: 600; }
 .ai-meta .ai-netb.no { background: var(--ok-soft); color: var(--ok); }
 .ai-meta .ai-netb.yes { background: var(--warn-soft); color: var(--warn); }
 .ai-sec h4 { margin: 12px 0 6px; font-size: 14px; color: var(--muted); font-weight: 600; }
@@ -171,3 +171,24 @@ html.lite-motion .ai-sec { animation: none; }
 .ai-sources b { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
 .ai-sources span { flex: 1 1 100%; }
 .ai-ask-opts b { min-width: 7em; }
+
+/* 行動（2026-11-28，產品負責人：大腦示意圖加入 take action）：只有這一輪真的有行動才點亮（真實事件，不另外加時間）；
+   標籤用文字＋外框區分確認方式（不只靠顏色） */
+.ai-hero.act-on .ai-act rect.ai-glow { animation: ai-pop .2s ease-out 1 both; }
+.ai-hero.act-on .ai-act .ai-k { fill: #713f12; }
+.ai-hero.act-on .ai-act .ai-v { fill: #1f2a44; }
+@media (prefers-reduced-motion: reduce) { .ai-hero.act-on .ai-act rect.ai-glow { opacity: 1; } }
+html.lite-motion .ai-hero.act-on .ai-act rect.ai-glow { opacity: 1; }
+.ai-acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 15px; line-height: 1.6; }
+.ai-act-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ai-act-row:first-child { border-top: 0; }
+.ai-act-row b { min-width: 6em; }
+.ai-act-tag { font-size: 13px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.ai-act-tag.tap { color: #0f766e; background: #f0fdfa; }
+.ai-act-tag.confirm { color: #92400e; background: #fffbeb; border-style: dashed; }
+.ai-act-tag.system { color: #1e40af; background: #eff6ff; }
+.ai-act-at { color: var(--muted); }
+
+/* 深色模式（ADR-0024）：大卡片改成中性深灰（照 iPhone 深色圖示的黑底），保留淡薄荷格線與琥珀核心 */
+[data-theme="dark"] .ai-hero { background: linear-gradient(155deg, #0a0a0b 0%, #151517 55%, #1d1d20 100%); border: 1px solid #2c2c30; }
+[data-theme="dark"] .ai-act-tag.tap { color: #0b0b0c; background: #ccfbf1; }

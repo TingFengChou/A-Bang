@@ -6,17 +6,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const PORT = 18000 + Math.floor(Math.random() * 1000);
-const BASE = `http://127.0.0.1:${PORT}`;
-const EXPECTED = ['aqi_nearby', 'bus_nearby_stations', 'bus_route_eta', 'bus_search_routes', 'bus_station_eta', 'drama_picks', 'drama_search', 'drama_series', 'earthquake_recent', 'find_place', 'fuel_price', 'garbage_truck_nearby', 'intercity_bus', 'invoice_check_batch', 'invoice_lottery', 'metro_live_board', 'metro_route', 'metro_stations', 'outing_advice', 'pharmacy_search', 'plan_trip', 'rail_booking_link', 'rail_fare', 'rail_stations', 'ridehail_link', 'scam_check_message', 'scam_lookup_url', 'scam_myth_search', 'sms_sender_check', 'stock_quote', 'thsr_timetable', 'tra_timetable', 'traffic_status', 'weather_now', 'weather_tomorrow', 'youbike_nearby'];
+let BASE; // PORT=0 讓伺服器自己挑，從啟動訊息讀實際的 port（固定區間的隨機 port 可能和同時跑的測試撞到）
+const EXPECTED = ['aqi_nearby', 'bus_nearby_stations', 'bus_route_eta', 'bus_search_routes', 'bus_station_eta', 'clinic_search', 'drama_picks', 'drama_search', 'drama_series', 'earthquake_recent', 'find_place', 'fuel_price', 'garbage_truck_nearby', 'gov_office_nearby', 'gov_official_link', 'gov_service_info', 'intercity_bus', 'invoice_check_batch', 'invoice_lottery', 'metro_live_board', 'metro_route', 'metro_stations', 'outing_advice', 'parking_nearby', 'passport_waiting', 'pharmacy_search', 'plan_trip', 'rail_booking_link', 'rail_fare', 'rail_stations', 'ridehail_link', 'scam_check_message', 'scam_lookup_url', 'scam_myth_search', 'sms_sender_check', 'stock_quote', 'thsr_timetable', 'tra_timetable', 'traffic_status', 'weather_now', 'weather_tomorrow', 'workday_check', 'youbike_nearby'];
 const ARGS = { from: '台北', to: '左營', date: '2026-12-01' };
 let http;
 let out = ''; // 伺服器 stdout（結構化 log）
 
 before(async () => {
-  http = spawn(process.execPath, ['server/http.js'], { env: { ...process.env, PORT: String(PORT), DEMO_MODE: '1', RATE_LIMIT_API: '30', JUDGE: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  http = spawn(process.execPath, ['server/http.js'], { env: { ...process.env, PORT: '0', DEMO_MODE: '1', RATE_LIMIT_API: '30', JUDGE: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
-    http.stdout.on('data', (d) => { out += d; if (String(d).includes('running')) resolve(); });
+    http.stdout.on('data', (d) => { out += d; const m = /running → http:\/\/localhost:(\d+)/.exec(out); if (m && !BASE) { BASE = `http://127.0.0.1:${m[1]}`; resolve(); } });
     http.on('exit', (c) => reject(new Error(`server exited ${c}`)));
     setTimeout(() => reject(new Error('server start timeout')), 8000);
   });
@@ -60,7 +59,7 @@ test('遠端 HTTP /mcp 與 /mcp/transit', async () => {
   const names = await viaHttp(async (c) => (await c.listTools()).tools.map((t) => t.name).sort());
   assert.deepEqual(names, EXPECTED);
   const packNames = await viaHttp(async (c) => (await c.listTools()).tools.length, '/mcp/transit');
-  assert.equal(packNames, 17);
+  assert.equal(packNames, 18);
   const res = await fetch(BASE + '/mcp/nope', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 404);
   const get = await fetch(BASE + '/mcp');
@@ -113,7 +112,7 @@ test('API 文件：openapi.json、Swagger UI 頁面與資源，只開放白名�
 
 test('REST：tools 清單、參數錯誤、方法錯誤', async () => {
   const list = await (await fetch(BASE + '/api/v1/tools')).json();
-  assert.equal(list.data.length, 36);
+  assert.equal(list.data.length, 43);
   assert.ok(list.data.every((t) => t.pack && t.tier && t.inputSchema));
   const bad = await fetch(BASE + '/api/v1/tools/youbike_nearby', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lat: 'x' }) });
   assert.equal(bad.status, 400);
@@ -155,4 +154,19 @@ test('限流：超過上限回 429 與 Retry-After', async () => {
   for (let i = 0; i < 40; i++) { last = await fetch(BASE + '/api/v1/status'); if (last.status === 429) break; }
   assert.equal(last.status, 429);
   assert.ok(Number(last.headers.get('retry-after')) > 0);
+});
+
+test('安全標頭與壞網址（架構第二輪 #6）：nosniff、referrer-policy；網頁不給別人嵌入；「/%E0」回 400 不寫 error log', async () => {
+  const page = await fetch(`${BASE}/`);
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(page.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.match(page.headers.get('content-security-policy') || '', /frame-ancestors 'self'/);
+  const api = await fetch(`${BASE}/api/v1/tools`);
+  assert.equal(api.headers.get('x-content-type-options'), 'nosniff');
+  const js = await fetch(`${BASE}/js/app.js`);
+  assert.equal(js.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(js.headers.get('content-security-policy'), null, '只有網頁帶 frame-ancestors');
+  const bad = await fetch(`${BASE}/%E0`);
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /網址格式不對/);
 });

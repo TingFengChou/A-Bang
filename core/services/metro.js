@@ -5,6 +5,8 @@ import { UserError, normName, zh, enField, arr, odataStr as q, nowTW, toMin } fr
 import { metroLineColor } from '../metro-colors.js';
 import { isNationalHoliday, twDate } from '../holidays.js';
 import { cacheOf, rawOpts, nonEmpty, STATIC_TTL } from './tdx-cache.js';
+/** 凌晨收班時段（台灣時間分鐘）：01:30～05:00 全台捷運都沒營運，看板的舊列不採用 */
+export const QUIET_FROM = 90, QUIET_TO = 300;
 
 /** 支援的捷運系統（TDX Operator 代碼） */
 export const METRO_SYSTEMS = {
@@ -206,6 +208,7 @@ export function lastFromTimetable(table, now = Date.now()) {
   const lane = (r) => `${r.lineId}|${r.direction}|${r.destId || r.dest}`;
   const marked = new Set((table || []).filter((r) => r.holiday === true).map(lane));
   const runs = (row) => (marked.has(lane(row)) && isNationalHoliday(ymd) ? row.holiday === true : !!row.days?.[wd]);
+  const cur = toMin(hhmm) + (early ? 24 * 60 : 0); // 同一個營運日的分鐘數（凌晨接在前一天 24:00 後面）
   const best = new Map();
   for (const row of table || []) {
     if (!runs(row)) continue;
@@ -213,12 +216,27 @@ export function lastFromTimetable(table, now = Date.now()) {
       let m = toMin(t);
       if (m < AFTER_MIDNIGHT) m += 24 * 60;
       const k = `${row.lineId}|${row.destId || row.dest}`;
-      if (!best.has(k) || m > best.get(k).m) best.set(k, { m, lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), time: t.length === 4 ? `0${t}` : t });
+      if (!best.has(k) || m > best.get(k).m) best.set(k, { m, dir: row.direction, lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), time: t.length === 4 ? `0${t}` : t });
     }
   }
-  return [...best.values()].sort((a, b) => a.m - b.m).map(({ m: _m, ...x }) => x);
+  // 區間車（「往昆陽 19:39」）不是那個方向的末班：同一條線同一個方向，比最晚一班早 60 分鐘以上的終點不列（2026-12-05 上線前走查）。
+  // 分支線（淡水／新北投、新店／小碧潭、迴龍／蘆洲）的末班差不到 60 分鐘，兩個都留（審查：只留最晚一班會漏掉另一個分支）
+  const latest = new Map();
+  for (const x of best.values()) if (x.dir != null) { const k = `${x.lineId}|${x.dir}`; latest.set(k, Math.max(latest.get(k) ?? -1, x.m)); }
+  const SHORT_TURN_MIN = 60;
+  return [...best.values()].filter((x) => x.dir == null || x.m >= latest.get(`${x.lineId}|${x.dir}`) - SHORT_TURN_MIN)
+    .sort((a, b) => a.m - b.m).map(({ m, dir: _d, ...x }) => ({ ...x, ...(m < cur && { gone: true }) })); // gone：今天這一班已經開走
 }
 
+/** 末班車一句：還沒開走的先列；都開走了就照實說（半夜問「末班捷運幾點」，2026-12-05 上線前走查） */
+export function lastTrainsSay(station, list) {
+  const name = (x) => `${x.line || ''}往${x.destination} ${x.time}`;
+  const st = `${String(station || '').replace(/站$/, '')}站`; // 「台北車站」不寫成「台北車站站」
+  const left = list.filter((x) => !x.gone);
+  if (!left.length) return `${st}今天的末班車都開走了（最晚一班是${name(list.at(-1))}，依時刻表）；現在要出門可以叫車。`;
+  const gone = list.length - left.length;
+  return `${st}的末班車（依時刻表）：${left.slice(0, 4).map(name).join('、')}${gone ? `；另外 ${gone} 個方向今天的末班已經開走` : ''}。`;
+}
 /**
  * 依時刻表估各線各方向下一班（每個「路線＋終點」取最近的一班，60 分鐘內）。
  * 國定假日（台灣時間，core/holidays.js 內建清單）：這條線這個方向、這個終點的資料有 ServiceDay.NationalHolidays 時用標了國定假日的班表；資料沒標就照星期幾。
@@ -244,7 +262,7 @@ export function upcomingFromTimetable(table, now = Date.now(), windowMin = TIMET
         const eta = m - ref;
         if (eta < 0 || eta > windowMin) continue;
         const k = `${row.lineId}|${row.destId || row.dest}|${row.direction ?? ''}`; // 環狀線兩個方向終點相同（高雄輕軌）：方向也要分開
-        if (!best.has(k) || eta < best.get(k).etaMin) best.set(k, { lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), ...(row.direction != null && { direction: row.direction }), etaMin: eta });
+        if (!best.has(k) || eta < best.get(k).etaMin) best.set(k, { lineId: row.lineId, destination: row.dest, ...(row.destEn && { destinationEn: row.destEn }), ...(row.direction != null && { direction: row.direction }), etaMin: eta, at: t.length === 4 ? `0${t}` : t }); // at：時刻表上的時間（半夜說首班幾點用，不從 etaMin 回推）
       }
     }
   }
@@ -348,7 +366,9 @@ export function createMetroServices(tdx, { now = () => tdx.now?.() ?? Date.now()
           if (e?.status === 400 || e?.status === 404) noBoard.set(op, { until: now() + NO_BOARD_MS, err: e });
           return null;
         });
-      const list = board ? arr(board.data, 'LiveBoards').filter((r) => ids.has(String(r.StationID))) : [];
+      // 凌晨收班時段（01:30～05:00，全台捷運都沒營運）：看板常留著「0 分、進站中」的舊列（2026-11-30 03:23 高雄捷運美麗島四個方向都是 0 分）→ 不用看板，照時刻表說首班車
+      const quiet = (() => { const m = toMin(nowTW(now()).hhmm); return m >= QUIET_FROM && m < QUIET_TO; })();
+      const list = board && !quiet ? arr(board.data, 'LiveBoards').filter((r) => ids.has(String(r.StationID))) : [];
       const live = list.map((r) => {
         const ageMin = Math.max(0, Math.floor((now() - board.at) / 60000)); // 舊資料（最多 60 秒）扣掉經過的分鐘
         const est = Number.isFinite(r.EstimateTime) ? (BOARD_IN_SECONDS.has(op) ? Math.floor(r.EstimateTime / 60) : r.EstimateTime) : null;
@@ -370,13 +390,13 @@ export function createMetroServices(tdx, { now = () => tdx.now?.() ?? Date.now()
       if (Array.isArray(table)) {
         // 看板列沒有時間（新北捷運看板常這樣，只有「往某站」）不算涵蓋：這個方向用時刻表估
         const covered = new Set(live.filter((t) => t.etaMin != null).map((t) => `${t.lineId}|${normName(t.destination)}`));
-        planned = upcomingFromTimetable(table, now())
+        planned = upcomingFromTimetable(table, now(), quiet ? 6 * 60 : undefined) // 收班時段：往後看到首班車
           .map((t) => ({
             line: lineName(op, t.lineId), ...(LINE_EN_OK.has(op) && LINE_NAME_EN[t.lineId] && { lineEn: LINE_NAME_EN[t.lineId] }),
             lineId: t.lineId,
             ...(metroLineColor(op, t.lineId) && { lineColor: metroLineColor(op, t.lineId) }),
             ...loopDest(t.destination, t.destinationEn, LOOP_TIMETABLE_DIR[op]?.[t.direction]),
-            etaMin: t.etaMin, status: 'scheduled', scheduled: true,
+            etaMin: t.etaMin, status: 'scheduled', scheduled: true, at: t.at,
           }))
           .filter((t) => !covered.has(`${t.lineId}|${normName(t.destination)}`)); // 比對加了方向之後的終點（環狀線）
       }

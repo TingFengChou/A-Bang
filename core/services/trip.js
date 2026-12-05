@@ -12,6 +12,7 @@ import { linkedSystems, stationKey } from '../metro-route.js';
 import { currentFallback, fellBack } from '../metrics.js';
 import { railDepMin } from '../rail-journeys.js';
 import { traTrips } from './rail-trips.js';
+import { hourlyFare } from './parking.js';
 import { consideredOf, missingModes, singleNote, nightOf, limitedOf, AIR_MAX_M, BAD_AIR_AQI, RAIN_SOON_POP } from './trip-considered.js';
 
 export { AIR_MAX_M, BAD_AIR_AQI, RAIN_SOON_POP };
@@ -24,6 +25,8 @@ export const LIMITS = {
   railMinM: 30000,       // 高鐵：直線 > 30 公里
   traMinM: 0,            // 台鐵：不限距離（2026-11-22 產品負責人：時間久、麻煩的自然分數低，沒列出來會以為沒查）
   railAccessMaxM: 25000, // 起訖點到車站最遠 25 公里
+  // 長途、目的地 25 公里內沒有車站（墾丁、日月潭、阿里山）：坐到離目的地最近的車站，再轉客運或叫車（估算；2026-12-05 走查：原本只剩叫車 352 公里）
+  railFarMinM: 80000, railFarEgressMaxM: 120000, railFarEgressShare: 0.4,
   intercityMinM: 15000,
 };
 // ── 估算用常數（estimated 方案的依據） ──
@@ -39,6 +42,9 @@ export const EST = {
   // 自行開車（2026-11-22 產品負責人「交通方式還有應該是自行開車」）：油錢＝道路公里 × 每公里油耗 × 油價（約 2.6 元／公里，⚠️ 依車型不同）；
   // 停車：找車位約 5 分、停好走到目的地約 3 分；停車費約每小時 40 元（台北市路外停車場常見，⚠️ 以現場公告為準），最少 1 小時
   driveFuelTwdPerKm: 2.6, driveParkFindMin: 5, driveParkWalkMin: 3, driveParkTwdPerHour: 40,
+  // 騎機車（2026-11-29 Austin「機車停車位也要有」的延伸）：市區約 25 km/h、出了市區約 40 km/h（不能上國道）；油錢約每公里 0.8 元（約 40 公里一公升）；
+  // 停車：有機車格的停車場照收費說明（多半計次 10～30 元），沒有就估 20 元；路邊機車格找位約 2 分
+  scooterCityKmh: 25, scooterRoadKmh: 40, scooterCityKm: 15, scooterFuelTwdPerKm: 0.8, scooterParkTwd: 20, scooterParkFindMin: 2, scooterParkWalkMin: 2, scooterMaxKm: 80,
   // 客運票價缺資料時（保守估算，ADR-0010 2026-11-22）：起跳 70 元＋道路公里 × 1.2 元（⚠️ 以業者公告為準）。
   // 原本道路公里 × 1.3 元把台北車站→機場的 1819（實際約 140 元）估成 50 元，便宜的假象讓它贏了機場捷運；
   // 起跳價對齊實際的短程國道客運（台北→機場約 140、台北→台中約 260～300、台北→高雄約 450～590）
@@ -52,6 +58,18 @@ export const bikeFare = (min) => (min <= 30 ? 5 : 5 + Math.ceil((min - 30) / 30)
 
 const roadKm = (m) => (m / 1000) * EST.roadFactor;
 /** 開車（叫車、自己開車）的車程分鐘（不含塞車延誤）：km＝道路公里 */
+/** 騎機車的時間（不能上國道：出了市區也只有約 40 km/h） */
+export function scooterMinutes(km) {
+  const city = Math.min(km, EST.scooterCityKm), road = Math.max(0, km - EST.scooterCityKm);
+  return Math.max(1, Math.round((city / EST.scooterCityKmh + road / EST.scooterRoadKmh) * 60));
+}
+/** 機車的停車費：「機車收費20元/次」→ 20、「30元/時」→ 30（停 1 小時）、免費 → 0；讀不出來回 null */
+export function scooterFare(fare) {
+  const s = String(fare || '').replace(/\s+/g, '');
+  if (/免費/.test(s) && !/\d+元/.test(s)) return 0;
+  const n = Number(/(\d{1,3})元/.exec(s)?.[1]);
+  return Number.isFinite(n) && n >= 0 && n <= 300 ? n : null;
+}
 export function carMinutes(km) {
   if (km < 15) return Math.round((km / EST.carCityKmh) * 60);
   const near = Math.min(km, EST.carFreewayFromKm), far = Math.max(0, km - EST.carFreewayFromKm);
@@ -71,8 +89,8 @@ const LIMIT_WHAT = {
 };
 export const limitSkip = (role) => ({
   role, fallback: 'tdx-limit',
-  why: `TDX 額度用完，這次查不到${LIMIT_WHAT[role][0]}（稍後再問一次）`,
-  whyEn: `TDX quota used up; couldn't get ${LIMIT_WHAT[role][1]} this time (try again shortly)`,
+  why: `TDX 額度用完，這次查不到${LIMIT_WHAT[role][0]}（額度每分鐘重算，約一分鐘後再問）`,
+  whyEn: `TDX quota used up; couldn't get ${LIMIT_WHAT[role][1]} this time (the quota resets every minute)`,
 });
 /** 這次 plan_trip 某個服務方法（bus.directTrips…）在真實模式下改用了示範資料 */
 const demoOf = (svc, ...keys) => svc.mode === 'live' && keys.some((k) => fellBack(k));
@@ -116,13 +134,24 @@ function findStationPoint(system, name) {
 }
 
 /** 離某點最近（且在上限內）的車站 */
-function nearestStation(stations, p) {
+function nearestStation(stations, p, max = LIMITS.railAccessMaxM) {
   let best = null;
   for (const s of stations) {
     const d = distanceM(p.lat, p.lon, s.lat, s.lon);
-    if (d <= LIMITS.railAccessMaxM && (!best || d < best.d)) best = { ...s, d };
+    if (d <= max && (!best || d < best.d)) best = { ...s, d };
   }
   return best;
+}
+/** 長途時離目的地最近的車站（可以比 25 公里遠，但不超過 railFarEgressMaxM、也不超過全程的四成） */
+function farStation(stations, to, straight) {
+  if (straight < LIMITS.railFarMinM) return null;
+  return nearestStation(stations, to, Math.min(LIMITS.railFarEgressMaxM, straight * LIMITS.railFarEgressShare));
+}
+/** 出站後離目的地很遠：轉客運或叫車（車程照開車估、等車 15 分；費用照客運估算，以業者公告為準） */
+function farAccess(fromP, toP, d) {
+  const m = carMinutes(roadKm(d)) + 15;
+  const km = Math.round(roadKm(d));
+  return { minutes: m, walkMin: 3, cost: intercityFareEst(d), estimated: true, far: true, leg: leg('transit', fromP, toP, m, [`轉客運或叫車約 ${km} 公里、${m} 分（估算）`, `Bus or taxi about ${km} km, ${m} min (est.)`], 'transit') };
 }
 
 /** 到車站／離開車站：1.2 公里內走路，否則市區轉乘（估算） */
@@ -443,6 +472,35 @@ const TRANSFER_PENALTY = 5;
 /** 挑上下車站時，估算的接駁（公車／YouBike 到捷運站）每段多算幾分（不確定性） */
 const FEEDER_DOUBT_MIN = 10;
 
+/** 高鐵／台鐵進出站接的捷運比原本估算慢超過這麼多分就不用（已存路網不完整時會繞遠路） */
+export const RAIL_METRO_SLACK = 15;
+/**
+ * 高鐵／台鐵進出站接一段真實捷運（P1-3(b)，2026-11-28 Antigravity 第五輪）：車站離起點或目的地超過步行距離時，
+ * 兩端 1.2 公里內都有捷運站、已存的路網找得到路線，就用真實捷運（坐哪條線、往哪、幾站、在哪轉）取代「市區公車／捷運約 N 分（估算）」。
+ * 站表與捷運方案同一次規劃已經抓過（快取），路網與票價只用已存的：不多花 TDX 額度。找不到就回 null（照舊估算）。
+ * @param {{ lat: number, lon: number, name?: string }} fromP @param {{ lat: number, lon: number, name?: string }} toP
+ * @param {{ date: string, minute: number }} [at] 開始坐捷運的大約時刻（營運時間判斷）
+ * @param {number} [estMin] 原本估算的接駁分鐘：接上的捷運比它慢超過 RAIL_METRO_SLACK 分就不用（已存路網不完整時會繞遠路）
+ * @returns {Promise<null | { minutes, walkMin, cost, estimated: false, metro: true, legs: object[], note: string }>}
+ */
+async function railMetroAccess(svc, fromP, toP, at, estMin = Infinity) {
+  if (!svc.metro) return null;
+  const systems = Object.keys(METRO_LINE_NAME).filter((sys) => nearMetroArea(sys, fromP) || nearMetroArea(sys, toP));
+  if (!systems.length) return null;
+  const lists = await Promise.allSettled(systems.map((sys) => svc.metro.stations({ system: sys })));
+  if (demoOf(svc, 'metro.stations')) return null; // 示範的車站清單不完整：不拿來接
+  const all = lists.flatMap((r, i) => (r.status === 'fulfilled' ? r.value : []).filter((x) => Number.isFinite(x.lat)).map((x) => ({ ...x, sys: systems[i] })));
+  const near = (p) => all.map((x) => ({ ...x, m: distanceM(p.lat, p.lon, x.lat, x.lon) })).filter((x) => x.m <= METRO_WALK_M).sort((a, b) => a.m - b.m)[0] || null;
+  const oSt = near(fromP), dSt = near(toP);
+  if (!oSt || !dSt || stationKey(oSt.name) === stationKey(dSt.name)) return null;
+  const k = stationKey;
+  const pointOf = (name, sys) => all.find((x) => x.sys === sys && k(x.name) === k(name)) || all.find((x) => k(x.name) === k(name)) || null;
+  const opt = await networkMetroOption(svc, fromP, toP, distanceM(fromP.lat, fromP.lon, toP.lat, toP.lon), { oSt, dSt, a1: metroAccess(fromP, oSt, oSt.m, true), a2: metroAccess(dSt, toP, dSt.m, false), depart: at, pointOf });
+  if (!opt || opt.minutes > estMin + RAIL_METRO_SLACK) return null;
+  // 接上的是真實路網（不是估算的接駁）：estimated false；時間依站數估在 note 說
+  return { minutes: opt.minutes, walkMin: opt.walkMin, cost: opt.cost, estimated: false, metro: true, legs: opt.legs, note: `轉捷運（${opt.metro.lines}：${opt.metro.from} → ${opt.metro.to}）依各線車站順序規劃，時間依站數估算` };
+}
+
 async function metroOption(svc, from, to, straight, depart) {
   if (straight < 1500 || straight > 60000) return null; // 太近、太遠（missingModes 說明）
   if (!svc.metro) return { none: { kind: 'none', why: '查不到捷運資料', whyEn: 'No MRT data' } };
@@ -508,6 +566,8 @@ async function metroOption(svc, from, to, straight, depart) {
   }
   // 沒列入也要說原因（深夜 00:10 問 101 沒有捷運，使用者以為是 bug）；哪一端沒有、最近的站多遠，照實說（metroNone）
   // 沒有捷運的地方（起訖 10 公里內都沒有捷運站）：kind 'na'，不列入 missing（不要每趟都說「捷運沒列入」）
+  // 有系統的車站清單沒查到（上游壞掉）：找不到站不等於沒有捷運，照實說（P0-2 B 降級盤點）
+  if (!best && lists.some((r) => r.status === 'rejected')) return { skip: { role: 'metro', unavailable: true, why: '有些捷運系統的車站資料這次連不上，沒辦法確認附近有沒有捷運；可以看其他方案，或用官方捷運 App 查', whyEn: "Couldn't reach some MRT station data, so I can't tell whether there's an MRT option nearby; check the other options or an official MRT app" } };
   if (!best) return { none: same && !cross ? { kind: 'near', why: '起點和目的地最近的捷運站是同一站', whyEn: 'Same MRT station at both ends' } : nearest > METRO_NA_M ? { kind: 'na', why: '這一帶沒有捷運', whyEn: 'No MRT in this area' } : metroNone(nearFrom, nearTo, closeFrom, closeTo) };
   const { sys, list, o, d } = best;
   const walkBoth = o.m <= METRO_WALK_M && d.m <= METRO_WALK_M;
@@ -572,7 +632,7 @@ async function busOption(svc, from, to, straight, risk, depart, { aheadMin = 0, 
   if (!live && night) return { skip: busNightClosed(false, later) };
   const raw0 = await svc.bus.directTrips({ from, to });
   // 晚一點出發：今天沒營運（4）只在同一天還算數；其餘狀態與到站時間都不套用（到站時間不明，依出發時才看站牌）
-  const raw = later ? Object.assign(raw0.map((t) => ({ ...t, board: { ...t.board, etaSec: null, status: t.board?.status === 4 && sameDay ? 4 : null } })), { limited: raw0.limited }) : raw0;
+  const raw = later ? Object.assign(raw0.map((t) => ({ ...t, board: { ...t.board, etaSec: null, status: t.board?.status === 4 && sameDay ? 4 : null } })), { limited: raw0.limited, failed: raw0.failed }) : raw0;
   // svc.busOff：agent 選了公車後盯上車站，發現這條路線其實不會來（run.js execTools）→ 重排時照盯到的狀態排除（晚一點出發不盯，也不套用）
   const off = new Map((later ? [] : svc.busOff || []).filter((x) => BUS_OFF[x.status]).map((x) => [x.routeName, x.status]));
   const all = raw.map((t) => (off.has(t.routeName) ? { ...t, board: { ...t.board, status: off.get(t.routeName), etaSec: null } } : t));
@@ -592,6 +652,8 @@ async function busOption(svc, from, to, straight, risk, depart, { aheadMin = 0, 
   }
   // TDX 額度用完：有些路線的到站資料查不到（directTrips 內部 routeEta 429），照實說，不說成「查不到直達公車」
   if (!list.length && raw.limited) return { skip: limitSkip('bus') };
+  // 上游壞掉：查不到不等於沒有直達車（Antigravity 第四輪的改寫範例）
+  if (!list.length && raw.failed) return { skip: { role: 'bus', unavailable: true, why: '公車系統這次連不上，沒辦法確認有沒有直達車；可以看其他方案，或用官方公車 App 查', whyEn: "Couldn't reach the bus system, so I can't tell whether there's a direct bus; check the other options or an official bus app" } };
   const opts = list.map((t) => {
     const w1 = walkMinutes(t.walkFromM), w2 = walkMinutes(t.walkToM);
     // 走到站牌前車子就來了 → 等下一班（不知道下一班時間，以 10 分估）
@@ -637,28 +699,38 @@ async function railOption(svc, system, from, to, straight, depart) {
   const stations = (await (system === 'THSR' ? svc.rail.thsrStations() : svc.rail.traStations()))
     .map((s) => railPoint(system, s)).filter(Boolean);
   if (demoOf(svc, `rail.${role}Stations`)) return { skip: limitSkip(role) }; // 示範的車站清單：不拿來挑站（也省下查時刻表的額度）
-  const o = nearestStation(stations, from), d = nearestStation(stations, to);
+  const o = nearestStation(stations, from) || farStation(stations, from, straight), d = nearestStation(stations, to) || farStation(stations, to, straight); // 回程（從墾丁回台北）起點那一端也一樣
+  const farIn = Boolean(o && o.d > LIMITS.railAccessMaxM), far = Boolean(d && d.d > LIMITS.railAccessMaxM);
   if (!o || !d) return { none: { kind: 'none', why: `起點或目的地 ${LIMITS.railAccessMaxM / 1000} 公里內沒有車站`, whyEn: `No station within ${LIMITS.railAccessMaxM / 1000} km of the start or destination` } };
   if (normName(o.name) === normName(d.name)) return { none: { kind: 'near', why: '起點和目的地最近的車站是同一站', whyEn: 'Same station at both ends' } };
-  const a1 = access(from, o, o.d), a2 = access(d, to, d.d);
+  // 高鐵不順路（「西門去九份」：台北坐一站到南港、再走 20 公里）：到站與出站的直線加起來比這段路的六成還遠就不列（台鐵市區短程在下面另外估）（2026-12-05 走查）
+  if (system === 'THSR' && o.d + d.d >= straight * 0.6) return { none: { kind: 'none', why: '高鐵站離起點或目的地太遠，坐高鐵不順路', whyEn: 'The HSR stations are too far from the start or destination to help' } };
+  const a1 = farIn ? farAccess(from, o, o.d) : access(from, o, o.d);
+  let a2 = far ? farAccess(d, to, d.d) : access(d, to, d.d);
   // 台鐵市區短程（8 公里內）或車站不順路（到站的路加起來比這段路的六成還遠）：照樣列出讓分數決定，但不查時刻表（省 TDX 額度），時間與票價估算
   if (system === 'TRA' && straight < LIMITS.railMinM && (straight < TRA_EST.queryMinM || o.d + d.d >= straight * 0.6)) {
     if (!traEstRunning(depart.minute + a1.minutes)) return { none: { kind: 'noService', why: `這個時間台鐵沒有車（約 ${toHHMM(TRA_EST.open)}～${toHHMM(TRA_EST.close)} 有車）`, whyEn: `No trains at this hour (about ${toHHMM(TRA_EST.open)}–${toHHMM(TRA_EST.close)})` } };
     return traEstOption(o, d, a1, a2);
   }
+  // 進站：車站走不到時試著接真實捷運（P1-3(b)）；接不上照舊估算
+  const in1 = o.d > EST.stationWalkM && !farIn ? await railMetroAccess(svc, from, o, depart, a1.minutes).catch(() => null) : null;
+  const b1 = in1 || a1;
   // 台鐵含要換車的走法（支線小站沒有直達車；core/services/rail-trips.js）
   const tt = system === 'THSR' ? await svc.rail.thsrTimetable({ from: o.name, to: d.name, date: depart.date }) : await traTrips(svc, { from: o.name, to: d.name, date: depart.date });
   if (demoOf(svc, `rail.${role}Timetable`)) return { skip: limitSkip(role) }; // 示範的班次不推
-  const ready = depart.minute + a1.minutes;
+  const ready = depart.minute + b1.minutes;
   // 過午夜的末班車（班表上 00:09、00:18）是前一天發的車：算成 24:09，深夜出發才看得到（2026-11-23 交通健檢）
   const depMin = (t) => railDepMin(t.depart);
   // 趕得上的班次裡最早到的（同時到：換車少的、晚開的）；原本取最早開的，慢車先開時會選到比較晚到的那班
   const arrMin = (t) => depMin(t) + t.minutes;
   const train = (tt.trains || []).filter((t) => depMin(t) >= ready)
     .sort((x, y) => arrMin(x) - arrMin(y) || (x.transfers || 0) - (y.transfers || 0) || depMin(y) - depMin(x))[0];
-  if (!train && tt.transfersUnavailable && !tt.trains?.length) return { none: { kind: 'none', why: '沒有直達車，換車的班次暫時查不到（稍後再問一次）', whyEn: "No direct train, and trips with a change of train can't be checked right now" } };
+  if (!train && tt.transfersUnavailable && !tt.trains?.length) return { none: { kind: 'none', why: '沒有直達車，換車的班次這次查不到（不是沒有車）', whyEn: "No direct train, and trips with a change of train can't be checked right now" } };
   if (!train) return { none: { kind: 'noService', why: '查不到趕得上的班次', whyEn: 'No train you can still catch today' } };
   const dep = depMin(train);
+  // 出站：目的地走不到時試著接真實捷運（從列車抵達的時刻起算營運時間）
+  const out2 = d.d > EST.stationWalkM && !far ? await railMetroAccess(svc, d, to, { date: depart.date, minute: dep + train.minutes }, a2.minutes).catch(() => null) : null;
+  if (out2) a2 = out2;
   const fares = await (system === 'THSR' ? svc.rail.thsrFare : svc.rail.traFare)({ from: o.name, to: d.name }).then((f) => (demoOf(svc, `rail.${role}Fare`) ? [] : f.fares)).catch(() => []); // 示範的票價不用：照「票價暫時查不到」
   const fareType = train.fareType || train.type; // 換車：取最高等那段的車種（rail-trips.js fareTypeOf）
   const fare = fares.find((f) => f.adultOneWay && (!fareType || !f.trainType || f.trainType === fareType)) || fares.find((f) => f.adultOneWay);
@@ -667,25 +739,30 @@ async function railOption(svc, system, from, to, straight, depart) {
   // 班次制：等太久就晚點出門，等車最多算 maxIdleWaitMin；抵達以實際班次計算
   const realWait = dep - ready;
   const wait = Math.min(realWait, EST.maxIdleWaitMin);
-  const label = system === 'THSR' ? '高鐵' : train.via?.length ? `台鐵（${train.via.join('、')}換車）` : `台鐵${train.type || ''}`;
+  const label0 = system === 'THSR' ? '高鐵' : train.via?.length ? `台鐵（${train.via.join('、')}換車）` : `台鐵${train.type || ''}`;
+  const label = farIn ? `客運或叫車＋${label0}` : far ? `${label0}＋轉客運或叫車` : label0;
   const lw = longWaitOf(realWait, wait, train.depart);
+  const legsOf = (a) => a.legs || [a.leg];
   return {
     id: system.toLowerCase(), role: system.toLowerCase(), name: label,
-    minutes: a1.minutes + wait + train.minutes + a2.minutes, waitMin: wait, walkMin: a1.walkMin + a2.walkMin,
+    minutes: b1.minutes + wait + train.minutes + a2.minutes, waitMin: wait, walkMin: b1.walkMin + a2.walkMin,
     arriveMin: dep + train.minutes + a2.minutes,
-    cost: (fare?.price ?? estFare) + a1.cost + a2.cost, exposure: 0.1, effort: 0.3, delayRisk: 0,
-    legs: [a1.leg, ...(train.legs?.length ? transferLegsOf(train, stations, o, d) : [leg(system.toLowerCase(), o, d, train.minutes, [`${label} ${train.trainNo} 次 ${train.depart} 開、${train.arrive} 到`, `${system === 'THSR' ? 'THSR' : 'Train'} ${train.trainNo}, departs ${train.depart}, arrives ${train.arrive}`], 'transit')]), a2.leg],
-    notes: [...(lw ? [lw.note] : []), ...(train.via?.length ? [`要在${train.via.join('、')}換車（依台鐵定期時刻表推算，以當天公告為準）`] : []), fare ? `${fare.trainType || fare.cabin || ''}成人單程 ${fare.price} 元` : `票價暫時查不到，約 ${estFare} 元（依距離估，以${system === 'THSR' ? '高鐵' : '台鐵'}公告為準）`],
+    cost: (fare?.price ?? estFare) + b1.cost + a2.cost, exposure: 0.1, effort: (b1.metro || a2.metro) ? 0.35 : 0.3, delayRisk: 0,
+    legs: [...legsOf(b1), ...(train.legs?.length ? transferLegsOf(train, stations, o, d) : [leg(system.toLowerCase(), o, d, train.minutes, [`${label0} ${train.trainNo} 次 ${train.depart} 開、${train.arrive} 到`, `${system === 'THSR' ? 'THSR' : 'Train'} ${train.trainNo}, departs ${train.depart}, arrives ${train.arrive}`], 'transit')]), ...legsOf(a2)],
+    notes: [...(lw ? [lw.note] : []), ...(farIn ? [`${o.name}站離起點約 ${Math.round(roadKm(o.d))} 公里，要先坐客運或叫車到車站（時間、費用約 ${a1.cost} 元是估算，班次看業者公告）`] : []), ...(far ? [`${d.name}站離目的地約 ${Math.round(roadKm(d.d))} 公里，出站後要轉客運或叫車（時間、費用約 ${a2.cost} 元是估算，班次看業者公告）`] : []), ...[b1, a2].filter((a) => a.metro).map((a) => a.note), ...(train.via?.length ? [`要在${train.via.join('、')}換車（依台鐵定期時刻表推算，以當天公告為準）`] : []), fare ? `${fare.trainType || fare.cabin || ''}成人單程 ${fare.price} 元` : `票價暫時查不到，約 ${estFare} 元（依距離估，以${system === 'THSR' ? '高鐵' : '台鐵'}公告為準）`],
     ...(train.via?.length && { rail: { transfers: train.transfers, via: train.via } }),
+    ...(far && { farEgress: { station: d.name, km: Math.round(roadKm(d.d)) } }), // 出站後轉客運或叫車（下一步照這個說）
+    ...(farIn && { farAccess: { station: o.name, km: Math.round(roadKm(o.d)) } }), // 先坐客運或叫車到車站
     ...(lw && { longWait: lw.longWait }),
     // 訂票：直達訂整段；換車時訂第一段（區間車那段不用訂位，卡片照樣可開訂票頁）
     train: train.legs?.length
       ? { trainNo: train.legs[0].trainNo, depart: train.legs[0].depart, arrive: train.legs[0].arrive, from: train.legs[0].from, to: train.legs[0].to, date: depart.date }
       : { trainNo: train.trainNo, depart: train.depart, arrive: train.arrive, from: o.name, to: d.name, date: depart.date },
-    leaveAt: toHHMM(dep - a1.minutes - wait), // 出門時間＝發車 − 到站 − 等車（卡片「提醒我出門」）
-    ...((a1.estimated || a2.estimated || !fare) && { estimated: true }),
+    leaveAt: toHHMM(dep - b1.minutes - wait), // 出門時間＝發車 − 到站 − 等車（卡片「提醒我出門」）
+    ...((b1.estimated || a2.estimated || !fare) && { estimated: true }),
+    ...((b1.metro || a2.metro) && { railMetro: { in: Boolean(b1.metro), out: Boolean(a2.metro) } }), // 進出站接了真實捷運（驗收分開記：命中路網或退回估算）
     // 票價查不到（估的）：決策時保守看（core/decide.js UNCERTAIN）。到站、離站的市區轉乘時間是規則估算（每一種跨城方式都有），不另外扣
-    ...(!fare && { est: { cost: true } }),
+    ...((!fare || far || farIn) && { est: { ...(!fare && { cost: true }), ...((far || farIn) && { minutes: (far ? a2.minutes : 0) + (farIn ? a1.minutes : 0), cost: true }) } }), // 轉客運或叫車那段是估的：決策時保守看
   };
 }
 
@@ -789,7 +866,9 @@ async function driveOption(svc, from, to, straight, traffic) {
   const lot = lots.find((l) => l.available !== 0 && !l.full) || null;
   const drive = carMinutes(km) + (traffic?.delayMin || 0);
   const fuel = Math.max(5, Math.round((km * EST.driveFuelTwdPerKm) / 5) * 5);
-  const park = EST.driveParkTwdPerHour;
+  const hourly = hourlyFare(lot?.fare); // 停車費照那個停車場公告的每小時價格（2026-11-29：原本一律估 40 元，101 一帶實際 90～100 元）
+  const park = hourly ?? EST.driveParkTwdPerHour;
+  const allFull = lots.length > 0 && !lot;
   const walk = lot ? walkMinutes(lot.distanceM) : EST.driveParkWalkMin;
   const find = lot?.available != null ? 2 : EST.driveParkFindMin; // 知道有空位：直接開進去
   return {
@@ -804,11 +883,51 @@ async function driveOption(svc, from, to, straight, traffic) {
       leg('walk', to, to, find + walk, [`找車位、停好走過去約 ${find + walk} 分（估算）`, `About ${find + walk} min to park and walk (est.)`]),
     ],
     notes: [
-      `油錢約 ${fuel} 元（道路約 ${Math.round(km)} 公里）＋停車約 ${park} 元（停 1 小時估）`,
-      ...(lot ? [`停車場：${lot.name}（離目的地約 ${lot.distanceM} 公尺${lot.available != null ? `，剩 ${lot.available} 位` : ''}${lot.fare ? `；${lot.fare}` : ''}）`] : pk?.noData ? ['這一帶查不到停車場資料'] : []),
+      `油錢約 ${fuel} 元（道路約 ${Math.round(km)} 公里）＋停車約 ${park} 元（${hourly ? `「${lot.name}」每小時 ${hourly} 元，停 1 小時` : '停 1 小時估'}）`,
+      ...(lot ? [`停車場：${lot.name}（離目的地約 ${lot.distanceM} 公尺${lot.available != null ? `，剩 ${lot.available} 位` : ''}${lot.fare ? `；${lot.fare}` : ''}）`] : allFull ? ['目的地附近的停車場現在都滿了，到了要另外找車位'] : pk?.noData ? ['這一帶查不到停車場資料'] : []),
       '開車時間、油錢、停車費都是估算（以實際路況與停車場公告為準）',
     ],
-    ...(lots.length && { parking: lots.slice(0, 3).map((l) => ({ name: l.name, distanceM: l.distanceM, ...(l.available != null && { available: l.available }), ...(l.fare && { fare: l.fare }), lat: l.lat, lon: l.lon })) }),
+    // 卡片「目的地附近停車場」：剩幾位、滿了、收費、每個都能直接導航開過去（2026-11-29 Austin：選自行開車時這資訊更重要）
+    ...(lots.length && { parking: lots.slice(0, 3).map((l) => ({ name: l.name, distanceM: l.distanceM, ...(l.available != null && { available: l.available }), ...((l.full || l.available === 0) && { full: true }), ...(l.fare && { fare: l.fare }), ...(hourlyFare(l.fare) && { hourly: hourlyFare(l.fare) }), lat: l.lat, lon: l.lon, nav: navLinks(l.lat, l.lon, 'driving'), ...(l === lot && { picked: true }) })) }),
+    ...(!lots.length && pk?.noData && { parkingNoData: true }),
+    estimated: true, est: { minutes: true, cost: true },
+  };
+}
+
+/** 騎機車（估算，2026-11-29）：市區快、可以停得近，但淋雨（exposure 高，下雨時決策會扣分）；帶長輩、小孩、行動不便不建議（decide STATES exclude）。
+ *  目的地附近有機車格的停車場（svc.parking vehicle motor）：騎到有空位的那一個，卡片列出停車場；沒有就照路邊機車格估 */
+async function scooterOption(svc, from, to, straight) {
+  const km = roadKm(straight);
+  if (km > EST.scooterMaxKm) return null; // 太遠（不能上國道，騎 2 小時以上）：不列
+  let timer;
+  const pk = await Promise.race([svc.parking?.nearby({ lat: to.lat, lon: to.lon, vehicle: 'motor' }).catch(() => null), new Promise((r) => { timer = setTimeout(() => r(null), PARKING_WAIT_MS); })]).finally(() => clearTimeout(timer));
+  const lots = demoOf(svc, 'parking.nearby') && svc.mode === 'live' ? [] : (pk?.lots || []);
+  const lot = lots.find((l) => l.available !== 0 && !l.full) || null;
+  const ride = scooterMinutes(km);
+  const fuel = Math.max(5, Math.round((km * EST.scooterFuelTwdPerKm) / 5) * 5);
+  const fare = scooterFare(lot?.fare);
+  const park = fare ?? EST.scooterParkTwd;
+  const walk = lot ? walkMinutes(lot.distanceM) : EST.scooterParkWalkMin;
+  const find = lot?.available != null ? 1 : EST.scooterParkFindMin;
+  return {
+    id: 'scooter', role: 'scooter', name: '騎機車',
+    minutes: ride + find + walk, waitMin: 0, walkMin: walk,
+    cost: fuel + park, exposure: 0.8, effort: 0.3, delayRisk: 0.1,
+    legs: lot ? [
+      leg('scooter', from, lot, ride, [`騎機車到「${lot.name}」約 ${ride} 分（估算）`, `About ${ride} min by scooter to ${lot.name} (est.)`], 'driving'),
+      leg('walk', lot, to, find + walk, [`停機車${lot.available != null ? `（剩 ${lot.available} 格）` : ''}，走過去約 ${walk} 分`, `Park${lot.available != null ? ` (${lot.available} spaces left)` : ''}, then walk about ${walk} min`]),
+    ] : [
+      leg('scooter', from, to, ride, [`騎機車約 ${ride} 分（估算）`, `About ${ride} min by scooter (est.)`], 'driving'),
+      leg('walk', to, to, find + walk, [`找路邊機車格、走過去約 ${find + walk} 分（估算）`, `About ${find + walk} min to find a street space and walk (est.)`]),
+    ],
+    notes: [
+      `油錢約 ${fuel} 元（道路約 ${Math.round(km)} 公里）＋停車約 ${park} 元（${fare != null ? `「${lot.name}」${lot.fare}` : '路邊或停車場計次估'}）`,
+      ...(lot ? [`機車停車：${lot.name}（離目的地約 ${lot.distanceM} 公尺${lot.available != null ? `，剩 ${lot.available} 格` : ''}）`] : ['目的地附近查不到有機車格的停車場，多半要找路邊機車格']),
+      ...(km > 40 ? ['機車不能上國道，長程騎乘時間是走一般道路估的'] : []),
+      '騎乘時間、油錢、停車費都是估算；下雨記得雨衣',
+    ],
+    ...(lots.length && { parking: lots.slice(0, 3).map((l) => ({ name: l.name, distanceM: l.distanceM, ...(l.available != null && { available: l.available }), ...((l.full || l.available === 0) && { full: true }), ...(l.fare && { fare: l.fare }), lat: l.lat, lon: l.lon, nav: navLinks(l.lat, l.lon, 'driving'), ...(l === lot && { picked: true }) })) }),
+    ...(!lots.length && { parkingNoData: true }),
     estimated: true, est: { minutes: true, cost: true },
   };
 }
@@ -824,7 +943,7 @@ async function ridehailOption(svc, from, to, straight, traffic) {
     cost: Math.round((e.low + e.high) / 2 / 5) * 5, costRange: [e.low, e.high],
     exposure: 0, effort: 0, delayRisk: delayRiskOf(traffic?.level ?? null), estimated: true,
     legs: [{ ...leg('ridehail', from, to, drive, [`車程約 ${drive} 分（估算）`, `About ${drive} min by car (est.)`], 'driving'), url: link.url }],
-    notes: [`車資 ${e.low}～${e.high} 元（${e.basis}）`, '叫車前需你確認（ridehail_link）'],
+    notes: [`車資 ${e.low}～${e.high} 元（${e.basis}）`, '叫車前需您確認（ridehail_link）'],
   };
 }
 
@@ -849,9 +968,9 @@ export function shareRide(o, party) {
  * @param {{ from: { name, lat, lon }, to: { name, lat, lon }, departAt?: string, prefs?: { states?: string[], arriveBy?: string, party?: number, habit?: Record<string, number> }, now?: number }} p
  *   prefs.habit：手機記的常選比例（只在手機算好送來；沒指定方式、沒說狀況時小幅加分，ADR-0010）
  */
-/** decide() 的結果 → plan_trip 的 ranking（notWorth／tooLong／unsure：ADR-0010 2026-11-22） */
+/** decide() 的結果 → plan_trip 的 ranking（notWorth／tooLong／unsure：ADR-0010 2026-11-22；slowCheap：2026-11-28） */
 const rankingOf = (r) => ({
-  ranked: r.ranked.map((o) => ({ id: o.id, name: o.name, score: o.score, breakdown: o.breakdown, ...(o.notWorth && { notWorth: o.notWorth }), ...(o.tooLong && { tooLong: o.tooLong }), ...(o.unsure && { unsure: o.unsure }) })),
+  ranked: r.ranked.map((o) => ({ id: o.id, name: o.name, score: o.score, breakdown: o.breakdown, ...(o.notWorth && { notWorth: o.notWorth }), ...(o.tooLong && { tooLong: o.tooLong }), ...(o.unsure && { unsure: o.unsure }), ...(o.slowCheap && { slowCheap: o.slowCheap }) })),
   excluded: r.excluded.map((o) => ({ id: o.id, name: o.name, why: o.why })),
   weights: r.weights, reason: r.reason,
 });
@@ -939,6 +1058,8 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
     ridehail: () => ridehailOption(svc, from, to, straight, traffic),
     // 自行開車：使用者說有車（我的 → 我有車）或指定開車才列（不是每個人都有車）
     ...((prefs.car === true || prefs.mode === 'drive') && { drive: () => driveOption(svc, from, to, straight, traffic) }),
+    // 騎機車：使用者說有機車（我的 → 我有機車）或指定騎機車才列
+    ...((prefs.scooter === true || prefs.mode === 'scooter') && { scooter: () => scooterOption(svc, from, to, straight) }),
   };
   const FAILED = Symbol('failed');
   const entries = Object.entries(tasks);
@@ -949,7 +1070,10 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
   // arriveMin：班次制方案以實際班次計算（已帶入），其餘＝出發＋總時間
   const skipped = results.filter((o) => o && o !== FAILED && o.skip).map((o) => o.skip); // 查了但不可行（例：目的地沒空位可還）
   const busOff = results.flatMap((o) => (o && o !== FAILED && o.busOff) || []); // 今天不會來的直達路線（BUS_OFF）：另一條照常列入時，卡片與決策圖說這條為什麼不在
-  const options = results.filter((o) => o && o !== FAILED && !o.skip && !o.none).map(({ busOff: _off, ...o }) => { const am = o.arriveMin ?? depart.minute + o.minutes; return { ...o, arriveAt: toHHMM(am), arriveMin: am }; });
+  // 高鐵＋轉客運（估算）只在台鐵到不了附近時才列：起點或目的地附近有台鐵站（台北→台東）就不列，免得估的山路贏過台鐵直達（審查）
+  const traNear = byRole.tra?.id && !byRole.tra.farEgress && !byRole.tra.farAccess;
+  if (traNear && (byRole.thsr?.farEgress || byRole.thsr?.farAccess)) byRole.thsr = { none: { kind: 'none', why: '附近有台鐵站，坐台鐵比較直接', whyEn: 'A train station is nearby; the train is more direct' } };
+  const options = Object.values(byRole).filter((o) => o && o !== 'failed' && !o.skip && !o.none).map(({ busOff: _off, ...o }) => { const am = o.arriveMin ?? depart.minute + o.minutes; return { ...o, arriveAt: toHHMM(am), arriveMin: am }; });
   if (party) for (const [i, o] of options.entries()) if (o.role === 'ridehail') options[i] = shareRide(o, party); // 多人：叫車用每人分攤比較（其他方式本來就是每人）
   // arriveBy 早於出發時間 → 視為隔天（例：23:00 出發、01:00 前到）
   const arriveByMin = prefs.arriveBy ? toMin(prefs.arriveBy) + (toMin(prefs.arriveBy) < depart.minute ? 24 * 60 : 0) : undefined;
@@ -1001,7 +1125,7 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
     ...(prefs.avoid?.length && { avoid: prefs.avoid }), // 使用者說不要的方式（前端重算也排除）
     ...(habit && { habit, habitOn: !!r.habitOn }),
     ...(ask && { ask }), // 關鍵問題（core/decide.js keyQuestion）
-    weather: weather && { summary: weather.summary, raining: weather.raining, pop3h: weather.pop3h },
+    weather: weather && { summary: weather.summary, raining: weather.raining, pop3h: weather.pop3h, ...(weather.rainKnown === false && { rainKnown: false }) },
     traffic: traffic && { level: traffic.level, delayMin: traffic.delayMin, covered: traffic.covered },
     air: air ? { site: air.site, aqi: air.aqi, status: air.status } : null,
     considered,

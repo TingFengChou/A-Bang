@@ -1,7 +1,9 @@
 // PM 第五批（P5-1～P5-8）探查到的錯：更正地點與出發時間、台語、口語、錯字、英文指代與 YouBike、一句多件事、禮貌話（回歸測試＋誤判反例）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIntent, departTimeOf, normalizeAsk, tripDepartAt, nearestRail, demoSteps, demoSummary } from '../core/agent/demo-intent.js';
+import { parseIntent, departTimeOf, normalizeAsk, tripDepartAt, nearestRail } from '../core/agent/demo-intent.js';
+import { demoSteps } from '../core/agent/demo-steps.js';
+import { demoSummary } from '../core/agent/demo-summary.js';
 
 const h = (...said) => said.flatMap((t) => [{ role: 'user', content: t }, { role: 'assistant', content: '好' }]);
 const NOW = Date.parse('2026-11-21T10:00:00+08:00'); // 台灣時間上午 10 點
@@ -68,7 +70,7 @@ test('P5-4：「去火車站怎麼坐」去最近的台鐵站；「今天會很�
   assert.equal(at('去高鐵站怎麼坐').nearRail, 'THSR');
   assert.equal(at('從西門町去火車站').from, '西門町');
   // 行程步驟：最近的站當目的地（不查「火車站」這個地名）
-  const steps = demoSteps({ ...it, fromPoint: { lat: 25.0143, lon: 121.4635, name: '你的位置' } }, NOW);
+  const steps = demoSteps({ ...it, fromPoint: { lat: 25.0143, lon: 121.4635, name: '您的位置' } }, NOW);
   const r = {};
   const calls = steps.map((s) => s(r)).filter(Boolean).flatMap((s) => s.calls);
   assert.ok(!calls.some((c) => c.name === 'find_place'));
@@ -137,12 +139,12 @@ test('P5-8：謝謝、歹勢、👍、🙏 回禮貌話；有其他要求的不�
   for (const t of ['謝謝阿幫', '謝謝', '感恩', '👍', '🙏', '謝啦～']) {
     const it = at(t);
     assert.deepEqual([it.intent, it.thanks], ['unknown', true], t);
-    assert.doesNotMatch(demoSummary(it, {}), /我可以幫你查/, t);
+    assert.doesNotMatch(demoSummary(it, {}), /我可以幫[你您]查/, t);
   }
   for (const t of ['歹勢', '不好意思', '拍謝啦']) assert.equal(at(t).sorry, true, t);
-  assert.doesNotMatch(demoSummary(at('歹勢'), {}), /我可以幫你查/);
+  assert.doesNotMatch(demoSummary(at('歹勢'), {}), /我可以幫[你您]查/);
   // 反例：道謝後接著問、道歉後接著問
-  assert.equal(at('謝謝你，我要去101').intent, 'trip');
+  assert.equal(at('謝謝您，我要去101').intent, 'trip');
   assert.equal(at('不好意思，請問去101怎麼走').intent, 'trip');
   assert.equal(at('  ？？？ ').thanks, undefined, '只有標點照舊回功能說明');
   assert.equal(at('Thank you!').lang, 'en', '英文道謝照舊用英文');
@@ -187,9 +189,10 @@ test('審查 2：一句多件事—「先查、再看」分段，同一段「跟
 });
 
 test('審查 3：同一句有抵達時間時，出發時間選在抵達之前；推不出就不用', () => {
-  const it = at('我要去台北101，8點前要到，7點出發');
+  const MORNING = { now: Date.parse('2026-11-21T06:00:00+08:00') }; // 8 點還沒過（過了的抵達時間會推到晚上，PM 第二輪）
+  const it = at('我要去台北101，8點前要到，7點出發', MORNING);
   assert.deepEqual([it.arriveBy, it.departTime], ['08:00', '07:00']);
-  assert.equal(at('我要去台北101，8點前要到，9點出發').departTime, undefined, '出發晚於抵達：不採用');
+  assert.equal(at('我要去台北101，8點前要到，9點出發', MORNING).departTime, undefined, '出發晚於抵達：不採用');
   assert.deepEqual([at('晚上9點前到101，7點出發').arriveBy, at('晚上9點前到101，7點出發').departTime], ['21:00', '19:00']);
   assert.equal(departTimeOf('10點前要到，晚上7點出發', '10:00', NOW), null);
 });
