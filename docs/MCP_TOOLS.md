@@ -319,6 +319,7 @@ TDX 站牌、站位、YouBike、車站資料都有經緯度（`StopPosition`／`
 
 6.10 交通健檢（2026-11-23）：
 - 台鐵、高鐵車站座標用車站清單的（TDX `StationPosition`；示範資料也有座標），內建地標只當備援：地標沒收的鶯歌、樹林、新烏日、新左營都用得到（台中車站 → 高鐵台中站列「台鐵 臺中 → 新烏日」；三峽從鶯歌上車，不繞到桃園）。
+- 長途、目的地 25 公里內沒有車站（墾丁、日月潭、阿里山，2026-12-05 走查）：全程直線 80 公里以上時，改找離目的地最近的車站（最遠 120 公里、且不超過全程的四成），出站後「轉客運或叫車」估算（車程照開車、等車 15 分、費用照客運估），方案名稱加「＋轉客運或叫車」、帶 `farEgress: { station, km }`，下一步說到哪一站轉車；回程（起點附近沒有車站）同理，名稱「客運或叫車＋…」、帶 `farAccess`。轉車那段標 `est`（決策保守看）；起點或目的地附近有台鐵站（台北→台東）時不列高鐵的轉車版本（missing 說「附近有台鐵站，坐台鐵比較直接」）。原本只剩叫車 300 多公里。
 - 深夜等首班（`longWait`）：`decide()` 的總時間、等車改用真正要等的（`effMinutes`＝`minutes`＋`longWait.extra`，`feltMinutes`、理由句、`keyQuestion` 同一套），等於照抵達時間比：01:00 台北 → 新竹推 02:33 到的叫車，不推 07:27 才到的台鐵；想省錢時照分數仍可選等首班。工具文字每個方案多「05:24 才有車，現在出發要等約 264 分」。
 - 估算的台鐵（不查時刻表）約 05:00～隔天 00:30 有車（`TRA_EST`、`traEstRunning`）：23:45 列入，01:00 說「這個時間台鐵沒有車（約 05:00～00:30 有車）」。
 - 跨系統捷運每一段各自找線與轉乘站（同系統的 `lineRoute`）：三峽 → 台北 101「三鶯線：三峽 → 頂埔｜在頂埔站轉板南線，到台北車站再轉淡水信義線：頂埔 → 台北101／世貿」，每次轉乘加時間，`transfers`、`metro.vias`；機場捷運直達車在跨系統方案也用公告的時間與 160 元（`AIRPORT_EXPRESS`）。
@@ -425,7 +426,7 @@ speak 範例：「領務局（臺北）：申辦一般件 78 人在等、網路�
 
 內建清單 `core/data/gov-links.json`（罰單、監理、戶政線上申辦、護照預約、報稅、地方稅、健保、勞保勞退、地政謄本、MyData、TW FidO），`isGovUrl` 只收 `*.gov.tw`、`*.nat.gov.tw`、`*.gov.taipei` 的 https。L2：卡片按鈕先確認才開；阿幫只給網址，看不到登入後的內容、不代替付款、不索取身分證號。
 
-| `workday_check` | `dayOffset?`（今天 0、明天 1…）或 `date?`（YYYY-MM-DD，台灣日期）、`span?`（放假的話算連假） | `{ date, md, dow, ymd, dayOffset, workday, note, known, builtin?, calendarFailed?, span?: { from, to, days } }` |
+| `workday_check` | `dayOffset?`（今天 0、明天 1…）或 `date?`（YYYY-MM-DD，台灣日期）、`span?`（放假的話算連假）、`makeup?`（找接下來的補班日，2026-12-05） | `{ date, md, dow, ymd, dayOffset, workday, note, known, builtin?, calendarFailed?, span?: { from, to, days } }`；`makeup` 時找到回那一天＋`makeup: true`，沒有回 `{ makeup, none, from, through, unpublished?, calendarFailed? }`（今年剩下的與明年的辦公日曆都看；補班只看日曆） |
 
 2026-11-29 走查：問「下禮拜一放假嗎」，模型沒查資料就說「目前未有資料顯示…」。`core/services/govoffice.js` `workday()`：辦公日曆有就照日曆（國定假日、補假、補班，`known: true`）；那一年的日曆還沒公布或下載失敗時，照內建國定假日清單（`core/data/tw-holidays.json`，`builtin: true`，沒有補班資料）與週末推，並標示。`span`：前後連著放假的日子（週末、國定假日、補假，前後最多 10 天）。問法（`core/agent/demo-intent.js` `workdayAskOf`，先於常用地點：「明天要上班嗎」不是去公司）：放假、上班日、補班、國定假日、連假，一定要是問句（「我要上班了」「明天放假要去哪玩」不算）；日子用 `whenOf`、「12月25日」（已過的日子算明年）、節日名稱（元旦、春節、清明、端午、中秋、國慶…，用內建清單找下一個）；颱風、停班停課、戶政、公司、學校不算。speak 範例：「2027 年 2/6（六）放假（春節），連假 2/4（四）～2/10（三） 共 7 天。（照內建的國定假日清單；補班要以人事行政總處公告為準）」
 

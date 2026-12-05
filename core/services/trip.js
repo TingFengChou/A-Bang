@@ -25,6 +25,8 @@ export const LIMITS = {
   railMinM: 30000,       // 高鐵：直線 > 30 公里
   traMinM: 0,            // 台鐵：不限距離（2026-11-22 產品負責人：時間久、麻煩的自然分數低，沒列出來會以為沒查）
   railAccessMaxM: 25000, // 起訖點到車站最遠 25 公里
+  // 長途、目的地 25 公里內沒有車站（墾丁、日月潭、阿里山）：坐到離目的地最近的車站，再轉客運或叫車（估算；2026-12-05 走查：原本只剩叫車 352 公里）
+  railFarMinM: 80000, railFarEgressMaxM: 120000, railFarEgressShare: 0.4,
   intercityMinM: 15000,
 };
 // ── 估算用常數（estimated 方案的依據） ──
@@ -132,13 +134,24 @@ function findStationPoint(system, name) {
 }
 
 /** 離某點最近（且在上限內）的車站 */
-function nearestStation(stations, p) {
+function nearestStation(stations, p, max = LIMITS.railAccessMaxM) {
   let best = null;
   for (const s of stations) {
     const d = distanceM(p.lat, p.lon, s.lat, s.lon);
-    if (d <= LIMITS.railAccessMaxM && (!best || d < best.d)) best = { ...s, d };
+    if (d <= max && (!best || d < best.d)) best = { ...s, d };
   }
   return best;
+}
+/** 長途時離目的地最近的車站（可以比 25 公里遠，但不超過 railFarEgressMaxM、也不超過全程的四成） */
+function farStation(stations, to, straight) {
+  if (straight < LIMITS.railFarMinM) return null;
+  return nearestStation(stations, to, Math.min(LIMITS.railFarEgressMaxM, straight * LIMITS.railFarEgressShare));
+}
+/** 出站後離目的地很遠：轉客運或叫車（車程照開車估、等車 15 分；費用照客運估算，以業者公告為準） */
+function farAccess(fromP, toP, d) {
+  const m = carMinutes(roadKm(d)) + 15;
+  const km = Math.round(roadKm(d));
+  return { minutes: m, walkMin: 3, cost: intercityFareEst(d), estimated: true, far: true, leg: leg('transit', fromP, toP, m, [`轉客運或叫車約 ${km} 公里、${m} 分（估算）`, `Bus or taxi about ${km} km, ${m} min (est.)`], 'transit') };
 }
 
 /** 到車站／離開車站：1.2 公里內走路，否則市區轉乘（估算） */
@@ -686,20 +699,21 @@ async function railOption(svc, system, from, to, straight, depart) {
   const stations = (await (system === 'THSR' ? svc.rail.thsrStations() : svc.rail.traStations()))
     .map((s) => railPoint(system, s)).filter(Boolean);
   if (demoOf(svc, `rail.${role}Stations`)) return { skip: limitSkip(role) }; // 示範的車站清單：不拿來挑站（也省下查時刻表的額度）
-  const o = nearestStation(stations, from), d = nearestStation(stations, to);
+  const o = nearestStation(stations, from) || farStation(stations, from, straight), d = nearestStation(stations, to) || farStation(stations, to, straight); // 回程（從墾丁回台北）起點那一端也一樣
+  const farIn = Boolean(o && o.d > LIMITS.railAccessMaxM), far = Boolean(d && d.d > LIMITS.railAccessMaxM);
   if (!o || !d) return { none: { kind: 'none', why: `起點或目的地 ${LIMITS.railAccessMaxM / 1000} 公里內沒有車站`, whyEn: `No station within ${LIMITS.railAccessMaxM / 1000} km of the start or destination` } };
   if (normName(o.name) === normName(d.name)) return { none: { kind: 'near', why: '起點和目的地最近的車站是同一站', whyEn: 'Same station at both ends' } };
   // 高鐵不順路（「西門去九份」：台北坐一站到南港、再走 20 公里）：到站與出站的直線加起來比這段路的六成還遠就不列（台鐵市區短程在下面另外估）（2026-12-05 走查）
   if (system === 'THSR' && o.d + d.d >= straight * 0.6) return { none: { kind: 'none', why: '高鐵站離起點或目的地太遠，坐高鐵不順路', whyEn: 'The HSR stations are too far from the start or destination to help' } };
-  const a1 = access(from, o, o.d);
-  let a2 = access(d, to, d.d);
+  const a1 = farIn ? farAccess(from, o, o.d) : access(from, o, o.d);
+  let a2 = far ? farAccess(d, to, d.d) : access(d, to, d.d);
   // 台鐵市區短程（8 公里內）或車站不順路（到站的路加起來比這段路的六成還遠）：照樣列出讓分數決定，但不查時刻表（省 TDX 額度），時間與票價估算
   if (system === 'TRA' && straight < LIMITS.railMinM && (straight < TRA_EST.queryMinM || o.d + d.d >= straight * 0.6)) {
     if (!traEstRunning(depart.minute + a1.minutes)) return { none: { kind: 'noService', why: `這個時間台鐵沒有車（約 ${toHHMM(TRA_EST.open)}～${toHHMM(TRA_EST.close)} 有車）`, whyEn: `No trains at this hour (about ${toHHMM(TRA_EST.open)}–${toHHMM(TRA_EST.close)})` } };
     return traEstOption(o, d, a1, a2);
   }
   // 進站：車站走不到時試著接真實捷運（P1-3(b)）；接不上照舊估算
-  const in1 = o.d > EST.stationWalkM ? await railMetroAccess(svc, from, o, depart, a1.minutes).catch(() => null) : null;
+  const in1 = o.d > EST.stationWalkM && !farIn ? await railMetroAccess(svc, from, o, depart, a1.minutes).catch(() => null) : null;
   const b1 = in1 || a1;
   // 台鐵含要換車的走法（支線小站沒有直達車；core/services/rail-trips.js）
   const tt = system === 'THSR' ? await svc.rail.thsrTimetable({ from: o.name, to: d.name, date: depart.date }) : await traTrips(svc, { from: o.name, to: d.name, date: depart.date });
@@ -715,7 +729,7 @@ async function railOption(svc, system, from, to, straight, depart) {
   if (!train) return { none: { kind: 'noService', why: '查不到趕得上的班次', whyEn: 'No train you can still catch today' } };
   const dep = depMin(train);
   // 出站：目的地走不到時試著接真實捷運（從列車抵達的時刻起算營運時間）
-  const out2 = d.d > EST.stationWalkM ? await railMetroAccess(svc, d, to, { date: depart.date, minute: dep + train.minutes }, a2.minutes).catch(() => null) : null;
+  const out2 = d.d > EST.stationWalkM && !far ? await railMetroAccess(svc, d, to, { date: depart.date, minute: dep + train.minutes }, a2.minutes).catch(() => null) : null;
   if (out2) a2 = out2;
   const fares = await (system === 'THSR' ? svc.rail.thsrFare : svc.rail.traFare)({ from: o.name, to: d.name }).then((f) => (demoOf(svc, `rail.${role}Fare`) ? [] : f.fares)).catch(() => []); // 示範的票價不用：照「票價暫時查不到」
   const fareType = train.fareType || train.type; // 換車：取最高等那段的車種（rail-trips.js fareTypeOf）
@@ -725,7 +739,8 @@ async function railOption(svc, system, from, to, straight, depart) {
   // 班次制：等太久就晚點出門，等車最多算 maxIdleWaitMin；抵達以實際班次計算
   const realWait = dep - ready;
   const wait = Math.min(realWait, EST.maxIdleWaitMin);
-  const label = system === 'THSR' ? '高鐵' : train.via?.length ? `台鐵（${train.via.join('、')}換車）` : `台鐵${train.type || ''}`;
+  const label0 = system === 'THSR' ? '高鐵' : train.via?.length ? `台鐵（${train.via.join('、')}換車）` : `台鐵${train.type || ''}`;
+  const label = farIn ? `客運或叫車＋${label0}` : far ? `${label0}＋轉客運或叫車` : label0;
   const lw = longWaitOf(realWait, wait, train.depart);
   const legsOf = (a) => a.legs || [a.leg];
   return {
@@ -733,9 +748,11 @@ async function railOption(svc, system, from, to, straight, depart) {
     minutes: b1.minutes + wait + train.minutes + a2.minutes, waitMin: wait, walkMin: b1.walkMin + a2.walkMin,
     arriveMin: dep + train.minutes + a2.minutes,
     cost: (fare?.price ?? estFare) + b1.cost + a2.cost, exposure: 0.1, effort: (b1.metro || a2.metro) ? 0.35 : 0.3, delayRisk: 0,
-    legs: [...legsOf(b1), ...(train.legs?.length ? transferLegsOf(train, stations, o, d) : [leg(system.toLowerCase(), o, d, train.minutes, [`${label} ${train.trainNo} 次 ${train.depart} 開、${train.arrive} 到`, `${system === 'THSR' ? 'THSR' : 'Train'} ${train.trainNo}, departs ${train.depart}, arrives ${train.arrive}`], 'transit')]), ...legsOf(a2)],
-    notes: [...(lw ? [lw.note] : []), ...[b1, a2].filter((a) => a.metro).map((a) => a.note), ...(train.via?.length ? [`要在${train.via.join('、')}換車（依台鐵定期時刻表推算，以當天公告為準）`] : []), fare ? `${fare.trainType || fare.cabin || ''}成人單程 ${fare.price} 元` : `票價暫時查不到，約 ${estFare} 元（依距離估，以${system === 'THSR' ? '高鐵' : '台鐵'}公告為準）`],
+    legs: [...legsOf(b1), ...(train.legs?.length ? transferLegsOf(train, stations, o, d) : [leg(system.toLowerCase(), o, d, train.minutes, [`${label0} ${train.trainNo} 次 ${train.depart} 開、${train.arrive} 到`, `${system === 'THSR' ? 'THSR' : 'Train'} ${train.trainNo}, departs ${train.depart}, arrives ${train.arrive}`], 'transit')]), ...legsOf(a2)],
+    notes: [...(lw ? [lw.note] : []), ...(farIn ? [`${o.name}站離起點約 ${Math.round(roadKm(o.d))} 公里，要先坐客運或叫車到車站（時間、費用約 ${a1.cost} 元是估算，班次看業者公告）`] : []), ...(far ? [`${d.name}站離目的地約 ${Math.round(roadKm(d.d))} 公里，出站後要轉客運或叫車（時間、費用約 ${a2.cost} 元是估算，班次看業者公告）`] : []), ...[b1, a2].filter((a) => a.metro).map((a) => a.note), ...(train.via?.length ? [`要在${train.via.join('、')}換車（依台鐵定期時刻表推算，以當天公告為準）`] : []), fare ? `${fare.trainType || fare.cabin || ''}成人單程 ${fare.price} 元` : `票價暫時查不到，約 ${estFare} 元（依距離估，以${system === 'THSR' ? '高鐵' : '台鐵'}公告為準）`],
     ...(train.via?.length && { rail: { transfers: train.transfers, via: train.via } }),
+    ...(far && { farEgress: { station: d.name, km: Math.round(roadKm(d.d)) } }), // 出站後轉客運或叫車（下一步照這個說）
+    ...(farIn && { farAccess: { station: o.name, km: Math.round(roadKm(o.d)) } }), // 先坐客運或叫車到車站
     ...(lw && { longWait: lw.longWait }),
     // 訂票：直達訂整段；換車時訂第一段（區間車那段不用訂位，卡片照樣可開訂票頁）
     train: train.legs?.length
@@ -745,7 +762,7 @@ async function railOption(svc, system, from, to, straight, depart) {
     ...((b1.estimated || a2.estimated || !fare) && { estimated: true }),
     ...((b1.metro || a2.metro) && { railMetro: { in: Boolean(b1.metro), out: Boolean(a2.metro) } }), // 進出站接了真實捷運（驗收分開記：命中路網或退回估算）
     // 票價查不到（估的）：決策時保守看（core/decide.js UNCERTAIN）。到站、離站的市區轉乘時間是規則估算（每一種跨城方式都有），不另外扣
-    ...(!fare && { est: { cost: true } }),
+    ...((!fare || far || farIn) && { est: { ...(!fare && { cost: true }), ...((far || farIn) && { minutes: (far ? a2.minutes : 0) + (farIn ? a1.minutes : 0), cost: true }) } }), // 轉客運或叫車那段是估的：決策時保守看
   };
 }
 
@@ -1053,7 +1070,10 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
   // arriveMin：班次制方案以實際班次計算（已帶入），其餘＝出發＋總時間
   const skipped = results.filter((o) => o && o !== FAILED && o.skip).map((o) => o.skip); // 查了但不可行（例：目的地沒空位可還）
   const busOff = results.flatMap((o) => (o && o !== FAILED && o.busOff) || []); // 今天不會來的直達路線（BUS_OFF）：另一條照常列入時，卡片與決策圖說這條為什麼不在
-  const options = results.filter((o) => o && o !== FAILED && !o.skip && !o.none).map(({ busOff: _off, ...o }) => { const am = o.arriveMin ?? depart.minute + o.minutes; return { ...o, arriveAt: toHHMM(am), arriveMin: am }; });
+  // 高鐵＋轉客運（估算）只在台鐵到不了附近時才列：起點或目的地附近有台鐵站（台北→台東）就不列，免得估的山路贏過台鐵直達（審查）
+  const traNear = byRole.tra?.id && !byRole.tra.farEgress && !byRole.tra.farAccess;
+  if (traNear && (byRole.thsr?.farEgress || byRole.thsr?.farAccess)) byRole.thsr = { none: { kind: 'none', why: '附近有台鐵站，坐台鐵比較直接', whyEn: 'A train station is nearby; the train is more direct' } };
+  const options = Object.values(byRole).filter((o) => o && o !== 'failed' && !o.skip && !o.none).map(({ busOff: _off, ...o }) => { const am = o.arriveMin ?? depart.minute + o.minutes; return { ...o, arriveAt: toHHMM(am), arriveMin: am }; });
   if (party) for (const [i, o] of options.entries()) if (o.role === 'ridehail') options[i] = shareRide(o, party); // 多人：叫車用每人分攤比較（其他方式本來就是每人）
   // arriveBy 早於出發時間 → 視為隔天（例：23:00 出發、01:00 前到）
   const arriveByMin = prefs.arriveBy ? toMin(prefs.arriveBy) + (toMin(prefs.arriveBy) < depart.minute ? 24 * 60 : 0) : undefined;

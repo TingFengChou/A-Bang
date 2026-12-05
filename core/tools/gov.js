@@ -121,6 +121,7 @@ export const govOfficialLink = defineTool({
 
 /** 某一天上不上班的一句話（「12/7（一）是上班日」「1/1（五）放假（開國紀念日）」） */
 export function workdaySay(t, nowYear = new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) {
+  if (t.makeup) return makeupSay(t, nowYear);
   const rel = t.dayOffset === 0 ? '今天 ' : t.dayOffset === 1 ? '明天 ' : t.dayOffset === 2 ? '後天 ' : String(t.ymd || '').slice(0, 4) && +String(t.ymd).slice(0, 4) !== nowYear ? `${String(t.ymd).slice(0, 4)} 年 ` : ''; // 不是今年的日子寫出年份
   const base = t.workday ? (t.note ? `${rel}${t.date}要上班（${t.note}）` : `${rel}${t.date}是上班日`) : `${rel}${t.date}放假${t.note ? `（${t.note}）` : t.dow === 0 || t.dow === 6 ? '（週末）' : ''}`;
   const span = t.span ? `，連假 ${t.span.from}～${t.span.to} 共 ${t.span.days} 天` : '';
@@ -129,15 +130,27 @@ export function workdaySay(t, nowYear = new Date(Date.now() + 8 * 3600e3).getUTC
   return `${base}${span}。${t.calendarFailed ? '（辦公日曆這次連不上，照週末推的；補班或連假可能不準）' : '（那一年的辦公日曆還沒公布，照週末推的；補班或連假可能不準）'}`;
 }
 
+/** 接下來的補班日（makeup）：找到就說哪一天；沒有就說查到哪一年、下一年的日曆公布了沒 */
+function makeupSay(t, nowYear) {
+  if (!t.none) {
+    const rel = t.dayOffset === 0 ? '今天 ' : t.dayOffset === 1 ? '明天 ' : +String(t.ymd).slice(0, 4) !== nowYear ? `${String(t.ymd).slice(0, 4)} 年 ` : '';
+    return `下一個補班日是 ${rel}${t.date}${t.note ? `（${t.note}）` : ''}，那天要上班。`;
+  }
+  const upto = t.through ? `${t.from && t.from < t.through ? `${t.from}～${t.through} 年的辦公日曆接下來都` : `${t.through} 年接下來`}沒有補班日` : '';
+  const next = t.unpublished ? `${t.unpublished} 年的辦公日曆還沒公布，公布後才知道有沒有補班` : t.calendarFailed ? `${t.calendarFailed} 年的辦公日曆這次連不上，沒辦法確認` : '';
+  return `${[upto, next].filter(Boolean).join('；')}。`;
+}
+
 export const workdayCheck = defineTool({
   name: 'workday_check',
   title: '那一天上不上班（辦公日曆）',
-  description: '查某一天是不是行政機關上班日：國定假日、補假、補班（人事行政總處辦公日曆；那一年的日曆還沒公布或下載失敗時，照內建國定假日清單與週末推，並標示）。給 dayOffset（今天 0、明天 1…）或 date（YYYY-MM-DD，台灣日期）。公司行號、學校、颱風假要看各自公告。',
+  description: '查某一天是不是行政機關上班日：國定假日、補假、補班（人事行政總處辦公日曆；那一年的日曆還沒公布或下載失敗時，照內建國定假日清單與週末推，並標示）。給 dayOffset（今天 0、明天 1…）或 date（YYYY-MM-DD，台灣日期）；問補班是哪天給 makeup。公司行號、學校、颱風假要看各自公告。',
   pack: PACK, tier: 'L1', source: '人事行政總處辦公日曆', demoNote: '【示範資料：用的是 115 年辦公日曆的真實片段】',
   input: {
     dayOffset: z.number().int().min(0).max(400).optional().describe('幾天後（今天 0、明天 1、「下禮拜一」算好天數）'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('指定日期 YYYY-MM-DD（台灣日期；有給就不看 dayOffset）'),
     span: z.boolean().optional().describe('放假的話，算前後連著放的連假（「中秋放幾天」）'),
+    makeup: z.boolean().optional().describe('找接下來的補班日（「補班是哪天」；有給就不看 dayOffset、date）'),
   },
   speak: (d) => workdaySay(d),
   async run(svc, a) {

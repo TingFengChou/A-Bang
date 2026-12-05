@@ -98,6 +98,28 @@ export function workdayOf(cal, now = Date.now()) {
 const FAILED = Symbol('calendar failed');
 
 /**
+ * 接下來的補班日（「補班是哪天」，2026-12-05 走查）：今年剩下的日子＋明年的辦公日曆裡，週末卻要上班的那一天。
+ * 補班只能看日曆（內建國定假日清單沒有補班）：日曆還沒公布或連不上就照實說查到哪一年為止。
+ */
+async function nextMakeup(fx, now) {
+  const today = taipeiDay(now);
+  const nowNoon = Date.parse(`${twDate(now)}T12:00:00+08:00`);
+  let through = null;
+  for (const year of [today.year, today.year + 1]) {
+    const cal = await fx.calendar(year).catch(() => FAILED);
+    if (cal === FAILED || !cal) return { makeup: true, none: true, from: today.year, through, ...(cal === FAILED ? { calendarFailed: year } : { unpublished: year }) };
+    for (const ymd of [...cal.keys()].sort()) {
+      if (ymd < today.ymd) continue;
+      const at = Date.parse(`${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6)}T12:00:00+08:00`);
+      const d = taipeiDay(at);
+      if (d.weekend && !cal.get(ymd).off) return { ...workdayOf(cal, at), ymd: twDate(at), dayOffset: Math.round((at - nowNoon) / 864e5), makeup: true };
+    }
+    through = year;
+  }
+  return { makeup: true, none: true, from: today.year, through };
+}
+
+/**
  * @param {{ offices: () => Promise<object[]>, tels: () => Promise<Map<string,string>>, calendar: (year: number) => Promise<Map<string, object>|null> }} fx
  */
 export function createGovOfficeServices(fx) {
@@ -107,9 +129,10 @@ export function createGovOfficeServices(fx) {
     /**
      * 某一天上不上班（2026-11-29 走查「下禮拜一放假嗎」模型沒查資料就回答）：辦公日曆有就照日曆（國定假日、補假、補班）；
      * 沒有（新年度還沒公布、下載失敗）就照內建國定假日清單與週末推，並標示。
-     * @param {{ now?: number, dayOffset?: number, date?: string, span?: boolean }} a date：YYYY-MM-DD（台灣日期），有給就用它；span：放假的話算連假
+     * @param {{ now?: number, dayOffset?: number, date?: string, span?: boolean, makeup?: boolean }} a date：YYYY-MM-DD（台灣日期），有給就用它；span：放假的話算連假；makeup：找接下來的補班日
      */
-    async workday({ now = Date.now(), dayOffset = 0, date = null, span = false } = {}) {
+    async workday({ now = Date.now(), dayOffset = 0, date = null, span = false, makeup = false } = {}) {
+      if (makeup) return nextMakeup(fx, now);
       const at = date ? Date.parse(`${date}T12:00:00+08:00`) : now + dayOffset * 864e5;
       if (!Number.isFinite(at)) throw new UserError('日期看不懂，請用「12月25日」或「明天」這種說法');
       const cal = await fx.calendar(taipeiDay(at).year).catch(() => FAILED);
