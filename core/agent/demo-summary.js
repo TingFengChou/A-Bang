@@ -3,7 +3,7 @@
 import { enName, outingEn, SPEAK_EN } from '../tools/speak-en.js';
 import { LANDMARKS } from '../services/places.js';
 import { nextStepOf } from '../tools/trip.js';
-import { BUS_OFF, withoutBus, busOffEntry } from '../services/trip.js';
+import { BUS_OFF, withoutBus, busOffEntry, LIMITS } from '../services/trip.js';
 import { lastTrainsSay } from '../services/metro.js';
 import { upcomingTrains, nearestSay } from '../tools/transit.js';
 import { outingSay } from './outing.js';
@@ -94,6 +94,23 @@ export function nightNote(trip, { bare = false } = {}) {
   if (trip?.night?.text) return `${bare && trip.night.body ? trip.night.body : trip.night.text}。`; // plan_trip 產生的深夜一句（公車、捷運收班或末班快到了；trip-considered.js nightOf）
   const closed = trip?.skipped?.find((x) => x.role === 'bus' && /收班|末班已過/.test(x.why));
   return closed ? `${closed.why}。` : trip?.options?.some((o) => o.lastBus) ? '末班快到了，早點出門；錯過可以叫車或騎 YouBike。' : '';
+}
+
+/** 「高鐵還是捷運比較快」：兩種方式各多久、多少錢，哪個快（便宜）；沒列入的照實說（2026-12-05 走查） */
+const CMP_NAME = { thsr: '高鐵', tra: '台鐵', metro: '捷運', bus: '公車', intercity: '客運', bike: 'YouBike', ridehail: '叫車', drive: '開車', scooter: '騎機車', walk: '走路' };
+export function compareSay(it, data) {
+  if (!it.compare || !data?.options) return '';
+  const parts = it.compare.roles.map((r) => ({ r, o: data.options.find((x) => x.role === r && x.minutes), m: (data.missing || []).find((x) => x.role === r && x.kind !== 'route') }));
+  const short = (r) => (r === 'thsr' && data.straightKm != null && data.straightKm * 1000 < LIMITS.railMinM ? `這段不到 ${LIMITS.railMinM / 1000} 公里，阿幫沒有比${CMP_NAME[r]}` : null); // 台北車站到南港：高鐵只比 30 公里以上
+  const say = parts.map(({ r, o, m }) => (o ? `「${o.name}」約 ${o.minutes} 分、${o.cost ? `${o.cost} 元` : '不用錢'}` : m?.why ? `${CMP_NAME[r]}沒列入（${m.why}）` : short(r) || `${CMP_NAME[r]}這段路沒有列入比較（太近、太遠或沒有車站）`)).join('；');
+  const got = parts.filter((p) => p.o);
+  if (got.length < 2) return `${say}。`;
+  const key = it.compare.by === 'cost' ? 'cost' : 'minutes';
+  const [a, b] = got;
+  const diff = Math.abs(a.o[key] - b.o[key]);
+  if (!diff) return `${say}，${key === 'cost' ? '價錢' : '時間'}差不多。`;
+  const win = a.o[key] < b.o[key] ? a.o : b.o;
+  return `${say}；「${win.name}」${key === 'cost' ? `便宜 ${diff} 元` : `快 ${diff} 分`}。`;
 }
 
 export function demoSummary(it, results, suggestions = []) {
@@ -323,6 +340,7 @@ function summaryCore(it, results, suggestions = []) {
   if (it.reset) return '好，重新開始。想去哪裡、想查什麼？沒說起點的話，我用您現在的位置。';
   if (it.intent === 'access') return '阿幫目前拿到的開放資料沒有電梯、無障礙出口的位置，還查不到是哪一站、哪個出口。台北捷運各站都設有無障礙電梯，位置可以看站內指標，或撥台北捷運客服 (02)218-12345 問；告訴我要去哪裡，我可以幫您排少走路的路線（記得說坐輪椅或行動不便）。';
   if (it.intent === 'scamAsk' && it.pasted && it.lang !== 'en') return '這則訊息有網址，又催您限時處理、要您點連結或付款，很像詐騙簡訊。按上面的「帶到防詐檢查」，我在防詐幫您比對 165 的詐騙手法；確認之前先不要點連結、不要回傳資料或驗證碼。有疑問請撥 165。';
+  if (it.intent === 'scamAsk' && it.scamHint && it.lang !== 'en') return `聽起來像常見的「${it.scamHint.category}」詐騙手法：${String(it.scamHint.advice).replace(/你/g, '您')}確認之前先不要匯款、不要給驗證碼或個資；有疑問請撥 165 反詐騙專線（免付費）。要比對完整的訊息，可以到「防詐」貼上或拍下來。`; // 說了對方怎麼講、規則庫認得（2026-12-05 走查）
   if (it.intent === 'scamAsk') return it.lang === 'en' ? "To check a suspicious message, open Anti-fraud (Home → Anti-fraud) and paste the message, link or phone number, or take a photo of it. Until then, don't click links, transfer money, or share codes." : '要檢查可疑的訊息，請到「防詐」（首頁 → 防詐）把簡訊、LINE、網址或來電號碼貼上，或拍下來，我幫您比對 165 的詐騙手法。確認之前，先不要點連結、不要匯款、不要給驗證碼。';
   if (it.intent === 'limits') return '我不能替您按叫車、付款或訂票（安全與隱私，付款與個資只在官方 App 裡處理）：我會給您官方 App 或網站的連結，由您自己確認、付款。要的話告訴我要去哪裡，我比較怎麼去、附上官方叫車連結。';
   if (it.intent === 'emergency') return '如果有人受傷、昏倒或有危險，先打 119（救護、火災）或 110（報警）；手機沒有 SIM 卡或沒訊號也可以撥 112。在安全的地方等救援，不要移動受傷的人。需要的話我可以幫您查最近的路怎麼走。';
@@ -373,7 +391,8 @@ function summaryCore(it, results, suggestions = []) {
       : it.askWhat === 'when' ? `現在出發、坐「${bestOpt0.name}」約 ${bestOpt0.arriveAt || '—'} 到；要幾點前到可以跟我說（例如「9 點前要到」），我幫您算幾點出門。`
         : `「${bestOpt0.name}」約 ${bestOpt0.minutes} 分${bestOpt0.arriveAt ? `（${bestOpt0.arriveAt} 到）` : ''}。`) : ''; // 追問時間、票價、幾點出門：先回答問的（PM 第二輪 #3）
     const synth = !it.departTime && !it.arriveBy && it.tomorrow && trip?.data?.departAt ? `（${dayWord(it)} ${trip.data.departAt} 出發算的；要改時間跟我說幾點。）` : ''; // 「明天去台北101」沒說幾點：說清楚用幾點算的（PM 第二輪審查）
-    const when = `${asked}${synth}${it.departTime ? `${dayWord(it)} ${it.departTime} 出發：` : ''}${it.nearRail && it.to ? `最近的${it.nearRail === 'THSR' ? '高鐵' : '火車'}站是「${String(it.to).replace(/臺/g, '台')}」。` : ''}`; // 說了幾點出發、沒說哪一站的火車站，總結先講（P5-2、P5-4）
+    const flightSay = it.flight ? `（${it.flight.at} 的飛機：${it.flight.lead >= 120 ? '國際線' : '國內線'}建議起飛前 ${it.flight.lead / 60} 小時到機場，以 ${it.arriveBy} 前到算。）` : ''; // 2026-12-05 走查
+    const when = `${flightSay}${compareSay(it, trip?.data)}${asked}${synth}${it.departTime ? `${dayWord(it)} ${it.departTime} 出發：` : ''}${it.nearRail && it.to ? `最近的${it.nearRail === 'THSR' ? '高鐵' : '火車'}站是「${String(it.to).replace(/臺/g, '台')}」。` : ''}`; // 說了幾點出發、沒說哪一站的火車站，總結先講（P5-2、P5-4）
     const pre = `${when}${it.from || it.fromPoint ? '' : it.noLocation ? `（沒拿到您的位置，先從「${DEFAULT_FROM}」算；告訴我從哪出發就重算。）` : `（您沒說從哪出發，我先用「${DEFAULT_FROM}」算。）`}`;
     // 今天不會來的直達路線（站牌即時資訊：今日未營運、末班已過、交管不停靠；plan_trip 或盯到站後重排已排除）：先說，使用者才知道為什麼不推它
     const off = (trip?.data.missing || []).filter((m) => m.kind === 'route');

@@ -18,7 +18,7 @@ export const HabitSchema = z.partialRecord(z.enum(MODES), z.number().min(0).max(
 /** 建議方案的下一步（捷運帶上車站名：「問『台北車站下一班』看即時到站」） */
 /** 只由程式判斷的狀態（多人同行看 party、可能下雨看預報）：不給呼叫端直接指定 */
 const AUTO_ONLY = ['group', 'rainSoon', 'traffic'];
-export const nextStepOf = (o) => (!o ? null : o.role === 'metro' && o.metro ? `${NEXT_STEP.metro}；要看下一班可以問「${/站$/.test(o.metro.from) ? o.metro.from : `${o.metro.from}站`}下一班」` : NEXT_STEP[o.role] || null);
+export const nextStepOf = (o) => (!o ? null : o.farAccess && NEXT_STEP[o.role] ? `先坐客運或叫車到${/站$/.test(o.farAccess.station) ? o.farAccess.station : `${o.farAccess.station}站`}（約 ${o.farAccess.km} 公里，客運班次看業者公告）；${NEXT_STEP[o.role]}` : o.farEgress && NEXT_STEP[o.role] ? `${NEXT_STEP[o.role]}；到${/站$/.test(o.farEgress.station) ? o.farEgress.station : `${o.farEgress.station}站`}後轉客運或叫車（約 ${o.farEgress.km} 公里，客運班次看業者公告）` : o.role === 'metro' && o.metro ? `${NEXT_STEP.metro}；要看下一班可以問「${/站$/.test(o.metro.from) ? o.metro.from : `${o.metro.from}站`}下一班」` : NEXT_STEP[o.role] || null);
 
 /** 依建議方式的下一步（模型轉述照這句說；例：叫車不要提公車到站提醒，A2 轉述受程式約束） */
 export const NEXT_STEP = {
