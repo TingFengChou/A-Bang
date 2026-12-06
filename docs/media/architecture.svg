@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1080" width="1600" height="1080" role="img" aria-labelledby="t d">
   <title id="t">阿幫系統架構</title>
-  <desc id="d">四種使用端經由出口層進入；問阿幫走 Agent 層，Claude 等 MCP client 與開發者直接呼叫 MCP Tool Registry；工具經服務層與快取查政府開放資料。手機上的 AI 先判斷意圖、最後改寫回答，數字由程式護欄檢查；伺服器不呼叫語言模型。</desc>
+  <desc id="d">四種使用端經由出口層進入；問阿幫走阿幫自己的 Agent 層；Claude 等 MCP client 自己就是 agent，和開發者一樣直接呼叫 MCP Tool Registry；工具經服務層與快取查政府開放資料。手機上的 AI 先判斷意圖、最後改寫回答，數字由程式護欄檢查；伺服器不呼叫語言模型。</desc>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#46524F"/>
@@ -40,8 +40,8 @@
   <rect x="810" y="60" width="365" height="160" rx="18" fill="#FBFCFA" stroke="#D3DEDA" stroke-width="2"/>
   <text x="832" y="98" class="h">Claude 等 AI</text>
   <text x="832" y="128" class="s">MCP client（遠端連接器、桌面版）</text>
-  <text x="832" y="154" class="s">模型在對方那端，阿幫提供工具</text>
-  <text x="832" y="180" class="s">結果附互動卡片（MCP Apps）</text>
+  <text x="832" y="154" class="s">agent 是 Claude 自己：聽懂、回答</text>
+  <text x="832" y="180" class="s">阿幫只出工具與互動卡片（MCP Apps）</text>
 
   <rect x="1195" y="60" width="365" height="160" rx="18" fill="#FBFCFA" stroke="#D3DEDA" stroke-width="2"/>
   <text x="1217" y="98" class="h">開發者／其他服務</text>
@@ -71,10 +71,11 @@
   <rect x="40" y="392" width="750" height="168" rx="18" fill="#FBFCFA" stroke="#0F766E" stroke-width="2.5"/>
   <text x="62" y="428" class="h">Agent 層　</text>
   <text x="180" y="428" class="m">core/agent・core/decide.js</text>
+  <text x="512" y="428" class="s">問阿幫時，阿幫自己是 agent</text>
   <rect x="62" y="444" width="345" height="48" rx="10" fill="#E6EEEA"/>
   <text x="78" y="474" class="s">判斷層：規則＋分類器＋手機判斷</text>
   <rect x="423" y="444" width="345" height="48" rx="10" fill="#E6EEEA"/>
-  <text x="439" y="474" class="s">回答：規則／Claude／地端模型</text>
+  <text x="439" y="474" class="s">回答：規則／Claude API／地端模型</text>
   <rect x="62" y="500" width="345" height="48" rx="10" fill="#E6EEEA"/>
   <text x="78" y="530" class="s">決策引擎：程式計分（也在工具裡）</text>
   <rect x="423" y="500" width="345" height="48" rx="10" fill="#E6EEEA"/>
@@ -92,7 +93,7 @@
   <!-- MCP 直接呼叫 -->
   <line x1="992" y1="348" x2="992" y2="600" stroke="#46524F" stroke-width="2.5" marker-end="url(#ah)"/>
   <line x1="1377" y1="348" x2="1377" y2="600" stroke="#46524F" stroke-width="2.5" marker-end="url(#ah)"/>
-  <text x="1024" y="572" class="s">MCP、REST 直接呼叫工具</text>
+  <text x="1024" y="572" class="s">MCP、REST 直接呼叫工具，不經 Agent 層</text>
 
   <!-- 4 MCP Tool Registry -->
   <line x1="415" y1="560" x2="415" y2="600" stroke="#46524F" stroke-width="2.5" marker-end="url(#ah)"/>
