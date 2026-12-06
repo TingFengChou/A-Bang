@@ -42,7 +42,7 @@
 
 ## 架構
 
-![阿幫系統架構：四種使用端經出口層進入，問阿幫走阿幫自己的 Agent 層；Claude 等 MCP client 自己就是 agent，和 REST 一樣直接呼叫 MCP Tool Registry，工具經服務層查政府開放資料；手機上的 AI 先判斷、最後改寫回答，程式護欄檢查數字](docs/media/architecture.svg)
+![阿幫系統架構：四種使用端經出口層進入，問阿幫走阿幫自己的 Agent（手機上的 AI 聽懂與改寫、伺服器驗證查資料計分）；Claude 等 MCP client 自己就是 agent，和 REST 一樣直接呼叫 MCP Tool Registry，工具經服務層查政府開放資料；手機上的 AI 先判斷、最後改寫回答，程式護欄檢查數字](docs/media/architecture.svg)
 
 **MCP Tool Registry 是核心**：43 個 tools 只在 `core/tools/` 定義一次，各種使用端共用：
 - **手機 App 與網頁**：「問阿幫」走 `/api/v1/agent`，這時阿幫自己是 agent：Agent 層判斷意圖與狀態、輸出護欄把關（防詐不保證安全、不給投資建議、不說已代辦）；首頁與各頁走 REST，首頁「現在的建議」在手機上用 `core/home-suggest.js` 算。
