@@ -16,7 +16,7 @@
 |---|---|---|
 | 使用的地方 | 手機 App Abang（iOS／Android，Capacitor 原生外掛）、網頁 PWA、Claude 等 MCP client、開發者 | 手機上的 AI（Apple Intelligence／Gemini Nano）先判斷意圖與狀態、最後改寫回答（ADR-0014、0017、0020）；手機支援時生活類問題那一輪伺服器不呼叫語言模型；語音辨識與讀照片上的字也在手機上（ADR-0015） |
 | 出口 | `server/http.js`、`mcp/` | `/api/v1/agent`（問阿幫，NDJSON 事件流）、`/mcp`、`/mcp/:pack`（遠端 MCP，Streamable HTTP）＋ stdio、`/api/v1/tools/:name` 與頁面用的 REST（OpenAPI 由路由表與 registry 自動產生）；限流（REST 每 IP 每分鐘 120、MCP 60、問阿幫 10／每日 100）、結構化 log（不記內容、座標與 query string）、`/healthz` |
-| Agent 層 | `core/agent/`、`core/decide.js` | 判斷層（規則＋嵌入分類器＋手機判斷；有設定時另有地端模型）、回答（規則／Claude API／地端模型，`AGENT_PROVIDER`）、輸出護欄（L2：防詐不保證安全、附 165，不給投資建議，不說已代辦，`core/output-guards.js`）；MCP client 與 REST 不經過這一層：Claude 等 MCP client 自己就是 agent（聽懂、選工具、寫回答都在對方），阿幫的判斷層與輸出護欄不會跑，寫在工具裡的程式計分與防詐結果的 165 提醒照樣生效。決策引擎（程式計分，ADR-0010）在 `plan_trip` 工具裡，各出口共用 |
+| Agent 層 | `core/agent/`、`core/decide.js` | 判斷層（規則＋嵌入分類器＋手機判斷；有設定時另有地端模型）、回答（規則／Claude API／地端模型，`AGENT_PROVIDER`）、輸出護欄（L2：防詐不保證安全、附 165，不給投資建議，`core/output-guards.js`；「不說已代辦」在手機改寫的檢查 `core/edge-write.js`）；MCP client 與 REST 不經過這一層：Claude 等 MCP client 自己就是 agent（聽懂、選工具、寫回答都在對方），阿幫的判斷層與輸出護欄不會跑，寫在工具裡的程式計分與防詐結果的 165 提醒照樣生效。決策引擎（程式計分，ADR-0010）在 `plan_trip` 工具裡，各出口共用 |
 | MCP Tool Registry | `core/tools/` | 43 個 tools、8 個工具包（transit、weather、life、antifraud、gov、finance、ridehail、drama），`defineTool()` 只定義一次；L1 查詢；L2 是行動連結（只給官方連結且需確認，ADR-0011）與防詐判斷（加輸出護欄）；每次呼叫計量；25 種互動卡片（`public/ui/cards/`，網頁與 MCP Apps 共用） |
 | 服務層 | `core/services/`＋`*-mock.js`、`core/tdx-client.js`、`core/cwa-client.js`、`core/opendata-client.js` | 正規化資料、快取與 TTL、金鑰只在伺服器；示範資料介面相同，沒有金鑰也能完整運作 |
 | 資料源 | 政府與公營事業開放資料 | 交通部 TDX、中央氣象署、環境部、健保署、165（警政署）、內政部戶政、人事行政總處、外交部領事事務局、國發會我的E政府、財政部、臺北市與新北市環保局；台灣中油（國營事業）、證交所與櫃買中心；另有 MyDrama 公開片庫（短劇）與內建地標 |

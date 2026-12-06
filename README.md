@@ -45,7 +45,7 @@
 ![阿幫系統架構：四種使用端經出口層進入，問阿幫走阿幫自己的 Agent（手機上的 AI 聽懂與改寫、伺服器驗證查資料計分）；Claude 等 MCP client 自己就是 agent，和 REST 一樣直接呼叫 MCP Tool Registry，工具經服務層查政府開放資料；手機上的 AI 先判斷、最後改寫回答，程式護欄檢查數字](docs/media/architecture.svg)
 
 **MCP Tool Registry 是核心**：43 個 tools 只在 `core/tools/` 定義一次，各種使用端共用：
-- **手機 App 與網頁**：「問阿幫」走 `/api/v1/agent`，這時阿幫自己是 agent：Agent 層判斷意圖與狀態、輸出護欄把關（防詐不保證安全、不給投資建議、不說已代辦）；首頁與各頁走 REST，首頁「現在的建議」在手機上用 `core/home-suggest.js` 算。
+- **手機 App 與網頁**：「問阿幫」走 `/api/v1/agent`，這時阿幫自己是 agent：Agent 層判斷意圖與狀態、輸出護欄把關（防詐不保證安全、附 165，不給投資建議；手機改寫的回答另由程式擋「已代辦」說法）；首頁與各頁走 REST，首頁「現在的建議」在手機上用 `core/home-suggest.js` 算。
 - **Claude 等 AI** 走 `/mcp`（遠端 Streamable HTTP，或本機 stdio）。**這時 agent 是 Claude 自己**：聽懂問題、選工具、寫回答都由 Claude 的模型做，阿幫只提供同一組 tools 與互動卡片（MCP Apps），不經過 Agent 層（判斷層、輸出護欄不會跑）。寫在工具裡的邏輯照樣生效：`plan_trip` 的程式計分、防詐結果附的 165 提醒、正規化資料與快取。
 - Agent 層的「回答」可以設定成用 Claude API 寫（`AGENT_PROVIDER=claude`），那是阿幫 agent 裡的一個零件，和上面「Claude 當 agent」是兩回事；正式設定預設用規則，不呼叫語言模型。
 - **開發者**走 `/api/v1/tools/:name`（REST，OpenAPI 規格由 registry 自動產生）。
