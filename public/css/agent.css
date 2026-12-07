@@ -295,6 +295,20 @@ html.lite-motion .think-core, html.lite-motion .think-core * { animation: none !
 @media (prefers-reduced-motion: reduce) { .think-core, .think-core * { animation: none !important; } }
 /* 回答上方：這一輪手機上的 AI 有判斷時，照實說伺服器有沒有採用 */
 .device-line { margin: 10px 0 -2px; font-size: 12.5px; color: var(--muted); }
+/* 回報這個回答（HY-11）：回答下面一行小字按鈕，按了展開原因；對齊回答文字（頭像 32px＋間距 8px） */
+.answer-report { margin: 0 0 4px 40px; font-size: 13px; }
+.answer-report .report-open { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.answer-report .report-open:disabled { text-decoration: none; cursor: default; }
+.answer-report .report-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 8px 12px 10px; margin-top: 2px; }
+.answer-report .report-panel[hidden] { display: none; }
+.answer-report .report-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text); }
+.answer-report .report-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.answer-report .report-opt { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
+.answer-report .report-opt:disabled, .answer-report .report-cancel:disabled { opacity: .55; cursor: default; }
+.answer-report .report-cancel { min-height: 44px; padding: 6px 10px; border: 0; background: none; color: var(--muted); text-decoration: underline; font-size: 13px; cursor: pointer; }
+.answer-report .report-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.answer-report .report-status { margin: 0; padding-left: 4px; color: var(--muted); }
+.answer-report .report-status:empty { display: none; }
 
 /* 語音問阿幫（M14-01，agent/voice-ui.js）：輸入列的麥克風鍵＋「在聽」面板（同一套核心：Λ＋琥珀核心＋軌道，核心跟著音量 --lv 脈動）。
    只動 transform／opacity；reduced motion／lite-motion 不動，只留「在聽…」與辨識中的文字。 */

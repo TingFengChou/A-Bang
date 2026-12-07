@@ -23,7 +23,7 @@ async function startServer(env = {}) {
   // MCP 限流放寬：MCP Apps 那一項 7 張卡片各要多次往返，預設每分鐘 60 次在邊緣，CI 偶發 429 → 卡片沒有按鈕（2026-11-28）
   const proc = spawn(process.execPath, ['server/http.js'], {
     cwd: new URL('..', import.meta.url),
-    env: { ...process.env, PORT: '0', RATE_LIMIT_MCP: '2000', DEMO_MODE: '1', DEMO_CLOCK: '10:00', TDX_CLIENT_ID: '', TDX_CLIENT_SECRET: '', CWA_API_KEY: '', ANTHROPIC_API_KEY: '', AGENT_RPM: '500', AGENT_RPD: '5000', RATE_LIMIT_API: '2000', JUDGE: 'off', MYDRAMA_API_BASE: '', MYDRAMA_LINK_EPISODE: 'example-drama://watch/{id}/{ep}', MYDRAMA_LINK_EXERCISE: '', MYDRAMA_STORE_IOS: 'https://example.com/drama-ios', MYDRAMA_STORE_ANDROID: 'https://example.com/drama-android', ...env }, // 判斷層要下載模型，E2E 用規則（判斷層另有單元測試）; // 測試一分鐘內呼叫很多次 API，限流另在 mcp.test 測
+    env: { ...process.env, PORT: '0', RATE_LIMIT_MCP: '2000', DEMO_MODE: '1', DEMO_CLOCK: '10:00', TDX_CLIENT_ID: '', TDX_CLIENT_SECRET: '', CWA_API_KEY: '', ANTHROPIC_API_KEY: '', AGENT_RPM: '500', AGENT_RPD: '5000', RATE_LIMIT_API: '2000', JUDGE: 'off', MYDRAMA_API_BASE: '', MYDRAMA_LINK_EPISODE: 'example-drama://watch/{id}/{ep}', MYDRAMA_LINK_EXERCISE: '', MYDRAMA_STORE_IOS: 'https://example.com/drama-ios', MYDRAMA_STORE_ANDROID: 'https://example.com/drama-android', ANSWER_REPORT_DIR: 'off', ...env }, // 判斷層要下載模型，E2E 用規則（判斷層另有單元測試）; // 測試一分鐘內呼叫很多次 API，限流另在 mcp.test 測
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   await new Promise((res, rej) => {
@@ -2623,6 +2623,67 @@ test('回答在手機上寫：思考動畫出現「在手機上寫回答」→ �
   }, { init: THINK_RECORDER + FAKE_EDGE_WRITE('ok'), motion: true, ignore: /not in test/ });
 });
 
+// ───── 回報這個回答（HY-11；Google Play AI 生成內容政策、App Store 1.2）─────
+const reportBodies = (page) => {
+  const bodies = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/v1/report')) bodies.push(r.postDataJSON()); });
+  return bodies;
+};
+const REPORT_KEYS = ['intent', 'reason', 'source', 'version'];
+test('回報這個回答：回答下面的按鈕 → 選原因 → 只送原因、意圖、來源、版本（不送原句、回答、座標）；手機寫的回答來源是 edge；截圖', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const reports = reportBodies(page);
+    await page.fill('.chat-form input', '從西門町去台北101');
+    await page.press('.chat-form input', 'Enter');
+    await page.waitForSelector('.bubble.final', { timeout: 20000 });
+    await page.waitForSelector('.answer-report .report-open');
+    const answer = await page.textContent('.bubble.final .say');
+    const open = page.locator('.answer-report .report-open');
+    assert.equal(await open.textContent(), '回報這個回答');
+    assert.equal(await open.getAttribute('aria-expanded'), 'false');
+    assert.ok((await open.boundingBox()).height >= 44, '觸控目標 ≥ 44px');
+    await open.click();
+    assert.equal(await open.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await page.locator('.answer-report .report-opt').allTextContents(), ['不正確', '不恰當', '其他']);
+    for (const b of await page.locator('.answer-report .report-opt, .answer-report .report-cancel').all()) assert.ok((await b.boundingBox()).height >= 44);
+    assert.match(await page.textContent('.answer-report .report-note'), /不送您的問題、回答內容和位置/);
+    assert.equal(reports.length, 0, '按原因之前不送');
+    await page.locator('.answer-report').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: new URL('phone-report-answer.png', SHOTS).pathname });
+    // 取消：收起來、不送
+    await page.click('.answer-report .report-cancel');
+    assert.equal(await open.getAttribute('aria-expanded'), 'false');
+    assert.ok(await page.locator('.answer-report .report-panel').isHidden());
+    await open.click();
+    await page.click('.answer-report .report-opt:text-is("不正確")');
+    await page.waitForSelector('.answer-report.sent');
+    assert.match(await page.textContent('.answer-report .report-status'), /謝謝您，收到了/);
+    assert.equal(await open.textContent(), '已回報');
+    assert.ok(await open.isDisabled(), '一個回答只回報一次');
+    assert.equal(reports.length, 1);
+    const b = reports[0];
+    assert.deepEqual(Object.keys(b).sort(), REPORT_KEYS);
+    assert.deepEqual([b.reason, b.source, b.version.app], ['wrong', 'rule', 'web'], '示範模式：規則寫的回答、網頁版');
+    const sent = JSON.stringify(b);
+    for (const x of ['西門町', '台北', answer.slice(0, 8), '25.04', '121.5']) assert.ok(!sent.includes(x), `不送：${x}`);
+    await page.screenshot({ path: new URL('phone-report-sent.png', SHOTS).pathname });
+  });
+  // 手機寫的回答（ADR-0017）：來源 edge、意圖是手機判斷的、版本帶 edge pack 與模型
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const reports = reportBodies(page);
+    await page.fill('.chat-form input', '從西門町去台北101');
+    await page.press('.chat-form input', 'Enter');
+    await page.waitForSelector('.answer-report .report-open', { timeout: 20000 });
+    await page.click('.answer-report .report-open');
+    await page.click('.answer-report .report-opt[data-reason="other"]');
+    await page.waitForSelector('.answer-report.sent');
+    const b = reports[0];
+    assert.deepEqual(Object.keys(b).sort(), REPORT_KEYS);
+    assert.deepEqual([b.reason, b.source, b.intent, b.version.engine], ['other', 'edge', 'trip', 'gemini-nano']);
+    assert.match(b.version.pack, /^\d{4}\.\d{2}\.\d{2}-\d+$/);
+  }, { init: FAKE_EDGE_WRITE('ok'), ignore: /not in test/ });
+});
+
 // ───── 聽不懂時交給伺服器 AI（ADR-0025，HY-09）：假的模型伺服器（OpenAI 相容），手機判斷說聽不懂 ─────
 const FAKE_EDGE_UNKNOWN = FAKE_EDGE_WRITE('ok').replace('{"intent":"trip","states":[]}', '{"intent":"unknown","states":[]}');
 test('聽不懂時交給伺服器 AI：提議三個選項（模型 0 次）→ 按「交給伺服器 AI」→ 伺服器 AI 回答並照實說；不送情境與常用地點；設定「不要交給」就不提議；截圖', async () => {
@@ -2664,6 +2725,14 @@ test('聽不懂時交給伺服器 AI：提議三個選項（模型 0 次）→ �
       assert.match(await page.locator('.bubble.final').last().textContent(), /淡水老街在新北市淡水區/);
       assert.ok(await page.locator('text=這題交給阿幫伺服器上的 AI 模型再看一次').count(), '回答上方照實說交給了誰');
       await shot(page, 'phone-escalate-answer');
+      // 回報這個回答（HY-11）：伺服器 AI 寫的回答，來源是 server
+      const reports = reportBodies(page);
+      const rep = page.locator('.answer-report').last();
+      await rep.locator('.report-open').click();
+      await rep.locator('[data-reason="inappropriate"]').click();
+      await page.waitForFunction(() => document.querySelectorAll('.answer-report.sent').length === 1);
+      assert.deepEqual([reports[0].reason, reports[0].source], ['inappropriate', 'server']);
+      assert.ok(!JSON.stringify(reports[0]).includes('淡水'), '不送原句與回答');
       // 設定「不要交給」：不提議（照舊放聽不懂的選項）
       await page.evaluate(() => localStorage.setItem('abang.escalate', 'never'));
       await page.fill('.chat-form input', '公車到板橋了嗎');

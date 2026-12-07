@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { listTools, describeTool } from '../core/tools/index.js';
 import { restRoutes } from './rest.js';
 import { PROFILES } from '../core/agents/index.js';
+import { REPORT_REASONS, REPORT_SOURCES, REPORT_INTENTS, APP_VERSION_RE } from '../core/answer-report.js';
+import { VERSION_RE } from '../core/edge-pack.js';
+import { DEVICE_ENGINES } from '../core/agent/judge.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const ERR = { $ref: '#/components/schemas/Error' };
@@ -68,6 +71,21 @@ export function buildOpenApi(svc) {
       description: '手機 App 用手機上的 AI 猜使用者接下來想問的話，送來這裡用規則（與示範模式相同的 parseIntent）確認查得到才顯示。只收句子，不收情境與座標；不呼叫模型。docs/AGENT.md §5.5。',
       requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['asks'], properties: { asks: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string', maxLength: 60 } } }, example: { asks: ['捷運現在多久一班？', '台北101附近還有 YouBike 嗎？'] } } } } },
       responses: { 200: { description: '每句的結果：ok（查得到）、needSaved（要用到的常用地點）、ask（意圖與比對欄位）' }, 405: { description: '只接受 POST' }, ...errors },
+    },
+  };
+  paths['/api/v1/report'] = {
+    post: {
+      tags: ['Agent'], summary: '回報這個回答（HY-11：不正確、不恰當、其他）', operationId: 'postReport',
+      description: '回答旁「回報這個回答」送來這裡（Google Play AI 生成內容政策、App Store 1.2）。只收原因、意圖、回答來源（edge＝手機寫、server＝伺服器 AI、rule＝規則）與版本；多任何欄位（問題、回答文字、座標）就整筆 400。伺服器加上日期存成每天一個 NDJSON 檔（保存 90 天），HY-13 彙整用。只給本站與 App；每個來源每小時 20 次。docs/AGENT.md §3.8。',
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', additionalProperties: false, required: ['reason', 'intent', 'source', 'version'],
+        properties: {
+          reason: { enum: REPORT_REASONS }, intent: { enum: REPORT_INTENTS }, source: { enum: REPORT_SOURCES },
+          version: { type: 'object', additionalProperties: false, required: ['app'], properties: { app: { type: 'string', pattern: APP_VERSION_RE.source, description: '網頁版是 web；App 是版本號' }, pack: { type: 'string', pattern: VERSION_RE.source, description: '手機判斷用的 edge pack 版本' }, engine: { enum: DEVICE_ENGINES } } },
+        },
+        example: { reason: 'wrong', intent: 'trip', source: 'edge', version: { app: '1.0.0', pack: '2026.12.07-0', engine: 'gemini-nano' } },
+      } } } },
+      responses: { 200: { description: '收到了：{ data: { ok: true } }' }, 405: { description: '只接受 POST' }, ...errors },
     },
   };
   paths['/mcp'] = {

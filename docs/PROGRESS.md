@@ -11,6 +11,13 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-11 回報這個回答（上架規範，ADR-0025 第 7 點）
+- 做了：每一輪阿幫的回答下面「回報這個回答」→ 不正確／不恰當／其他（`public/js/agent/report.js`，生活與防詐都有）；`POST /api/v1/report`（`server/report.js`）只收 `{ reason, intent, source, version: { app, pack?, engine? } }`，zod strict（`core/answer-report.js`），多了原句、回答、座標就 400；回答來源：手機寫（`answer_draft` 改寫通過）＝edge、伺服器 AI（claude／local、經同意的升級）＝server、其他＝rule。只收本站與 App 的 JSON、每個來源每小時 20 次（限流鍵是每天換鹽的雜湊）、全站每天 10,000 筆；存成每天一個 NDJSON 檔（`ANSWER_REPORT_DIR`，預設 `.cache/reports/`），一行只有日期與這幾樣，保存 90 天；log 只記原因、意圖、來源；`summarizeReports()` 給 HY-13 彙整。隱私權政策加一段草稿（標待法務確認）。不附回答文字（待 Austin 決定）。sw `v1.3.97`。
+- 測試：新增 `test/answer-report.test.js` 7 項、`test/agent-http.test.js` 1 項（另把 `/api/v1/report` 加進跨站 403／415 檢查）；E2E 新增「回報這個回答」1 項（示範模式 rule、手機寫 edge），「聽不懂時交給伺服器 AI」加一段回報（server）；截圖 `phone-report-answer.png`、`phone-report-sent.png`
+- 文件：`docs/AGENT.md` §3.8、`docs/UX.md` §5.0.2.1、`docs/PLAN.md` HY-11、`.env.example`、OpenAPI（`server/openapi.js`）
+- 下一個：HY-12（其他 session 進行中）
+- 卡住：⛔ 上架前法務確認隱私權政策段落與保存期間；回報要不要附回答文字由 Austin 決定
+
 ## 2026-12-07 HY-03 其餘部分：判斷提示詞與訓練例句由 registry 產生（ADR-0025）
 - 做了：每個判斷層意圖多 `prompt.describe`（伺服器模型判斷提示詞的那一行）與 `train`（嵌入分類器的訓練例句，418 句搬進 `core/intents/list.js`；有狀態或前文寫物件）。新的 `core/intents/judge-files.js` 產生 `core/agent/judge-prompt.txt`（開頭、意圖清單、狀態說明、23 條判斷原則；判斷原則多半跨兩三個意圖，留在產生器，檢查裡面提到的意圖與狀態名稱都還在 registry）與 `core/data/judge-train.json`（`TRAIN_ORDER` 保留原本加入的先後，新例句排在最後；重複、不認得的狀態、順序表對不上都擋）。`npm run build:edge-pack` 一起寫出、`--check` 一起檢查（CI 已在跑）。`defineIntent` 檢查兩個新欄位；離線提案的「補例句」同時進 `train`，重複檢查也看 `train`。
 - 行為不變：產生的兩個檔案與手寫版**逐字相同**（提示詞 6,624 bytes、訓練例句 418 句），`judge-classifier.json` 記的訓練範例指紋不變，分類器參數不必重算；edge pack 內容與雜湊不變。

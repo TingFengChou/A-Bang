@@ -144,6 +144,15 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 - **升級那一輪**：`runModel(..., { escalated: { reason, tools, rounds: 3 } })`；請求經 `escalationBody` 只留對話文字（thread 最多 10 則、每則 500 字；sentence 只有這一句）、定位結果（照 `device_location` 流程，需要時再問一次）、不含地點的偏好；手機的情境、常用地點座標、手機判斷、健康資料都不送。工具只給候選意圖（A 前三名、手機、規則、最後的判斷；抽到地名加找地點與行程）用得到的 L1 查資料工具（`escalationTools`），模型叫白名單外的工具（叫車、訂票…）一律不執行；工具迴圈 3 輪；`status` 帶 `escalate: { reason }`，回答上方 `agent_note`「這題交給伺服器的 AI（Claude）再看一次」；回答經 L2 輸出護欄、行程照樣由 `decide.js` 計分。超過 `AGENT_ESCALATE_MS`（預設 20 秒）或模型出錯 → 中止，改回規則版（edge 模式、不再提議），回答上方照實說。log 記 `mode: 'escalate:local'|'escalate:claude'`、`escalate: 理由碼`，不記句子。
 - **同意文案**：照 ADR-0025 寫的版本，**上線前要 Austin／法務確認**（App Store 5.1.2(i)）。
 
+### 3.8 回報這個回答（ADR-0025 第 7 點，HY-11，2026-12-07）
+
+上架規範：Google Play「AI 生成內容」政策要求 App 內能回報 AI 生成的內容；App Store 1.2 要有回報機制。也是 L1 的訊號之一（HY-13 讀）。
+
+- **畫面**（`public/js/agent/report.js` `mountReport`，接在每一輪阿幫回答的泡泡下面；生活與防詐都有）：「回報這個回答」→ 展開「這個回答哪裡有問題？」三個原因（不正確 `wrong`、不恰當 `inappropriate`、其他 `other`）＋取消，下面一行小字說只送什麼；選一個就送出，成功說「謝謝您，收到了」、按鈕變「已回報」（一個回答只回報一次）；失敗照實說、可再按。
+- **請求** `POST /api/v1/report`：`{ reason, intent, source, version: { app, pack?, engine? } }`，zod `.strict()`（`core/answer-report.js` `validateReport`），多一個欄位（原句、回答文字、座標、裝置識別碼…）就整筆 400；`intent` 只收 registry 的意圖 id（防詐頁＝`scam`，伺服器沒有判斷層時＝`unknown`）；`source`：`edge`＝手機寫的（`answer_draft` 改寫通過）、`server`＝伺服器的 AI 模型（`status.mode` 是 claude／local，含經同意的升級）、`rule`＝程式照資料寫的（示範、規則、手機改寫沒通過）；`version.app` 網頁版是 `web`、App 是版本號，`pack` 是現在用的 edge pack 版本，`engine` 是用到的手機模型（apple／gemini-nano）。**不附回答文字**（要不要附待 Austin 決定）。
+- **伺服器**（`server/report.js`）：只收本站與 App 來源的 JSON（同 `/api/v1/agent` 的 403／415）；同一來源每小時 20 次（限流鍵是每天換一次的亂數鹽＋IP 的雜湊，只在記憶體）；全站每天最多 10,000 筆。存成每天一個 NDJSON 檔 `answer-reports-YYYY-MM-DD.ndjson`（`ANSWER_REPORT_DIR`，預設 `.cache/reports/`；`off` 只在記憶體），一行只有台灣日期（不含時間）與上述欄位，保存 90 天（每天第一次寫入時刪掉更舊的）。log 只記 `answer report { reason, intent, source }`，不記 IP、版本。彙整：`createReportStore().rows({ since })` → `summarizeReports()`（總數、依原因、來源、edge pack 版本、各意圖的原因與來源，只有次數）。
+- **隱私權政策**：`#/privacy` 加了一段草稿，**上架前要 Austin／法務確認**（保存期間、要不要附回答文字）。
+
 ## 4. 模型模式（✅ M5-05，ADR-0012）
 
 `core/agent/provider.js` `pickProvider(env)` 依環境變數選模式：`DEMO_MODE=1` 一律示範；`AGENT_PROVIDER=claude|local|demo` 指定時照指定（缺設定啟動即報錯）；未指定時有 `ANTHROPIC_API_KEY` → claude，有 `LOCAL_LLM_URL`＋`LOCAL_LLM_MODEL` → local，否則 demo。
