@@ -33,6 +33,8 @@ import ai from './pages/ai.js';
 import { settings, privacy } from './pages/settings.js';
 import { busSearch, busRoute, busStation, favPage } from './pages/bus.js';
 import { startAppIntents } from './app-intents.js';
+import { startEdgePack } from './edge-pack.js';
+import { BUILTIN_EDGE_PACK, EDGE_INTENTS, EDGE_STATES, edgeCap } from './edge-judge.js';
 applyBigText(); // 大字模式（第十五輪）：越早套越好，免得先看到小字再跳
 
 const routes = [
@@ -324,6 +326,8 @@ if (typeof cap?.addListener === 'function' && cap.getPlatform?.() === 'android')
 
 // Siri、捷徑、Spotlight 交給 App 的事（M16-02）：問阿幫、查詐騙、打開某一頁（只有 iOS App）
 startAppIntents().catch(() => {});
+// 手機判斷用的資料檔（edge pack，ADR-0025）：只在手機 App 裡；載入存著的版本，稍後在背景檢查新版（失敗照用內建版）
+if (edgeCap()) startEdgePack({ builtin: BUILTIN_EDGE_PACK, intents: EDGE_INTENTS, states: EDGE_STATES, appVersion: typeof globalThis.__ABANG_APP_VERSION__ === 'string' ? globalThis.__ABANG_APP_VERSION__ : null }).catch(() => {});
 
 // 手機鍵盤打開時收起輸入列上方的提示列、浮動鍵（css: html.kb-open）
 watchKeyboard();

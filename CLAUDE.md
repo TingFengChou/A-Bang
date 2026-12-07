@@ -78,6 +78,7 @@ core/            唯一的資料與邏輯層
   opendata-client.js 免金鑰開放資料下載與快取（M10）；services/life.js 生活服務（空品、地震、藥局、垃圾車、油價、發票）；services/stock.js 股市收盤（證交所、櫃買中心）
   judge-classify.js 判斷層 A 嵌入分類器的純函式（伺服器與手機上的小模型共用，E3）；data/judge-classifier.json 手機用的參數
   edge-write.js  手機寫的回答的程式護欄（ADR-0017，純函式，經 /core/ 給前端）；agent/answer-facts.js 給手機的事實清單
+  edge-pack.js   edge pack（手機判斷用的有簽章資料檔，ADR-0025、docs/EDGE_PACK.md）：驗章、選版、防降級、分批、本機退回、依模型版本選指示（純函式，經 /core/ 給前端）；services/edge-pack.js 放發布的檔案；scripts/edge-pack-publish.js 從 Keychain 讀私鑰簽章
   scam-check.js  防詐規則比對、風險等級、寄件號碼（M7）；data/scam-rules.json 規則庫；csv.js CSV 解析
   vision-text.js 阿幫會看：讀到的字分類（可疑訊息、站牌路牌、發票）與組問題（純函式，前端以 /core/vision-text.js 共用，M14-02）
   services/govservice.js 去政府辦事要帶什麼（我的E政府申辦服務資訊，M16-04a）；data/gov-services-sample.json 示範用的真實片段
