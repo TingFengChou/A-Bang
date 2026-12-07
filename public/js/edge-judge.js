@@ -6,7 +6,7 @@
 // 只送「意圖、狀態、引擎」（＋手機提議的一題 ask，ADR-0020）；不送模型原文；方案排序仍由伺服器 decide.js 計分（ADR-0010）。
 // 同一次呼叫也請模型決定要不要先問使用者一題（ask）：形狀先在手機上檢查（core/edge-ask.js），不過就不送；伺服器再驗證內容，不過就照規則問。
 import { unsafeAsk } from '../../core/suggest.js';
-import { EDGE_ASK_GUIDE, normalizeEdgeAsk, edgeAskShape, requestAsk, askAbout } from '../../core/edge-ask.js';
+import { EDGE_ASK_GUIDE, EDGE_ASK_SLOTS, EDGE_ASK_STATES, normalizeEdgeAsk, edgeAskShape, requestAsk, askAbout } from '../../core/edge-ask.js';
 import { cleanTopic } from '../../core/topic.js';
 import { EMBED_ENGINE, embedJudge, embedReady, warmEmbed } from './edge-embed.js';
 import { selectEngine } from '../../core/edge-pack.js';
@@ -86,6 +86,19 @@ export function judgeSelection(c = cap()) {
   if (sel) return { instructions: sel.instructions, version: a.version, id: sel.id, engine, builtin: a.pack === BUILTIN_EDGE_PACK };
   const b = selectEngine(BUILTIN_EDGE_PACK, engine, modelInfo);
   return { instructions: b.instructions, version: BUILTIN_EDGE_PACK_VERSION, id: b.id, engine, builtin: true };
+}
+/**
+ * judge 的列舉清單（HY-04）：現在用的 edge pack 有 intents／states 就用它的（checkPack 已確認都是這個 App 認得的），否則用內建的。
+ * iOS 依這幾份在執行時組結構化輸出的 schema（DynamicGenerationSchema；改清單不必重建 App），不合格時外掛改用編譯時的靜態 schema；
+ * Android 不用（Gemini Nano 照指示回 JSON）。出題種類與狀況來自 core/edge-ask.js（狀況前面多一個 none）。
+ * @returns {{ intents: string[], states: string[], askSlots: string[], askStates: string[] }}
+ */
+/** 出題狀況的列舉：none（slot 不是 state 時填的）＋可以問的狀況 */
+export const JUDGE_ASK_STATES = Object.freeze(['none', ...EDGE_ASK_STATES]);
+export function judgeLists() {
+  const p = activeEdgePack()?.pack;
+  const list = (v, dflt) => (Array.isArray(v) && v.length ? v : dflt);
+  return { intents: list(p?.intents, EDGE_INTENTS), states: list(p?.states, EDGE_STATES), askSlots: EDGE_ASK_SLOTS, askStates: JUDGE_ASK_STATES };
 }
 /** 這支手機要用哪一份指示（prewarm 與 judge 要同一份，iOS 才會用到預先載入的 session） */
 export const judgeInstructions = (c = cap()) => judgeSelection(c).instructions;
@@ -196,7 +209,7 @@ export async function edgeStatus() {
 export function edgePrewarm() {
   const c = cap();
   if (!edgeEnabled() || !edgeForeground()) return;
-  if (c) c.nativePromise(PLUGIN, 'prewarm', { instructions: judgeInstructions(c) }).catch(() => {});
+  if (c) c.nativePromise(PLUGIN, 'prewarm', { instructions: judgeInstructions(c), ...judgeLists() }).catch(() => {}); // iOS 順便先組好 schema（HY-04）
   warmEmbed(); // 下載過小模型（E3）就從手機上的快取載入（不連網）；沒下載過不做事
 }
 
@@ -291,7 +304,7 @@ async function nativeJudge(text, history = [], { timeout = EDGE_TIMEOUT_MS, cont
   let timer;
   const t0 = Date.now();
   try {
-    const call = c.nativePromise(PLUGIN, 'judge', { text: String(text).slice(0, 500), history: history.slice(-2).map((h) => String(h).slice(0, 200)), instructions: judgeInstructions(c), intents: EDGE_INTENTS, states: EDGE_STATES, context: String(context || '').slice(0, JUDGE_CONTEXT_MAX) });
+    const call = c.nativePromise(PLUGIN, 'judge', { text: String(text).slice(0, 500), history: history.slice(-2).map((h) => String(h).slice(0, 200)), instructions: judgeInstructions(c), ...judgeLists(), context: String(context || '').slice(0, JUDGE_CONTEXT_MAX) });
     // 逾時後原生端仍在跑：跑完前下一題不再呼叫（避免排隊），跑完的結果丟掉（不會用到下一題）
     inflight = call.catch((e) => noteEdgeError(e?.message)).finally(() => { inflight = null; });
     const r = await Promise.race([call, new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeout); })]);

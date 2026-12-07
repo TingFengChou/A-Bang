@@ -46,7 +46,7 @@ test('判斷層的意圖都有手機說明、規則入口；iOS edgeIntents 與�
   }
   const swift = await readFile(new URL('../ios/App/App/AbangEdgeAIPlugin.swift', import.meta.url), 'utf8');
   const list = /let edgeIntents = \[([^\]]+)\]/.exec(swift)[1].match(/"([a-z_]+)"/g).map((s) => s.slice(1, -1));
-  assert.deepEqual(list, EDGE_INTENTS, 'iOS edgeIntents（HY-04 改成動態清單前要手動同步）');
+  assert.deepEqual(list, EDGE_INTENTS, 'iOS edgeIntents（HY-04 起是靜態備援，仍要與內建 edge pack 相同）');
   assert.equal(intentById('trip').pack, 'transit');
   assert.equal(intentById('nope'), null);
 });

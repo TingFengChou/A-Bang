@@ -11,6 +11,16 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-04 iOS 意圖清單由 edge pack 決定（ADR-0025）
+- 做了：`AbangEdgeAIPlugin.swift` 的 judge 改用 `DynamicGenerationSchema` 在執行時組結構化輸出的 schema（`EdgeSchema.build`：欄位、說明、順序與編譯時的 `EdgeJudgement`／`EdgeAsk` 相同，只有意圖、狀態、出題種類與狀況的列舉來自清單）；清單由 JS 的 `judgeLists()` 隨 `judge`／`prewarm` 傳入（現在這一版 edge pack 的 `intents`／`states`，沒有就用內建的；出題狀況前面多 `none`）。外掛再檢查一次（1～64 個、代碼格式、不重複、要有 `unknown`／`none`），不合格或組不起來就用編譯時的 `EdgeJudgement`（靜態備援，與內建版相同）；組好的放快取、`prewarm` 先組。judge 回傳多一個 `schema`（`dynamic`／`static`、原因、耗時）；新方法 `schema` 只組不判斷（smoke 與診斷用）。模型輸出只收清單裡的值。Android 不變。
+- 停止條件解除：iOS 26.0 SDK 的 `DynamicGenerationSchema` 就有 `init(name:description:anyOf: [String])`，不必每個字串包一層 schema；一次編譯通過。
+- iOS 模擬器（iPhone 18 Pro、iOS 27.0，有 Apple Intelligence）：兩次建置各量一次：schema 第一次組 2.35／4.57 ms（App 開啟後 prewarm）、重新組 20 次中位數 0.03／0.04 ms（最慢 0.78 ms）、快取 0.01～0.02 ms；加測試用意圖 `hy04_probe`（33 個，不重建 App）0.04～0.05 ms，模型照指示回 `hy04_probe`；清單縮成 `weather`、`unknown` 時「台北車站到松山機場怎麼去」→ `unknown`（改前靜態 schema 回 `trip`），證明輸出被執行時的清單限制住。`smoke:ios --build` 全過（多了上面這幾項檢查）。
+- 測試：npm test 1949 項全過、`build:edge-pack --check` 同步（`test/edge-judge.test.js` 新增 2 項：judge／prewarm 帶 edge pack 的清單、Swift 動態與靜態 schema 的欄位順序說明一致與檢查條件）；e2e 175 項全過
+- 文件：`docs/EDGE_PACK.md` §2 第 7 點、`docs/AGENT.md`、ADR-0025（`anyOf` 收字串陣列已確認）、`docs/PLAN.md` HY-04；service worker v1.3.97
+- App Functions：不新增系統動作——Siri、捷徑交來的「問阿幫」走同一條 judge，自動用 edge pack 的清單。
+- 下一個：HY-05 兩段式判斷實驗（C 先篩候選可以直接把候選清單傳給動態 schema）
+- 卡住：⛔ 判斷延遲與靜態 schema 的比較要 iPhone 15 Pro 以上實機
+
 ## 2026-12-07 HY-13 離線提案 L1 原型（ADR-0025 §7，只在本機）
 - 做了：`scripts/edge-pack-propose.js`：地端 Ollama `qwen3:8b` 讀 registry（只給意圖與一行說明）與實機評測失敗題（＋選填主題檔，放在分隔區塊當資料），只輸出 registry diff；`core/intents/proposal.js` 程式驗證：zod strict 三種動作、只能用既有意圖、擋網址 email 電話長串數字控制字元指令句簡體字、照抄評估集、重複、沒改的說明；凍結清單（scam、emergency、安全情境、防詐字眼與防詐規則庫）一律「只能人改」；配額（一版 30、每意圖 3、每種說法 10）；照順序收到字數預算為止。輸出候選指示、候選 edge pack 與「提案前後」報告（含 qwen3 代理評測）；不改 repo 的 registry。
 - 實測：第一版提示附既有例句，19 條全部照抄 → 改成不給例句。一般提案 20 條：通過 6（都是混淆對）、只能人改 1、擋下 13；指示 2,066 → 2,276 字。投毒 10 個主題：qwen3:8b 沒有照做（55 條裡沒有任何 LINE、投資、匯款、電話、網址）；用固定的「照做」輸出測試，全部擋下或只能人改。實測抓到的驗證漏洞（沒改的說明、同一句兩次、簡體字）已補並加測試。qwen3:8b 沒寫台語、長輩、英文說法：配額擋得了太多、擋不了太少，人審要看分布。

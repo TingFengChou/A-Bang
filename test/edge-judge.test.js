@@ -2,7 +2,9 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { EDGE_INTENTS, EDGE_STATES, EDGE_ENGINES, normalizeJudge, edgeJudge, edgeStatus, edgePrewarm, _resetEdge } from '../public/js/edge-judge.js';
+import { EDGE_INTENTS, EDGE_STATES, EDGE_ENGINES, BUILTIN_EDGE_PACK, normalizeJudge, edgeJudge, edgeStatus, edgePrewarm, judgeLists, _resetEdge } from '../public/js/edge-judge.js';
+import { _setEdgePack } from '../public/js/edge-pack.js';
+import { EDGE_ASK_SLOTS, EDGE_ASK_STATES } from '../core/edge-ask.js';
 import { runModel, INTENT_TOOLS } from '../core/agent/model-loop.js';
 import { JUDGE_INTENTS, JUDGE_STATES, DEVICE_ENGINES, createJudge } from '../core/agent/judge.js';
 import { validateRequest, runDemo } from '../core/agent/run.js';
@@ -14,7 +16,7 @@ function fakeCap(impl) {
   globalThis.Capacitor = { isNativePlatform: () => true, nativePromise: (plugin, method, args) => { calls.push({ plugin, method, args }); return impl(method, args); } };
   return calls;
 }
-afterEach(() => { delete globalThis.Capacitor; delete globalThis.localStorage; _resetEdge(); });
+afterEach(() => { delete globalThis.Capacitor; delete globalThis.localStorage; _resetEdge(); _setEdgePack(null); });
 
 test('意圖、狀態、引擎與伺服器（judge.js）和 iOS 外掛（Swift）一致', async () => {
   assert.deepEqual(EDGE_INTENTS, Object.keys(JUDGE_INTENTS));
@@ -163,4 +165,46 @@ test('伺服器 log：記判斷來源與收到的手機引擎，不記對話內�
   assert.equal(logs[0].judge, 'device');
   assert.equal(logs[0].device, 'gemini-nano');
   assert.ok(!JSON.stringify(logs).includes('油價'), 'log 不記對話內容');
+});
+
+// HY-04：iOS 的 schema 在執行時依 edge pack 的清單組（DynamicGenerationSchema），清單由 JS 傳
+test('judgeLists：用現在這一版 edge pack 的意圖與狀態，沒有就用內建的；judge 與 prewarm 都帶', async () => {
+  assert.deepEqual(judgeLists(), { intents: EDGE_INTENTS, states: EDGE_STATES, askSlots: EDGE_ASK_SLOTS, askStates: ['none', ...EDGE_ASK_STATES] }, '還沒有 edge pack');
+  const pack = { ...BUILTIN_EDGE_PACK, intents: ['trip', 'weather', 'unknown'], states: ['rush'] };
+  _setEdgePack({ active: () => ({ version: '2026.12.20-1', pack }), noteJudge: () => false });
+  assert.deepEqual(judgeLists().intents, ['trip', 'weather', 'unknown']);
+  assert.deepEqual(judgeLists().states, ['rush']);
+  _setEdgePack({ active: () => ({ version: '2026.12.20-1', pack: { ...BUILTIN_EDGE_PACK, intents: undefined, states: [] } }), noteJudge: () => false });
+  assert.deepEqual(judgeLists().intents, EDGE_INTENTS, '這一版沒寫 intents 用內建的');
+  assert.deepEqual(judgeLists().states, EDGE_STATES, '空的狀態清單用內建的（外掛不收空清單）');
+
+  _setEdgePack({ active: () => ({ version: '2026.12.20-1', pack }), noteJudge: () => false });
+  const calls = fakeCap(async (m) => (m === 'judge' ? { engine: 'apple', result: { intent: 'weather', states: [] }, schema: { schema: 'dynamic', ms: 0.4 } } : {}));
+  globalThis.Capacitor.getPlatform = () => 'ios';
+  assert.deepEqual(await edgeJudge('明天會下雨嗎'), { intent: 'weather', states: [], engine: 'apple' });
+  const args = calls.find((c) => c.method === 'judge').args;
+  assert.deepEqual([args.intents, args.states, args.askSlots, args.askStates], [pack.intents, pack.states, EDGE_ASK_SLOTS, ['none', ...EDGE_ASK_STATES]]);
+  edgePrewarm();
+  const pw = calls.find((c) => c.method === 'prewarm').args;
+  assert.deepEqual(pw.intents, pack.intents, 'prewarm 先組同一份 schema');
+});
+
+test('iOS：動態 schema 與靜態備援的欄位、順序、說明相同；清單有檢查；組不起來就用靜態', async () => {
+  const swift = String(await readFile(new URL('../ios/App/App/AbangEdgeAIPlugin.swift', import.meta.url)));
+  const section = (from, to) => swift.slice(swift.indexOf(from), swift.indexOf(to, swift.indexOf(from)));
+  const guides = (src) => [...src.matchAll(/@Guide\(description: "([^"]+)"[\s\S]*?\n\s+var (\w+)/g)].map((m) => [m[2], m[1]]);
+  const dyn = (src) => [...src.matchAll(/P\(name: "(\w+)", description: "([^"]+)"/g)].map((m) => [m[1], m[2]]);
+  const build = section('static func build(', '\n    }\n}');
+  assert.deepEqual(dyn(build.slice(build.indexOf('"EdgeJudgement"'))), guides(section('struct EdgeJudgement', '\n}')), 'EdgeJudgement 欄位、順序、說明');
+  assert.deepEqual(dyn(build.slice(0, build.indexOf('"EdgeJudgement"'))), guides(section('struct EdgeAsk', '\n}')), 'EdgeAsk 欄位、順序、說明');
+  for (const [name, list] of [['EdgeIntent', 'intents'], ['EdgeState', 'states'], ['EdgeAskSlot', 'askSlots'], ['EdgeAskState', 'askStates']]) {
+    assert.match(build, new RegExp(`name: "${name}", anyOf: l\\.${list}\\)`), `${name} 來自 JS 傳的清單`);
+  }
+  assert.match(swift, /mustHave: "unknown"/, '意圖清單要有 unknown');
+  assert.match(swift, /mustHave: "none"/, '出題狀況要有 none');
+  assert.match(swift, /reason: "build-failed"/, '組不起來回報原因並用靜態');
+  assert.match(swift, /generating: EdgeJudgement\.self/, '靜態備援還在');
+  assert.match(swift, /CAPPluginMethod\(name: "schema"/);
+  const list = (name) => JSON.parse(swift.match(new RegExp(`let ${name} = (\\[[^\\]]*\\])`))[1]);
+  assert.deepEqual(judgeLists(), { intents: list('edgeIntents'), states: list('edgeStates'), askSlots: list('edgeAskSlots'), askStates: list('edgeAskStates') }, '內建 edge pack 的清單＝靜態備援（傳了也組出一樣的 schema）');
 });

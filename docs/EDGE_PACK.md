@@ -84,6 +84,8 @@ ADR-0025 第 3 點「離線迭代」的規格（HY-06 發布與回滾、HY-07 �
 4. **分批**：第一次開 App 在手機上產生 16 bytes 亂數種子（`abang.edgePack.seed`，**不送伺服器**）；每一版的桶號是 `SHA-256(種子:版本)` 前 4 bytes % 100，`rollout` 大於桶號才用新版——每一版先拿到的是不同的一群人。
 5. **本機自動退回**：新版前 20 次判斷裡，解析失敗或逾時 ≥ 4 次，而且失敗率高於上一版同期的 3 倍（上一版是 0 時只看 4 次）→ 退回上一版，記在本機（`localBad`，之後清單還指著它也不再裝），`rollbacks` 計數之後由 HY-14 的計數型指標回報（不含內容）。外掛回錯誤（不支援、背景被擋）不算。
 6. **選指示**（HY-07；「阿幫的腦袋」→ 手機上的模型 →「判斷指示（edge pack）」顯示現在用的版本、內建或下載的、哪一項，本機退回過幾次；被撤銷到停用時照實說）：`judgeSelection()` 用現在這一版裡、同引擎（iOS `apple`、Android `gemini-nano`）第一個 `when` 成立的；模型資訊來自外掛 `status()`（首頁、設定頁、「阿幫的腦袋」都會查），還沒查到時只有沒有 `when` 的項目成立。prewarm 與 judge 用同一份。
+7. **iOS 的結構化輸出清單**（HY-04）：`judgeLists()` 把現在這一版的 `intents`、`states`（沒寫或空的就用內建的）與出題種類、狀況（`core/edge-ask.js`，狀況前面多一個 `none`）隨 `judge`／`prewarm` 傳給外掛；外掛用 `DynamicGenerationSchema` 在執行時組 schema（欄位、說明、順序與編譯時的 `EdgeJudgement` 相同，列舉用 `init(name:description:anyOf: [String])`——iOS 26.0 SDK 就有，不必每個字串包一層），組好放快取、`prewarm` 先組。外掛自己再檢查一次清單（1～64 個、代碼格式、不重複、意圖要有 `unknown`、狀況要有 `none`），不合格或組不起來就用編譯時的 `EdgeJudgement`（與內建版相同），`judge` 回傳的 `schema` 欄位照實說（`dynamic`／`static`＋原因、耗時）。模型的輸出只收清單裡的值。**改清單不必重建 App**；清單仍只能是這個 App 認得的意圖（`checkPack`），所以這是讓資料檔能縮小或重排清單、並為之後的新意圖鋪路，不是讓資料檔開新功能。Android 不受影響（Gemini Nano 照指示回 JSON，JS 只收認得的值）。
+   - iOS 模擬器（iPhone 18 Pro、iOS 27.0，2026-12-07）：兩次建置各量一次：第一次組（App 開啟後 prewarm）2.35／4.57 ms；之後重新組 20 次中位數 0.03／0.04 ms（最慢 0.78 ms）；從快取拿 0.01～0.02 ms。加一個測試用意圖 `hy04_probe`（33 個）0.04～0.05 ms，模型照指示回 `hy04_probe`；清單縮成 `weather`、`unknown` 時「台北車站到松山機場怎麼去」回 `unknown`（輸出被清單限制住）。`npm run smoke:ios` 會檢查這幾項。判斷延遲與靜態 schema 的比較 ⛔ 留到 iPhone 實機。
 
 手機上存的東西（`abang.edgePack`）：資料檔與清單的簽章原文、最後收到的 `issuedAt`、每一版前 20 次判斷的成功失敗次數（最近 10 版）、本機退回的版本、退回次數、上次檢查時間。不含使用者的句子。
 

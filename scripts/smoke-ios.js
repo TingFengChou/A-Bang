@@ -132,6 +132,8 @@ async function main() {
     const hs = await evaluate("Capacitor.nativePromise('AbangHealth', 'status', {}).catch((e) => ({ error: e.message }))");
     if (hs.error) fail(`AbangHealth.status 失敗：${hs.error}`);
     else console.log(`✓ 健康資料：${hs.available ? `HealthKit 可用，權限 ${hs.permission}` : `不能用（${hs.reason}）`}`);
+    // HY-04：judge 的 schema 在執行時依 edge pack 的清單組（DynamicGenerationSchema）。不需要模型就能檢查；有模型時再實際判斷兩題
+    await hy04Schema(evaluate);
     // 「問阿幫」浮動鍵拉出對話、收起鍵收回（iOS 沒有返回鍵；Esc、點背景走同一個 closeSheet）
     await evaluate("(location.hash = '#/s/weather', 0)");
     await waitFor("!!document.getElementById('abang-fab')", 5000);
@@ -161,6 +163,39 @@ async function main() {
   const crashes = newCrashReports(started);
   if (crashes.length) fail(`有新的當機報告：${crashes.join('、')}（~/Library/Logs/DiagnosticReports）`); else console.log('✓ 沒有新的當機報告');
   console.log(process.exitCode ? '\n有項目沒過（截圖在 test/screenshots/ios-*.png）' : '\n全部通過（截圖在 test/screenshots/ios-*.png）');
+}
+
+/** HY-04：清單來自資料檔（App 內建或下載的 edge pack）、加一個測試用意圖不必重建 App、組 schema 的耗時（毫秒） */
+async function hy04Schema(evaluate) {
+  const call = (m, a) => evaluate(`Capacitor.nativePromise('AbangEdgeAI', ${js(m)}, ${js(a)}).catch((e) => ({ error: e.message }))`);
+  const lists = await evaluate("import('/js/edge-judge.js').then((m) => ({ lists: m.judgeLists(), pack: m.BUILTIN_EDGE_PACK.intents, version: m.judgeSelection().version }))");
+  if (JSON.stringify(lists.lists.intents) !== JSON.stringify(lists.pack)) fail('HY-04：judge 的意圖清單不是 edge pack 的');
+  const cur = await call('schema', lists.lists);
+  if (cur.error) { fail(`HY-04：AbangEdgeAI.schema 失敗：${cur.error}`); return; }
+  if (cur.schema !== 'dynamic' || cur.intents !== lists.lists.intents.length) fail(`HY-04：現在的清單沒有用動態 schema（${JSON.stringify(cur)}）`);
+  else console.log(`✓ HY-04 schema：動態，${cur.intents} 個意圖、${cur.states} 個狀態（edge pack ${lists.version}）；${cur.cached ? `prewarm 已組好（當時 ${cur.buildMs} ms），這次 ${cur.ms} ms` : `這次組 ${cur.ms} ms`}`);
+  const times = [];
+  for (let i = 0; i < 20; i++) { const r = await call('schema', { ...lists.lists, fresh: true }); if (Number.isFinite(r.ms)) times.push(r.ms); }
+  times.sort((a, b) => a - b);
+  if (times.length) console.log(`✓ HY-04 重新組 20 次：中位數 ${times[times.length >> 1]} ms、最快 ${times[0]} ms、最慢 ${times[times.length - 1]} ms`);
+  const probe = { ...lists.lists, intents: [...lists.lists.intents.filter((x) => x !== 'unknown'), 'hy04_probe', 'unknown'] };
+  const p = await call('schema', probe);
+  if (p.schema !== 'dynamic' || p.intents !== probe.intents.length) fail(`HY-04：加了測試用意圖沒有用動態 schema（${JSON.stringify(p)}）`);
+  else console.log(`✓ HY-04 加一個測試用意圖（hy04_probe）不必重建：${p.intents} 個意圖，組 ${p.ms} ms`);
+  const bad = await call('schema', { ...lists.lists, intents: ['trip', 'weather'] });
+  if (bad.schema !== 'static' || bad.reason !== 'invalid') fail(`HY-04：沒有 unknown 的清單應該改用靜態 schema（${JSON.stringify(bad)}）`);
+  else console.log('✓ HY-04 清單不合格（沒有 unknown）→ 靜態備援');
+  const st = await call('status', {});
+  if (!st.available) { console.log(`－ HY-04 模型這台不能用（${st.reason}）：實際判斷留到有 Apple Intelligence 的環境`); return; }
+  const ins = '你只判斷意圖。使用者說「探測」或「probe」時 intent 選 hy04_probe；其他照常判斷，判斷不出來選 unknown。states 留空、ask 留空。';
+  const j1 = await call('judge', { text: '探測', instructions: ins, ...probe });
+  if (j1.error) console.warn(`－ HY-04 測試用意圖判斷失敗：${j1.error}`);
+  else console.log(`${j1.result?.intent === 'hy04_probe' ? '✓' : '－'} HY-04 實際判斷「探測」→ ${j1.result?.intent}（${j1.schema?.schema} schema，模型 ${j1.ms} ms）`);
+  const narrow = { ...lists.lists, intents: ['weather', 'unknown'] };
+  const j2 = await call('judge', { text: '台北車站到松山機場怎麼去', instructions: ins, ...narrow });
+  if (j2.error) console.warn(`－ HY-04 縮小清單判斷失敗：${j2.error}`);
+  else if (!narrow.intents.includes(j2.result?.intent)) fail(`HY-04：清單只有 weather、unknown，模型卻回 ${j2.result?.intent}`);
+  else console.log(`✓ HY-04 清單縮成 weather、unknown 時「怎麼去」→ ${j2.result?.intent}（輸出被清單限制住；模型 ${j2.ms} ms）`);
 }
 
 main().catch((e) => { console.error(`✗ ${e.message}`); process.exitCode = 1; });
