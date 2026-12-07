@@ -1,7 +1,7 @@
 // 手機判斷的指示產生器（ADR-0025 §2、PLAN HY-03）：由意圖 registry 產生各平台的手機指示與 edge pack。
 // 取代以前手寫在 public/js/edge-judge.js 的 EDGE_INSTRUCTIONS 與 EDGE_JUDGE_INSTRUCTIONS_APPLE 的字串替換。
 // npm run build:edge-pack 寫出 core/data/edge-pack.json（之後發布用，HY-06）與 public/js/edge-pack-builtin.js（App 內建版）；
-// 測試（test/edge-pack.test.js）與 CI 檢查兩個檔案跟產生結果同步、指示沒有超過預算。
+// 測試（test/edge-pack-build.test.js）與 CI 檢查兩個檔案跟產生結果同步、指示沒有超過預算。
 import { createHash } from 'node:crypto';
 import { INTENTS, EDGE_INTENTS } from './index.js';
 import { EDGE_ASK_GUIDE } from '../edge-ask.js';

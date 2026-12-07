@@ -71,7 +71,7 @@ const judgeWith = (text, history, instructions) => evaluate(`(async () => {
 // 外掛自己 1.5 秒逾時（JUDGE_TIMEOUT_MS）；逾時後馬上再叫常會撞到「模型還在收尾」的錯誤，外掛就停用 10 分鐘（之後全部 unavailable）。
 // 比較時每題之間停一下、逾時或忙碌就等 2 秒重試（最多 2 次），重試次數兩份指示分開記在報告裡。
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const retries = { base: 0, cand: 0 };
+const retries = { base: 0, cand: 0, scenBase: 0, scenCand: 0 }; // 情境集的重試另外記（題目的重試數才對得上 242 題）
 async function judgeRetry(text, history, instr, k) {
   let r;
   for (let n = 0; n < 3; n++) {
@@ -119,7 +119,7 @@ async function compare() {
     const turns = (sc.scenarios || sc).flatMap((s) => s.turns.map((t, j) => ({ text: t.say, history: s.turns.slice(Math.max(0, j - 2), j).map((x) => x.say) }))).filter((t) => t.text);
     let same = 0, both = 0; const diff = [];
     for (const t of turns) {
-      const a = await judgeRetry(t.text, t.history, base, 'base'), b = await judgeRetry(t.text, t.history, cand, 'cand');
+      const a = await judgeRetry(t.text, t.history, base, 'scenBase'), b = await judgeRetry(t.text, t.history, cand, 'scenCand');
       if (!a?.j || !b?.j) continue; // 有一份失敗就不算（兩份都失敗不是「一致」）
       both++;
       if (a.j.intent === b.j.intent) same++; else diff.push({ text: t.text, base: a.j.intent, cand: b.j.intent });
