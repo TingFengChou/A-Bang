@@ -18,6 +18,7 @@ import { resolvePoint } from '../services/places.js';
 import { BUS_OFF } from '../services/trip.js';
 import { deviceIntent, deviceActionReply } from './device-turn.js';
 import { escalatedNote } from './escalate.js';
+import { INTENT_TOOLS } from '../intents/index.js';
 
 /**
  * @typedef {{ name: string, description: string, schema: object }} ToolDef
@@ -221,43 +222,13 @@ export function dropNulls(v) {
   return v;
 }
 
-/**
- * 判斷層有把握時，地端模型只看這個意圖會用到的工具（實驗：30 個工具小模型容易選錯、提示詞也長）。
- * trip 與 unknown 不縮減。Claude 等大模型照常看全部工具。
- */
-export const INTENT_TOOLS = {
-  gov: ['gov_service_info', 'gov_office_nearby', 'passport_waiting', 'gov_official_link'],
-  bus_route: ['bus_route_eta', 'bus_search_routes', 'bus_station_eta', 'bus_nearby_stations', 'find_place'],
-  youbike: ['youbike_nearby', 'find_place'],
-  parking: ['parking_nearby', 'find_place'],
-  nearby_bus: ['bus_nearby_stations', 'bus_station_eta', 'find_place'],
-  metro: ['metro_live_board', 'metro_route', 'metro_stations', 'find_place'],
-  rail: ['thsr_timetable', 'tra_timetable', 'rail_stations', 'rail_fare', 'rail_booking_link'],
-  stations: ['rail_stations', 'metro_stations', 'thsr_timetable', 'tra_timetable'],
-  workday: ['workday_check'],
-  weather: ['weather_now', 'weather_tomorrow', 'outing_advice', 'find_place'],
-  aqi: ['aqi_nearby', 'outing_advice', 'find_place'],
-  quake: ['earthquake_recent'],
-  pharmacy: ['pharmacy_search', 'clinic_search'],
-  garbage: ['garbage_truck_nearby', 'find_place'],
-  fuel: ['fuel_price'],
-  invoice: ['invoice_lottery'],
-  stock: ['stock_quote'],
-  traffic: ['traffic_status', 'find_place'],
-  drama: ['drama_picks', 'drama_search', 'drama_series'],
-  // 2026-11-23 新意圖（阿幫會的每一件事都有意圖）
-  intercity: ['intercity_bus', 'plan_trip', 'find_place'],
-  ridehail: ['ridehail_link', 'plan_trip', 'find_place'],
-  booking: ['rail_booking_link', 'thsr_timetable', 'tra_timetable', 'rail_stations', 'rail_fare'],
-  place: ['find_place', 'plan_trip'],
-  outing: ['outing_advice', 'weather_now', 'aqi_nearby', 'find_place'],
-  exercise: ['outing_advice', 'weather_now', 'aqi_nearby', 'find_place'],
-};
+/** 判斷層有把握時，地端模型只看這個意圖會用到的工具：由意圖 registry 產生（core/intents/，ADR-0025；trip、unknown、防詐不縮減） */
+export { INTENT_TOOLS };
 /** 行程的候選工具（升級那一輪；plan_trip 自己會比較各種方式、查天氣空品路況） */
 const TRIP_TOOLS = ['plan_trip', 'find_place', 'bus_route_eta', 'metro_route', 'traffic_status', 'weather_now'];
 /**
  * 升級到伺服器大模型那一輪的工具白名單（ADR-0025「T2 的界線」）：候選意圖用得到的工具，只含查資料的 L1、這個 agent 有的；不給行動類 L2。
- * 意圖 registry（HY-02）合併後改由 registry 取工具。
+ * 工具清單來自意圖 registry（HY-02）的 INTENT_TOOLS。
  * @param {{ tools: string[] }} profile
  * @param {string[]} intents core/agent/escalate.js candidateIntents
  * @returns {string[]} 空陣列＝沒有可用的工具（不升級）

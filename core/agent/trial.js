@@ -6,7 +6,7 @@ import { answerable } from '../suggest.js';
 import { needsLocation } from './demo-intent.js';
 import { JUDGE_INTENTS } from './judge.js';
 import { dataSources } from '../index.js';
-import { INTENT_SLOTS } from '../edge-ask.js';
+import { INTENT_SLOTS } from '../intents/index.js';
 
 /** 欄位 → 從 parseIntent 結果取值（只取名稱與時間，不取座標） */
 const nameOf = (x) => (typeof x === 'string' ? x : x?.name ? String(x.name) : null);

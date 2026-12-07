@@ -11,6 +11,15 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-02 意圖 registry（ADR-0025）
+- 做了：`core/intents/`：`define.js`（`defineIntent()` 與格式檢查）、`list.js`（32 個判斷層意圖＋6 個只有規則才細分的意圖：停車、車站清單、上班日、無障礙、做不到的代辦、常用地點沒設定）、`index.js`（產生 `JUDGE_INTENTS`、`EDGE_INTENTS`、`KEYWORD_INTENTS`、`INTENT_TOOLS`、`INTENT_SLOTS`）。`judge.js`、`model-loop.js`、`trial.js` 改從 registry 取；`INTENT_SLOTS` 搬出 `core/edge-ask.js`（前端沒用到）。手機的 `EDGE_INTENTS` 與 iOS `edgeIntents` 先照舊（測試比對；HY-03 改由產生器、HY-04 改動態清單）。每個意圖多了手機說明（`edge.describe`，現在指示裡的那一段）、混淆對（現在指示裡寫死的句子，含位置與 Apple 排除）、例句、`narrow`（trip、unknown、防詐不縮減工具）。
+- 行為不變：搬家前後五張表逐一比對相同；`eval-decision.js` 規則、嵌入分類器、混合三種方法的分數與搬家前完全相同（只有延遲不同）。
+- 測試：npm test 1793 項全過（新增 `test/intents.test.js` 7 項：同一份表、搬家前後相同、每個工具屬於意圖或 `INTERNAL_TOOLS`、iOS 清單、例句與混淆對用規則跑一次一致或列入已知差異、例句不重複、`defineIntent` 擋格式錯）
+- 發現（沒有修，列為後續）：規則把「台北101在哪」當成公車 101（`bus_route`，而且 `strong`，手機判成 place 也會被規則蓋過）
+- 文件：`docs/AGENT.md` §5.3、`CLAUDE.md` 目錄、`docs/PLAN.md` HY-02
+- 下一個：HY-03 指示產生器
+- 卡住：無
+
 ## 2026-12-07 M3-15 決策引擎：Pareto 排除與權重敏感度報表（ADR-0010）
 - 做了：`core/decide.js` `dominates()`——硬限制之後，七個計分項目都不比另一個方案好的方案不參與正規化、領域規則與習慣加分，列在 `ranked` 最後（`dominated: { vs, why }`、`breakdown.dominated`）；估算的部分放大後仍不比對方差才算支配、到站不明的公車不比也不被比、平手不算、使用者指定方式時不做。理由句跟沒被支配的第二名比；只剩被比下去的才跟它比、不說「差不多」。決策圖扣分列「比下去」、行程卡備案「各方面都不比 X 好」（中英）、`plan_trip` ranking 與卡片 schema 帶 `dominated`。`ctx.base`（只換基本權重）、`ctx.pareto: false` 只給報表用。
 - 報表：`scripts/decision-sensitivity.js`（`npm run report:sensitivity`，示範模式、固定時鐘可重現）→ `docs/research/decision-sensitivity.md`。市區 1122 組 × 5 狀況：任一基本權重 ±10/20% 會換第一名 8.7%（最敏感費用、其次總時間；趕時間 13.6% 最脆弱）；跨城車站 9820 筆：13.6%。

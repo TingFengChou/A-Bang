@@ -343,6 +343,7 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 
 依實驗（`docs/research/decision-eval.md`，172 題）導入；**方案排序仍由 `decide.js` 計分（ADR-0010）**，判斷層只決定「使用者想做什麼」與「使用者狀態」。
 
+- **意圖 registry**（2026-12-07，ADR-0025 §2、PLAN HY-02）：意圖只定義一次，在 `core/intents/list.js` 用 `defineIntent()`（伺服器說明、手機說明、例句、混淆對、欄位、工具、關鍵字旗標、平台排除、規則入口）。`JUDGE_INTENTS`、`EDGE_INTENTS`、`KEYWORD_INTENTS`、`INTENT_TOOLS`、`INTENT_SLOTS` 都由 `core/intents/index.js` 產生；規則（`demo-intent.js`）與步驟（`demo-steps.js`）仍手寫。測試守住：每個工具屬於一個意圖或列入 `INTERNAL_TOOLS`、例句與混淆對用規則跑一次的結果一致或列入已知差異（`test/intents.test.js`）。
 - **A 嵌入分類器**：`@huggingface/transformers`（選用依賴）＋ multilingual-e5-small（約 120 MB，首次啟動下載到 `JUDGE_MODEL_DIR`，Docker 建置時先下載進映像）；各意圖類別中心＋信心，狀態各一個 logistic regression；訓練範例 `core/data/judge-train.json`（與評估集分開）。每題約 3 毫秒。
 - **B 模型判斷**：有 `LOCAL_LLM_URL` 時，地端模型＋自動優化過的提示詞（`core/agent/judge-prompt.txt`，由 `scripts/eval-optimize-prompt.js` 產生）。
 - **組合**：意圖＝A 信心 ≥ 0.8 用 A，否則問 B；**沒有 B（也沒有裝置端提示）時，規則有明確意圖（判斷層的意圖之一、不是 unknown）就用規則，規則聽不懂才用 A，A 信心 < 0.5（`UNSURE_FLOOR`）當 unknown**（2026-11-22 真實資料健檢 S3：A 沒把握時把「從板橋到台北車站」「高雄車站到駁二」判成高鐵台鐵、詐騙簡訊判成查公車「24」；評估集 172 題用正式的訓練範例 84.3% → 91.9%，原本列錯的 12 題全對、沒有退步）；狀態＝規則 ∪（A ∩ B）；B 只在 A 沒把握或是行程問題時才問。實驗：意圖 94.2%、意圖＋狀態全對 89.5%（驗收集 88.4%），規則單獨 64.0%、模型單獨 58.7%。
