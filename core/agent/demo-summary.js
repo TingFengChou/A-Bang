@@ -43,7 +43,7 @@ function englishSummary(it, results) {
     // 保底：推薦的公車盯到站後發現今天不會來（重排後仍是這班）→ 不說「Best: Bus」，改推排名下一個
     if (best.role === 'bus' && eta?.focus && eta.routeName === best.follow?.routeName && BUS_OFF[eta.focus.status]) return `${night}${off}${busOffSay(trip, eta, 'en')}${note}`;
     const limited = trip.limited?.textEn ? `${trip.limited.textEn} ` : ''; // TDX 額度用完：示範班次不推，先照實說（PR #126 審查）
-    return `${night}${limited}${missing}${off}From ${from} to ${enPlace(it.to)}, I compared ${trip.options.length} ${trip.options.length === 1 ? 'option' : 'options'}. Best: ${enName(best)}, about ${best.minutes} min, ${cost}, arriving ${best.arriveAt}.${rainSoon}${tight}${note}`;
+    return `${night}${limited}${missing}${off}From ${from} to ${enPlace(it.to)}, I compared ${trip.options.length} ${trip.options.length === 1 ? 'option' : 'options'}.${trip.ranking?.whyNot?.textEn ? ` ${trip.ranking.whyNot.textEn}` : ''} Best: ${enName(best)}, about ${best.minutes} min, ${cost}, arriving ${best.arriveAt}.${rainSoon}${tight}${note}`;
   }
   if (it.intent === 'weather') {
     const where = it.places[0] ? ` in ${enPlace(it.places[0]).replace(/ Station \(.*\)$/, '').replace(/ Main$/, '')}` : it.fromPoint ? ' where you are' : ` in ${enPlace(DEFAULT_FROM)}`;

@@ -40,7 +40,8 @@
         "ranked": { "type": "array", "items": { "type": "object", "required": ["id", "name", "score"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "score": { "type": "integer" }, "breakdown": { "type": "object" }, "notWorth": { "type": "object", "properties": { "vs": { "type": "string" }, "extra": { "type": "number" }, "worth": { "type": "number" } } }, "tooLong": { "type": "object", "properties": { "vs": { "type": "string" }, "cap": { "type": "number" } } }, "unsure": { "type": "object", "description": "到站時間不明的公車讓位給時間確定的大眾運輸（vs）", "properties": { "vs": { "type": "string" } } }, "slowCheap": { "type": "object", "description": "便宜但慢的大眾運輸讓位：vs 省下的體感時間 × 時間價值 > 多花的錢（extra）；faster＝vs 快幾分", "properties": { "vs": { "type": "string" }, "extra": { "type": "number" }, "faster": { "type": "number" } } } } } },
         "excluded": { "type": "array", "items": { "type": "object", "required": ["id", "why"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "why": { "type": "string" } } } },
         "weights": { "type": "object" },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "whyNot": { "type": "object", "description": "建議跟使用者最常用的方式不同時，先說這次為什麼不建議它（reason 已以 text 開頭；英文卡片顯示 textEn）", "required": ["role", "text"], "properties": { "role": { "enum": ["walk", "bike", "bus", "metro", "thsr", "tra", "intercity", "ridehail", "drive", "scooter"] }, "vs": { "type": "string" }, "kind": { "enum": ["worse", "close", "excluded", "missing"] }, "items": { "type": "array", "items": { "type": "string" } }, "itemsEn": { "type": "array", "items": { "type": "string" } }, "text": { "type": "string" }, "textEn": { "type": "string" } } }
       }
     },
     "unavailable": { "type": "array", "items": { "type": "string" } },
@@ -48,6 +49,7 @@
     "avoid": { "type": "array", "items": { "enum": ["walk", "bike", "bus", "metro", "thsr", "tra", "intercity", "ridehail", "drive", "scooter"] } },
     "habit": { "type": "object" },
     "habitOn": { "type": "boolean" },
+    "habitMode": { "enum": ["walk", "bike", "bus", "metro", "thsr", "tra", "intercity", "ridehail", "drive", "scooter"], "description": "使用者最常用的方式（手機帶來，只有方式代碼）" },
     "ask": { "type": "object", "required": ["state", "text"], "properties": { "state": { "enum": ["rush", "budget", "luggage", "lessWalk"] }, "text": { "type": "string" }, "textEn": { "type": "string" } } },
     "skipped": { "type": "array", "items": { "$ref": "#/$defs/notIn" } },
     "missing": { "type": "array", "description": "沒列入的方式與原因（含 skipped；太近、太遠不列）：卡片「沒列入」清單、決策圖", "items": { "$ref": "#/$defs/notIn" } },

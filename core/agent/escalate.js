@@ -159,8 +159,8 @@ export function escalateAsk({ model, lang = null, reason }) {
  */
 export function escalationBody(req, scope = 'thread') {
   const messages = scope === 'sentence' ? [req.messages.at(-1)] : req.messages;
-  const { picked, habit, car, scooter, dramaHint } = req.userState || {};
-  const userState = { ...(picked && { picked }), ...(habit && { habit }), ...(car && { car }), ...(scooter && { scooter }), ...(dramaHint === false && { dramaHint }) };
+  const { picked, habit, habitMode, car, scooter, dramaHint } = req.userState || {};
+  const userState = { ...(picked && { picked }), ...(habit && { habit }), ...(habitMode && { habitMode }), ...(car && { car }), ...(scooter && { scooter }), ...(dramaHint === false && { dramaHint }) };
   return {
     messages: messages.map((m) => ({ role: m.role, content: m.content })),
     ...(Object.keys(userState).length && { userState }),

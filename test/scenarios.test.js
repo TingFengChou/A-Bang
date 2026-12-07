@@ -19,9 +19,9 @@ const atTW = (hhmm = '10:00') => Date.parse(`${new Date(Date.now() + 8 * 3600e3)
 
 /** 跑一輪：回傳這輪的事件（預設帶定位結果＝App 已允許定位；情境 location: false＝拒絕；profileId＝情境的 profile；here＝情境的定位，沒有用整份的；
  *  pendingAsk＝上一輪「阿幫問你」在等的答案（前端在使用者直接打字回答時帶回來，ADR-0016）） */
-async function turn(svc, messages, located = true, now = Date.now(), saved = undefined, profileId = 'life', here = set.here, pendingAsk = undefined) {
+async function turn(svc, messages, located = true, now = Date.now(), saved = undefined, profileId = 'life', here = set.here, pendingAsk = undefined, userState = undefined) {
   const es = [];
-  await runDemo(svc, { messages, clientTools: ['device_location'], clientToolResults: [located ? { id: 'loc1', ok: true, result: here } : { id: 'loc1', ok: false }], ...(saved && { savedPlaces: saved }), ...(pendingAsk && { pendingAsk }) }, (e) => es.push(e), { judge, now, profileId });
+  await runDemo(svc, { messages, clientTools: ['device_location'], clientToolResults: [located ? { id: 'loc1', ok: true, result: here } : { id: 'loc1', ok: false }], ...(saved && { savedPlaces: saved }), ...(pendingAsk && { pendingAsk }), ...(userState && { userState }) }, (e) => es.push(e), { judge, now, profileId });
   return es;
 }
 
@@ -42,7 +42,7 @@ for (const sc of sets.flatMap((st) => st.scenarios.map((x) => ({ ...x, here: x.h
     let pendingAsk;
     for (const [i, t] of sc.turns.entries()) {
       messages.push({ role: 'user', content: t.say });
-      const es = await turn(svc, messages, sc.location !== false, atTW(sc.at), sc.saved, sc.profile, sc.here || set.here, pendingAsk); // profile：情境指定的 agent（例 antifraud），沒指定是生活
+      const es = await turn(svc, messages, sc.location !== false, atTW(sc.at), sc.saved, sc.profile, sc.here || set.here, pendingAsk, sc.userState); // userState：手機送的偏好（我有車、最常用的方式…）； profile：情境指定的 agent（例 antifraud），沒指定是生活
       if (t.expect && 'escalate' in t.expect) {
         const e = await escalateOf(t, messages, atTW(sc.at), sc.saved, pendingAsk);
         assert.equal(e.offer, t.expect.escalate, `第 ${i + 1} 輪「${t.say}」分流：${e.reason}`);

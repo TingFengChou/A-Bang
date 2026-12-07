@@ -11,6 +11,17 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 P1b 習慣不同時先說為什麼不建議（ADR-0010）
+- 做了：產品負責人：「常開車的人，先給他為何不建議開車的原因；習慣坐公車的人，也要給現在不建議坐公車的理由。」
+  - 手機（`public/js/habits.js`）：習慣紀錄加入「自己開車」，只有設定「我有車」時才記（按開車方案的導航、說「改成開車」）；關掉「我有車」後開車紀錄不算。新增 `habitMode()`：同意過優先推的方式裡比例最高的，沒有就是選滿 5 次、佔 6 成以上的那一種；隨請求只送方式代碼 `userState.habitMode`（不送次數以外的資料、不記地點）。設定頁說明補一句。
+  - 決策（`core/decide.js` `habitWhyNot`）：第一名不是平常的方式時，理由先說「您平常開車，這次不建議：停車場只剩 3 位、路上正在塞車。選「捷運 板南線」：…」——照「不划算／太久／到站不明／太慢」那條規則說，或取它比第一名差最多的一兩項（多花幾分、要等幾分、要走幾分、多幾元、塞車、下雨會淋到雨），開車另看目的地停車（都滿了、只剩 ≤ 10 位）；數字都來自方案資料。被排除說原因（會遲到、帶長輩不適合；後面不重複）；沒列入照沒列入的原因說（`trip.js` `withMissingWhyNot`：「這次沒辦法：294.9 公里太遠」）；平常的方式就是第一名、沒有習慣、使用者指定方式、說不要的都不說。權重不變。
+  - 英文 `ranking.whyNot.textEn`：決策圖、英文行程卡、英文總結（`You usually drive; not the best choice this time: …`）；模型模式沒說就由程式在開頭補（`mustSay`）；手機改寫的事實清單多一行「平常的方式這次不建議」，改寫拿掉就不採用（KEEP `habitWhyNot`）。決策圖點掉「您同意」chip 時不說。
+- App Functions：這次沒有新的系統動作；Siri／捷徑／AppFunctions 的「問阿幫」照原本流程交給 App 查，行程理由自動帶到。
+- /code-review 7 項：規則刻意排後面的不說「稍差一點」、模型模式補說、沒列入不跟額度用完與站牌那句重複、開車不說「比較累」「在戶外」、KEEP 比對收窄、點掉偏好 chip 不說——已修；公車盯到今天不會來後重排那句已由「公車 X 今天沒有營運」說，不另加
+- 測試：`test/decide-habit-why-not.test.js` 13 題、`test/habits.test.js` 多 2 題、情境 HW-1～HW-7（情境集支援 `userState`）；e2e 習慣那題期望多 `habitMode`
+- 文件：ADR-0010 紀錄、AGENT.md、MCP_TOOLS.md、CARDS.md（`ranking.whyNot`、`habitMode`）、UX.md、PLAN.md P1b；service worker v1.3.95（main 的 HY-07 已用 v1.3.94）
+- 卡住：無
+
 ## 2026-12-07 HY-07 依模型版本選指示
 - 做了：edge pack 的 `engines[].when`（`modelName` 萬用字元、`aicore`／`os` 版本範圍）由 HY-06 的 `selectEngine` 選；這一輪接到畫面與評測：
   - 「阿幫的腦袋」手機上的模型多一列「判斷指示（edge pack）」：版本、App 內建或更新下載的、選到的項目 id、本機退回次數；被撤銷到停用時照實說（`ai-info.js` `packText`、中英字典）

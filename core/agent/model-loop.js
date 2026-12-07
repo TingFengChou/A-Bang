@@ -149,7 +149,7 @@ export function callKey(name, args = {}, here = null) {
  * 習慣（habit）一律丟掉：只採用手機送來的 userState.habit（execTools 帶入）。
  */
 export function groundedPrefs(prefs = {}, it = {}, j = null) {
-  const { arriveBy: _arriveBy, mode: _mode, states: _states, avoid: _avoid, party: _party, habit: _habit, ...rest } = prefs; // habit 由 execTools 從手機帶入
+  const { arriveBy: _arriveBy, mode: _mode, states: _states, avoid: _avoid, party: _party, habit: _habit, habitMode: _habitMode, ...rest } = prefs; // habit、habitMode 由 execTools 從手機帶入
   const said = { arriveBy: it.arriveBy || null, mode: it.mode || j?.mode || null, states: j?.states || it.states || [], avoid: it.avoid || [], party: it.party || null };
   return { ...rest, ...(said.arriveBy && { arriveBy: said.arriveBy }), ...(said.mode && { mode: said.mode }), ...(said.avoid.length && { avoid: said.avoid }), ...(said.states.length && { states: said.states }), ...(said.party && { party: said.party }) };
 }
@@ -315,6 +315,9 @@ export function mustSay(text, trip, it = null, { rideLink = false } = {}) {
   if (rideLink && !/付款在叫車|叫車 ?App.{0,8}付款/.test(out)) out = `${out}${/[。！？]$/.test(out) ? '' : '。'}叫車與付款都在叫車 App 完成（付款在叫車 App，阿幫不代付）。`;
   if (!trip) return out;
   const picked = trip.options?.find((o) => o.id === trip.best)?.name;
+  // 建議跟使用者平常的方式不同（ranking.whyNot，ADR-0010 2026-12-07）：模型沒說就在開頭補（先說為什麼不建議平常的方式）
+  const wn = trip.ranking?.whyNot;
+  if (wn && !/平常|平時|通常|習慣|usually|normally/i.test(out)) out = it?.lang === 'en' && wn.textEn ? `${wn.textEn} ${out}` : `${wn.text}${out}`;
   // 今天不會來的直達公車（站牌即時資訊：今日未營運、末班已過、交管不停靠）：模型沒說就先說，並講改推哪一個（V2-2 評測 S20-1、S20-3；與示範模式同一句）
   const offRoutes = (trip.missing || []).filter((m) => m.kind === 'route' && m.route);
   if (offRoutes.length && !offRoutes.every((m) => out.includes(m.route) && /沒有營運|未營運|不會來|末班已過|不停靠|不推/.test(out))) {
@@ -473,7 +476,7 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
   const turnTrips = []; // 這一輪已經出過的行程卡（同起點、同目的地、同方式只出一張：模型換個說法再查也沿用）
   const preDone = new Map(); // 呼叫鍵（工具＋關鍵參數）→ 給模型的文字：模型用相同參數再呼叫時沿用，不重複產生卡片與決策圖；參數不同照常執行
   if (pre.length) {
-    const out = await execTools(svc, pre, emit, { profile, nextId, picked, lang: rulesIt.lang, habit: req.userState?.habit, car: req.userState?.car === true, scooter: req.userState?.scooter === true, ask, now, aside, ...(j && { judgedStates: j.states }) });
+    const out = await execTools(svc, pre, emit, { profile, nextId, picked, lang: rulesIt.lang, habit: req.userState?.habit, habitMode: req.userState?.habitMode, car: req.userState?.car === true, scooter: req.userState?.scooter === true, ask, now, aside, ...(j && { judgedStates: j.states }) });
     const texts = out.map((o, i) => {
       used.add(pre[i].name);
       if (o.followUp || o.watched) used.add('bus_route_eta');
@@ -604,7 +607,7 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
     const fresh = turn.calls.filter((c) => !results.has(c.id));
     for (const c of fresh.slice(MAX_CALLS_PER_ROUND)) results.set(c.id, { content: `一次最多查 ${MAX_CALLS_PER_ROUND} 項，這一項沒查；需要的話下一輪再查。`, isError: true });
     const run = fresh.slice(0, MAX_CALLS_PER_ROUND);
-    const out = await execTools(svc, run.map((c) => ({ name: c.name, args: dropNulls(c.input) })), emit, { profile, nextId, picked, lang: rulesIt.lang, habit: req.userState?.habit, car: req.userState?.car === true, scooter: req.userState?.scooter === true, ask, now, aside, ...(j && { judgedStates: j.states }) });
+    const out = await execTools(svc, run.map((c) => ({ name: c.name, args: dropNulls(c.input) })), emit, { profile, nextId, picked, lang: rulesIt.lang, habit: req.userState?.habit, habitMode: req.userState?.habitMode, car: req.userState?.car === true, scooter: req.userState?.scooter === true, ask, now, aside, ...(j && { judgedStates: j.states }) });
     run.forEach((c, i) => {
       const o = out[i];
       used.add(c.name);
