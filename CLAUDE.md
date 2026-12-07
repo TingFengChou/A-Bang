@@ -47,9 +47,9 @@ npm test             # node:test，全部要過
 npm run test:clock   # 台灣時間 6 個時段（含凌晨 03:30）各跑一次單元測試（結果不能看跑測試的時間；CI 也跑）
 npm run e2e          # Playwright E2E 冒煙測試（示範模式、手機＋桌面，截圖在 test/screenshots/）
 npm run build:demo   # dist/demo.html 單檔示範版
-npm run build:edge-classifier # 改了 core/data/judge-train.json 後重新產生手機小模型的分類器參數（E3；需要嵌入模型）
+npm run build:edge-classifier # 訓練例句（core/data/judge-train.json，由 build:edge-pack 從 registry 產生）改了之後重新產生手機小模型的分類器參數（E3；需要嵌入模型）
 npm run build:cards  # dist/cards.html MCP Apps 卡片單檔（正式環境部署前要跑）
-npm run build:edge-pack # 改了 core/intents/（意圖說明、混淆對）或出題規則後重新產生手機指示（core/data/edge-pack.json、public/js/edge-pack-builtin.js；--check 只檢查同步與預算，CI 跑；ADR-0025）
+npm run build:edge-pack # 改了 core/intents/（意圖說明、混淆對、例句）或出題規則後重新產生手機指示（core/data/edge-pack.json、public/js/edge-pack-builtin.js）與伺服器判斷層的提示詞、訓練例句（core/agent/judge-prompt.txt、core/data/judge-train.json）；--check 只檢查同步與預算，CI 跑；ADR-0025
 npm run smoke:android # Android 實機煙霧測試（adb＋WebView 偵錯通道：每頁、原生外掛、浮動阿幫、返回鍵；不在 CI）
 npm run smoke:ios    # iOS 模擬器煙霧測試（simctl＋Web Inspector 通道：每頁、原生外掛、問阿幫浮動鍵對話、沒有閃退；--build 先建置安裝；不在 CI）
 IOS_DEV_TEAM=<Team ID> npm run ios:dev # 把開發版裝到接上的實體 iPhone（走同一個 Wi-Fi 連本機 8787；只在這次建置暫時允許本機網路，建置完還原；不在 CI）
@@ -76,7 +76,7 @@ core/            唯一的資料與邏輯層
   metro-colors.js 捷運官方路線色
   agent/         M5：prompt.js、events.js、demo-intent.js（解析）、demo-steps.js（示範模式的步驟）、demo-summary.js（示範模式的總結）、patterns.js（規則共用寫法：路線號碼…）、run.js、model-loop.js、provider.js、claude.js、local.js ✅；judge.js 判斷層（意圖與狀態：嵌入分類器＋模型＋規則＋裝置端提示，AGENT.md §5.3、ADR-0014）；outing.js 出門建議
   agents/        life.json、antifraud.json（agent profile）＋ index.js（zod 驗證）✅
-  intents/       意圖 registry（ADR-0025）：define.js（defineIntent）、list.js（每個意圖的說明、手機說明、例句、混淆對、欄位、工具）、index.js（產生 JUDGE_INTENTS、EDGE_INTENTS、KEYWORD_INTENTS、INTENT_TOOLS、INTENT_SLOTS）、edge-pack.js（手機指示產生器）、proposal.js（離線提案的程式驗證：schema、凍結清單、配額）
+  intents/       意圖 registry（ADR-0025）：define.js（defineIntent）、list.js（每個意圖的說明、手機說明、提示詞說明、例句、訓練例句、混淆對、欄位、工具）、index.js（產生 JUDGE_INTENTS、EDGE_INTENTS、KEYWORD_INTENTS、INTENT_TOOLS、INTENT_SLOTS）、edge-pack.js（手機指示產生器）、judge-files.js（伺服器判斷層的 judge-prompt.txt 與 judge-train.json 產生器）、proposal.js（離線提案的程式驗證：schema、凍結清單、配額）
   opendata-client.js 免金鑰開放資料下載與快取（M10）；services/life.js 生活服務（空品、地震、藥局、垃圾車、油價、發票）；services/stock.js 股市收盤（證交所、櫃買中心）
   judge-classify.js 判斷層 A 嵌入分類器的純函式（伺服器與手機上的小模型共用，E3）；data/judge-classifier.json 手機用的參數
   edge-write.js  手機寫的回答的程式護欄（ADR-0017，純函式，經 /core/ 給前端）；agent/answer-facts.js 給手機的事實清單

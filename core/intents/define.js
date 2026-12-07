@@ -1,6 +1,7 @@
 // 意圖定義（ADR-0025 §2：意圖只定義一次，比照 ADR-0002 的 defineTool）。
 // 判斷層的意圖清單（JUDGE_INTENTS、EDGE_INTENTS）、模型模式的工具縮減（INTENT_TOOLS）、各意圖要的欄位（INTENT_SLOTS）、
-// 規則靠關鍵字認出的意圖（KEYWORD_INTENTS）與手機指示（scripts/build-edge-pack.js）都由這裡產生。
+// 規則靠關鍵字認出的意圖（KEYWORD_INTENTS）、手機指示、伺服器模型判斷的提示詞（core/agent/judge-prompt.txt）與
+// 嵌入分類器的訓練例句（core/data/judge-train.json）都由這裡產生（scripts/build-edge-pack.js）。
 // 規則（core/agent/demo-intent.js）與步驟（core/agent/demo-steps.js）仍手寫：它們是程式邏輯，要逐條有測試。
 // 純資料、不 import 任何東西（之後可以原樣給手機用）。
 
@@ -27,12 +28,19 @@ const CLEAN = /^[^\p{Cc}\p{Cf}]+$/u;
  */
 
 /**
+ * @typedef {string | { text: string, states?: string[], history?: string[] }} TrainItem
+ *   訓練例句：只有句子就寫字串；有使用者狀態（rush、elder…）或前文時寫物件
+ */
+
+/**
  * @typedef {object} IntentDef
  * @property {string} id
  * @property {string} pack          工具包（INTENT_PACKS）
  * @property {string} describe      伺服器判斷層的說明（JUDGE_INTENTS 的值）
  * @property {{ describe: string }} [edge]  手機指示裡的一行說明（判斷層的意圖一定要有）
- * @property {string[]} [examples]  例句（交叉檢查：用規則跑一次，標的意圖要一致或列入已知差異）
+ * @property {{ describe: string }} [prompt] 伺服器模型判斷提示詞（core/agent/judge-prompt.txt）裡的一行說明（判斷層的意圖一定要有）
+ * @property {string[]} [examples]  例句（交叉檢查：用規則跑一次，標的意圖要一致或列入已知差異；判斷層的意圖要同時在 train 裡）
+ * @property {TrainItem[]} [train]  嵌入分類器的訓練例句（core/data/judge-train.json 由它產生；判斷層的意圖才有）
  * @property {Confuser[]} [confusers]
  * @property {Array<[string, boolean, string?]>} [slots]  [欄位, 必要嗎, 沒說時怎麼補]（INTENT_SLOTS）；沒有就不在 INTENT_SLOTS
  * @property {string[]} [tools]     這個意圖會用到的工具（必須在 tool registry）
@@ -45,7 +53,7 @@ const CLEAN = /^[^\p{Cc}\p{Cf}]+$/u;
 
 /**
  * @param {IntentDef} def
- * @returns {Readonly<IntentDef & { judge: boolean, narrow: boolean, keyword: boolean, examples: string[], confusers: Confuser[], tools: string[] }>}
+ * @returns {Readonly<IntentDef & { judge: boolean, narrow: boolean, keyword: boolean, examples: string[], train: TrainItem[], confusers: Confuser[], tools: string[] }>}
  */
 export function defineIntent(def) {
   const at = `defineIntent(${def?.id})`;
@@ -55,6 +63,16 @@ export function defineIntent(def) {
   if (!RULE_ENTRIES.includes(def.rules)) throw new Error(`${at}：rules 要是 ${RULE_ENTRIES.join('／')}`);
   const judge = def.judge !== false;
   if (judge && !(typeof def.edge?.describe === 'string' && CLEAN.test(def.edge.describe))) throw new Error(`${at}：判斷層的意圖要有 edge.describe（一行、沒有換行）`);
+  if (judge && !(typeof def.prompt?.describe === 'string' && CLEAN.test(def.prompt.describe))) throw new Error(`${at}：判斷層的意圖要有 prompt.describe（一行、沒有換行）`);
+  if (!judge && def.train?.length) throw new Error(`${at}：只有規則會細分的意圖不放訓練例句（嵌入分類器不選它）`);
+  for (const t of def.train || []) {
+    const it = typeof t === 'string' ? { text: t } : t;
+    const ok = it && typeof it.text === 'string' && CLEAN.test(it.text)
+      && Object.keys(it).every((k) => ['text', 'states', 'history'].includes(k))
+      && (it.states == null || (Array.isArray(it.states) && it.states.length && it.states.every((s) => typeof s === 'string' && ID.test(s))))
+      && (it.history == null || (Array.isArray(it.history) && it.history.length && it.history.every((s) => typeof s === 'string' && CLEAN.test(s))));
+    if (!ok) throw new Error(`${at}：train 要是句子，或 { text, states?, history? }（${JSON.stringify(t)}）`);
+  }
   for (const t of [def.describe, ...(def.examples || [])]) if (typeof t !== 'string' || !CLEAN.test(t)) throw new Error(`${at}：文字不能空白或有換行、控制字元`);
   for (const c of def.confusers || []) {
     if (!Array.isArray(c.texts) || c.texts.some((t) => typeof t !== 'string' || !CLEAN.test(t))) throw new Error(`${at}：confusers.texts 要是字串陣列`);
@@ -69,5 +87,5 @@ export function defineIntent(def) {
   }
   for (const n of def.tools || []) if (!/^[a-z][a-z0-9_]*$/.test(n)) throw new Error(`${at}：工具名稱 ${n} 要是 snake_case`);
   for (const p of Object.keys(def.platforms || {})) if (!PLATFORMS.includes(p)) throw new Error(`${at}：不認得的平台 ${p}`);
-  return Object.freeze({ ...def, judge, narrow: def.narrow !== false, keyword: !!def.keyword, examples: def.examples || [], confusers: def.confusers || [], tools: def.tools || [] });
+  return Object.freeze({ ...def, judge, narrow: def.narrow !== false, keyword: !!def.keyword, examples: def.examples || [], train: def.train || [], confusers: def.confusers || [], tools: def.tools || [] });
 }

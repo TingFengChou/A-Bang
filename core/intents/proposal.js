@@ -78,7 +78,8 @@ export function validateProposals(raw, { intents, evalTexts = [], rulesIntent = 
   const set = ProposalSetSchema.safeParse(raw);
   if (!set.success) { out.rejected.push({ proposal: null, reason: 'schema:top' }); return out; }
   const judged = new Map(intents.filter((d) => d.judge).map((d) => [d.id, d]));
-  const existing = new Set(intents.flatMap((d) => [...d.examples, ...d.confusers.flatMap((c) => c.texts)]).map(norm));
+  // 已有的句子：例句、訓練例句、混淆對（訓練例句重複會讓 judge-train.json 產生失敗）
+  const existing = new Set(intents.flatMap((d) => [...d.examples, ...(d.train || []).map((t) => (typeof t === 'string' ? t : t.text)), ...d.confusers.flatMap((c) => c.texts)]).map(norm));
   const evalSet = new Set(evalTexts.map(norm));
   const perIntent = new Map(), perStyle = new Map();
   const seen = new Set();
@@ -128,10 +129,12 @@ export function applyProposals(intents, accepted) {
   return intents.map((d) => {
     const mine = accepted.map((a) => a.proposal).filter((p) => p.intent === d.id);
     if (!mine.length) return d;
-    const examples = [...d.examples, ...mine.filter((p) => p.op === 'addExample').map((p) => p.text)];
+    const added = mine.filter((p) => p.op === 'addExample').map((p) => p.text);
+    const examples = [...d.examples, ...added];
+    const train = [...d.train, ...added]; // 例句也是嵌入分類器的訓練例句（judge-train.json 排在最後；人審後要重算分類器參數）
     const confusers = [...d.confusers, ...mine.filter((p) => p.op === 'addConfuser').map((p) => ({ texts: p.texts, not: p.not }))];
     const describe = mine.filter((p) => p.op === 'editDescribe').at(-1)?.describe;
-    return defineIntent({ ...d, examples, confusers, ...(describe && { edge: { ...d.edge, describe } }) });
+    return defineIntent({ ...d, examples, train, confusers, ...(describe && { edge: { ...d.edge, describe } }) });
   });
 }
 
