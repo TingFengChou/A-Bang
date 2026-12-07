@@ -10,7 +10,7 @@ const root = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const OUT = root('dist/app');
 // 與 server/http.js 的白名單相同（/vendor/、/core/）
 const VENDOR = ['gsap.min.js', 'MotionPathPlugin.min.js', 'Flip.min.js'];
-const CORE = ['decide.js', 'vision-text.js', 'edge-write.js', 'output-guards.js', 'health-nudge.js', 'nav.js', 'drama-say.js', 'suggest.js', 'edge-ask.js', 'alight.js', 'judge-classify.js', 'topic.js', 'device-actions.js', 'nhi-hours.js', 'closing.js', 'home-suggest.js', 'b-plan.js', 'catch-train.js', 'ask-log.js', 'zh-hant.js'];
+const CORE = ['decide.js', 'vision-text.js', 'edge-write.js', 'output-guards.js', 'health-nudge.js', 'nav.js', 'drama-say.js', 'suggest.js', 'edge-ask.js', 'alight.js', 'judge-classify.js', 'topic.js', 'device-actions.js', 'nhi-hours.js', 'closing.js', 'home-suggest.js', 'b-plan.js', 'catch-train.js', 'ask-log.js', 'zh-hant.js', 'edge-pack.js'];
 const CORE_DATA = ['landmarks.json', 'judge-classifier.json']; // core/data/ → dist/app/core/（散步地點 ADR-0018；手機上的小模型的分類器參數 E3）
 // 手機上的小模型（E3）的程式放進 App（模型與 27 MB 的執行環境 .wasm 仍由使用者按下載才從伺服器抓）
 
@@ -25,9 +25,16 @@ export function apiBase(raw, { release = false } = {}) {
   return u.origin;
 }
 
+/** App 版本（edge pack 的 minApp 比對，ADR-0025）：ABANG_APP_VERSION，沒有就讀 Android 的 versionName（iOS 的 MARKETING_VERSION 要跟它一致） */
+export async function appVersion() {
+  const v = process.env.ABANG_APP_VERSION || /versionName\s+"([^"]+)"/.exec(await readFile(root('android/app/build.gradle'), 'utf8').catch(() => ''))?.[1];
+  if (!v || !/^\d+(\.\d+){0,3}$/.test(v)) throw new Error('讀不到 App 版本：請設定 ABANG_APP_VERSION（例：1.0.0）');
+  return v;
+}
+
 /** 在 </head> 前注入設定（JSON.stringify 後再跳脫 <，避免網址裡的字元結束 script） */
-export function injectConfig(html, base) {
-  const js = `window.__ABANG_API_BASE__=${JSON.stringify(base).replace(/</g, '\\u003c')};window.__ABANG_APP__=true;`;
+export function injectConfig(html, base, version = null) {
+  const js = `window.__ABANG_API_BASE__=${JSON.stringify(base).replace(/</g, '\\u003c')};window.__ABANG_APP__=true;${version ? `window.__ABANG_APP_VERSION__=${JSON.stringify(version)};` : ''}`;
   if (!html.includes('</head>')) throw new Error('index.html 找不到 </head>');
   return html.replace('</head>', `  <script>${js}</script>\n</head>`);
 }
@@ -45,7 +52,7 @@ async function main() {
   for (const f of CORE) await cp(root(`core/${f}`), `${OUT}/core/${f}`);
   for (const f of CORE_DATA) await cp(root(`core/data/${f}`), `${OUT}/core/${f}`);
   const html = await readFile(`${OUT}/index.html`, 'utf8');
-  await writeFile(`${OUT}/index.html`, injectConfig(html, base));
+  await writeFile(`${OUT}/index.html`, injectConfig(html, base, await appVersion()));
   console.log(`dist/app 完成（API：${base}）`);
 }
 

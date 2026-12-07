@@ -84,7 +84,8 @@ export async function runRoute(svc, route, raw) {
 /**
  * @param {object} svc createServices() 的結果
  * @param {{ agentInfo?: () => object|null }} [opts] agentInfo：網頁 agent 用什麼回答（模式、模型名稱、判斷層成員；不含金鑰），放進 /api/v1/status
- * @returns {Record<string, { summary: string, tag: string, params: Array<object>, handler: (p: object) => any }>}
+ * @returns {Record<string, { summary: string, tag: string, params: Array<object>, cache?: number, handler: (p: object) => any }>}
+ *   cache：回應可以快取幾秒（http.js 設 cache-control: public, max-age；沒有就是 no-store）
  */
 /**
  * 合作 App 的連結（ADR-0019）：MyDrama 運動活動頁與商店頁（伺服器設定，沒設定是 null）。
@@ -143,6 +144,14 @@ export function restRoutes(svc, { agentInfo = null } = {}) {
         const a = getProfile(id);
         return { id: a.id, name: a.name, suggestions: a.suggestions, disclaimer: a.disclaimer, roles: Object.fromEntries(a.tools.map((t) => [t, TOOL_ROLES[t]])) };
       },
+    },
+    '/api/v1/edge-pack/manifest': {
+      summary: '手機判斷用的資料檔（edge pack）發布清單：簽章信封（目前版本、rollout、各版雜湊、撤銷清單、issuedAt／expiresAt；ADR-0025，格式 docs/EDGE_PACK.md）；還沒發布過 data 是 null', tag: 'App',
+      params: [], cache: 300, handler: () => svc.edgePack.manifest(),
+    },
+    '/api/v1/edge-pack/pack': {
+      summary: '一版 edge pack 資料檔：簽章信封（判斷指示、意圖清單；只有資料、沒有程式碼）；手機驗章與雜湊後才用', tag: 'App',
+      params: [q('version', '版本 YYYY.MM.DD-N', { required: true, example: '2026.12.20-1' })], cache: 86400, handler: (p) => svc.edgePack.pack({ version: p.version }),
     },
     '/api/v1/tools': { summary: '列出 tools（名稱、說明、工具包、輸入 JSON Schema）', tag: 'Tools', params: [q('pack', '只列這些工具包，逗號分隔，例如 transit,weather')], handler: (p) => listTools({ packs: p.pack ? p.pack.split(',') : undefined }).map(describeTool) },
   };

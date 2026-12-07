@@ -45,6 +45,7 @@ import { createPassportServices, createLivePassportFetchers } from './services/p
 import { createMockPassportServices } from './services/passport-mock.js';
 import { createClinicServices, createLiveClinicFetchers } from './services/clinic.js';
 import { createMockClinicServices } from './services/clinic-mock.js';
+import { createEdgePackStore } from './services/edge-pack.js';
 
 /**
  * @param {{ clientId?: string, clientSecret?: string, cwaKey?: string, moenvKey?: string, openData?: boolean, forceMock?: boolean, log?: Function, demo?: { traffic?: 'smooth'|'jam', weather?: 'clear'|'rain', air?: 'good'|'bad', bus?: 'off'|'offLive' }, drama?: { apiBase?: string, links?: object, coverHosts?: string[] } }} [opts]
@@ -82,7 +83,7 @@ export function withTdxFallback(live, mock, quota = null, path = '') {
  * TDX 額度（docs/DATA_SOURCES.md §1.1）：tdx.perMinute 每分鐘上限（預設 5，TDX 回應標頭會校正）；tdx.cacheDir 靜態資料存檔目錄（沒有就只放記憶體）；
  * tdx.cities 預熱與本機查附近站牌的縣市。預熱由伺服器呼叫 svc.tdxPrewarm() 開始（測試與 MCP stdio 不預熱）。
  */
-export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openData = false, forceMock = false, log, demo = {}, drama: dramaCfg = {}, tdx: tdxCfg = {} } = {}) {
+export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openData = false, forceMock = false, log, demo = {}, drama: dramaCfg = {}, tdx: tdxCfg = {}, edgePack: edgePackCfg = {} } = {}) {
   const live = Boolean(clientId && clientSecret) && !forceMock;
   const picked = (tdxCfg.cities || []).map((c) => resolveCity(c)?.city).filter(Boolean); // 只收認得的縣市（會放進 TDX 網址路徑）
   const cities = picked.length ? [...new Set(picked)] : INDEX_CITIES;
@@ -166,6 +167,7 @@ export function createServices({ clientId, clientSecret, cwaKey, moenvKey, openD
     gov, // gov：去政府辦事的申辦說明（我的E政府，M16-04a）
     govOffice, // 最近的戶政事務所、今天是不是上班日（M16-04b）
     passport, // 護照現場等待人數（M16-04c）
+    edgePack: createEdgePackStore({ ...(edgePackCfg.dir && { dir: edgePackCfg.dir }), ...(log && { log }) }), // 手機判斷用的資料檔（有簽章，ADR-0025）：只放發布者簽好的檔案，live 與示範相同
   };
 }
 
@@ -226,5 +228,6 @@ export async function loadEnv(path = new URL('../.env', import.meta.url)) {
       coverHosts: (process.env.MYDRAMA_COVER_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean), // 封面圖的主機（伺服器代抓；沒設定＝API 的主機）
       links: { episode: process.env.MYDRAMA_LINK_EPISODE, exercise: process.env.MYDRAMA_LINK_EXERCISE, storeIos: process.env.MYDRAMA_STORE_IOS, storeAndroid: process.env.MYDRAMA_STORE_ANDROID },
     },
+    edgePack: { dir: process.env.EDGE_PACK_DIR || undefined }, // 發布的 edge pack 放哪（預設 core/data/edge-pack-published/，ADR-0025）
   };
 }

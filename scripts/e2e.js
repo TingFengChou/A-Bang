@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, devices } from 'playwright';
+import { generateKeyPairSync } from 'node:crypto';
+import { signEnvelope, spkiOf, packPayload, nextManifest } from './edge-pack-publish.js';
+import { sha256Hex } from '../core/edge-pack.js';
+import { EDGE_INTENTS, EDGE_STATES, BUILTIN_EDGE_PACK_VERSION } from '../public/js/edge-judge.js';
 
 const SHOTS = new URL('../test/screenshots/', import.meta.url);
 const TAIPEI = { latitude: 25.0478, longitude: 121.517 };
@@ -4780,4 +4784,93 @@ test('設為固定通勤方式：住家到公司的公車行程卡 → 預覽去
     await page.waitForSelector('.mem-row[data-id="commute"]');
     assert.match(await page.textContent('.mem-row[data-id="commute"]'), /住家 → 307 → 公司/);
   });
+});
+
+// ───── edge pack（ADR-0025、HY-06）：測試用的金鑰只在這裡產生；App 裡的公鑰檔用 page.route 換成測試公鑰 ─────
+const EP_KEY = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
+const EP_OTHER = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
+const EP_V1 = '2026.12.20-1';
+const EP_INS = '你是阿幫的意圖判斷器（E2E 測試版 edge pack），只判斷，不回答。';
+async function edgePackFiles({ key = EP_KEY } = {}) {
+  const payload = packPayload({ engines: [{ engine: 'gemini-nano', id: 'nano-e2e', instructions: EP_INS }] }, { version: EP_V1, minApp: '1.0.0', intents: EDGE_INTENTS, states: EDGE_STATES });
+  const m = nextManifest(null, { now: Date.now() - 60_000, add: { version: EP_V1, sha256: await sha256Hex(payload), minApp: '1.0.0', bytes: payload.length }, rollout: 100, builtinVersion: BUILTIN_EDGE_PACK_VERSION });
+  return { manifest: signEnvelope(JSON.stringify(m), key, 'e2e'), pack: signEnvelope(payload, key, 'e2e') };
+}
+/** 假的 Android 外掛：記下每次 judge 用的指示；window.__epReply 可以換成解析不了的輸出 */
+const EP_CAP = `window.__ABANG_APP_VERSION__ = '1.0.0'; window.__epIns = []; window.__epReply = '{"intent":"trip","states":[]}';
+window.Capacitor = {
+  isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false, addListener: () => ({ remove() {} }),
+  nativePromise: (plugin, method, args) => {
+    if (plugin !== 'AbangEdgeAI') return Promise.reject(new Error('not in test'));
+    if (method === 'status') return Promise.resolve({ available: true, engine: 'gemini-nano', reason: 'ok', modelName: 'nano-v4-fast', osVersion: '16' });
+    if (method === 'judge') { window.__epIns.push(args.instructions); return Promise.resolve({ engine: 'gemini-nano', ms: 50, result: window.__epReply }); }
+    return Promise.resolve({});
+  },
+};`;
+async function routeEdgePack(page, files, { offline = false } = {}) {
+  await page.route('**/js/edge-pack-keys.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export const EDGE_PACK_KEYS = [{ id: 'e2e', spki: ${JSON.stringify(spkiOf(EP_KEY))} }];` }));
+  await page.route('**/api/v1/edge-pack/**', (r) => {
+    if (offline) return r.abort('internetdisconnected');
+    const u = new URL(r.request().url());
+    const data = u.pathname.endsWith('/manifest') ? files.manifest : u.searchParams.get('version') === EP_V1 ? files.pack : null;
+    return r.fulfill({ status: data ? 200 : 404, contentType: 'application/json', body: JSON.stringify(data ? { mode: 'demo', data } : { error: '沒有' }) });
+  });
+}
+const epJudge = (page) => page.evaluate(async () => { const j = await import('/js/edge-judge.js'); await j.edgeJudge('去台北101'); return { ins: window.__epIns.at(-1), sel: j.judgeSelection() }; });
+
+test('edge pack（HY-06）：App 下載有簽章的新指示、驗過馬上用；重開 App 離線也照用（不必重新安裝）；連續解析失敗本機退回內建版', async () => {
+  const files = await edgePackFiles();
+  const ctx = await newCtx({ ...DEVICES.phone, serviceWorkers: 'block' }); // App 裡沒有 service worker；網頁版的會把真的公鑰檔快取起來，蓋過測試的 route
+  try {
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(EP_CAP);
+    await routeEdgePack(page, files);
+    const got = page.waitForResponse((r) => r.url().includes('/api/v1/edge-pack/pack?version='), { timeout: 15000 });
+    await page.goto(`${base}/#/agent`);
+    assert.equal((await epJudge(page)).sel.version, BUILTIN_EDGE_PACK_VERSION, '還沒下載：內建版');
+    await got;
+    await page.waitForFunction(async () => (await import('/js/edge-judge.js')).judgeSelection().version === '2026.12.20-1');
+    const r1 = await epJudge(page);
+    assert.equal(r1.ins, '你是阿幫的意圖判斷器（E2E 測試版 edge pack），只判斷，不回答。');
+    assert.deepEqual([r1.sel.version, r1.sel.id, r1.sel.builtin], [EP_V1, 'nano-e2e', false]);
+
+    // 重開 App、離線：從手機上的存檔載入（重新驗章）
+    const page2 = await ctx.newPage();
+    await page2.addInitScript(EP_CAP);
+    await routeEdgePack(page2, files, { offline: true });
+    await page.close();
+    await page2.goto(`${base}/#/agent`);
+    await page2.waitForFunction(async () => (await import('/js/edge-judge.js')).judgeSelection().version === '2026.12.20-1');
+    assert.equal((await epJudge(page2)).ins, EP_INS);
+
+    // 新版 20 次內解析失敗 4 次 → 退回內建版（只記本機）
+    await page2.evaluate(() => { window.__epReply = '對不起我不會'; });
+    for (let i = 0; i < 4; i++) await epJudge(page2);
+    const back = await epJudge(page2);
+    assert.equal(back.sel.version, BUILTIN_EDGE_PACK_VERSION);
+    assert.ok(back.ins.includes('意圖與狀態判斷器') && !back.ins.includes('E2E'), '用回內建的指示');
+    const saved = await page2.evaluate(() => JSON.parse(localStorage.getItem('abang.edgePack')));
+    assert.deepEqual([saved.localBad, saved.rollbacks], [[EP_V1], 1]);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('edge pack（HY-06）：清單用別把私鑰簽的 → 不下載資料檔，照用內建版', async () => {
+  const files = await edgePackFiles({ key: EP_OTHER });
+  const ctx = await newCtx({ ...DEVICES.phone, serviceWorkers: 'block' });
+  try {
+    const page = await ctx.newPage();
+    await page.addInitScript(EP_CAP);
+    await routeEdgePack(page, files);
+    const packs = [];
+    page.on('request', (r) => { if (r.url().includes('/edge-pack/pack')) packs.push(r.url()); });
+    const man = page.waitForResponse((r) => r.url().includes('/api/v1/edge-pack/manifest'), { timeout: 15000 });
+    await page.goto(`${base}/#/agent`);
+    await man;
+    await page.waitForFunction(async () => (await import('/js/edge-pack.js')).edgePackInfo()?.last?.reason === 'bad-manifest');
+    assert.deepEqual(packs, []);
+    assert.equal((await epJudge(page)).sel.version, BUILTIN_EDGE_PACK_VERSION);
+  } finally { await ctx.close(); }
 });

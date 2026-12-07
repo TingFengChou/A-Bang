@@ -11,6 +11,18 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-06 edge pack 發布與回滾
+- 做了：手機判斷用的指示做成有版本、有簽章、可回滾的資料檔（ADR-0025 第 3 點），規格寫在新的 `docs/EDGE_PACK.md`：
+  - `core/edge-pack.js`（純函式，伺服器與手機共用）：ES256 簽章信封（簽 payload 字串本身，WebCrypto `crypto.subtle.verify` 驗，不加依賴）、資料檔與清單格式檢查（意圖只收 App 認得的、`minApp`、指示長度、`when` 條件）、清單過期與 `issuedAt` 防重放、`hash(種子:版本) % 100` 分桶、選版（目前版 → 上一版 → 內建版，撤銷優先，內建版也撤銷就停用手機判斷）、防降級（除非清單標 `rollback`）、本機自動退回（前 20 次失敗 ≥ 4 且 > 上一版 3 倍）
+  - 手機 `public/js/edge-pack.js`：開 App 載入存著的版本並重新驗章、3 秒後背景檢查（最多一天一次）、下載中斷與離線照用現在這一版、種子只在手機；`edge-judge.js` 的 `BUILTIN_EDGE_PACK`（現在的指示包成內建版 `2026.12.07-0`）與 `judgeSelection()`；解析失敗與逾時記給本機退回
+  - 伺服器：`/api/v1/edge-pack/manifest`、`/api/v1/edge-pack/pack?version=`（路由表多了 `cache` 秒數 → `cache-control: public`；版本號格式擋路徑；`core/services/edge-pack.js` 讀 `core/data/edge-pack-published/` 或 `EDGE_PACK_DIR`，不驗也不簽）
+  - 發布腳本 `scripts/edge-pack-publish.js`：`keygen`（發布者自己跑）、`pubkey`、`publish`、`manifest`（分批、回滾、撤銷、延長期限）、`verify`；私鑰從 macOS Keychain（`abang-edge-pack`）讀進記憶體，不印出、不寫檔、不進伺服器。`public/js/edge-pack-keys.js` 目前是空的：正式金鑰建立前 App 一律用內建版，行為不變
+  - `scripts/build-app.js` 注入 App 版本（`ABANG_APP_VERSION` 或 Android `versionName`）給 `minApp` 比對
+- 測試：npm test 1811 項全過（新增 `test/edge-pack.test.js` 25 項：簽章錯、雜湊錯、清單過期、重放、minApp、撤銷含連鎖到停用、防降級與回滾、下載中斷、離線、一天一次、分批、本機自動退回、伺服器端點與 OpenAPI、發布腳本規則、repo 沒有私鑰）；E2E 新增 2 項（下載後馬上用、重開 App 離線照用、連續解析失敗退回內建版；清單簽章錯不下載）
+- 文件：`docs/EDGE_PACK.md`（新）、`.env.example`、`docs/PLAN.md` HY-06
+- App Functions 結合：Siri、捷徑、AppFunctions 的 `askAbang` 走同一條判斷，用的也是現在這一版 edge pack 的指示；edge pack 不新增系統動作
+- 下一個：HY-07 依模型版本選指示
+- 卡住：正式私鑰要 Austin 自己在 Keychain 建立（`docs/EDGE_PACK.md` §4.1），公鑰貼進 `public/js/edge-pack-keys.js` 後重新打包 App；送審說明文字（§5 草稿）待 Austin 確認
 ## 2026-12-07 HY-00 ADR-0025 採用（M17 解凍）
 - 做了：Austin 照建議採用 ADR-0025，要求快速推進（M17 不受 V 驗證期限制）。ADR-0025 狀態改「已採用」，待決事項改成「決定事項」：同意預設每次問；不支援手機 AI 的維持現狀、只在 edge 路徑問；「幫阿幫補功能」預設關閉；簽章私鑰放發布者機器的 macOS Keychain（雲端金鑰保管之後再評估）；升級用的模型開發與 Mac 上的 L1 原型先用地端 `qwen3:8b`，正式環境有 `ANTHROPIC_API_KEY` 與每日預算後改 Claude；自動迭代第一步 L1、L2 等進入條件再議。ADR-0014、ADR-0017 狀態註記部分由 ADR-0025 取代；ADR 索引、PLAN 狀態看板與 HY-00 勾選
 - 測試：npm run lint、npm test（文件改動）
@@ -18,6 +30,7 @@
 - App Functions 結合：不變——Siri、捷徑、Android AppFunctions 交給 App 的一句話走同一條分流，升級一定在 App 裡問使用者
 - 下一個：HY-01 量預算、HY-02 意圖 registry（實作由其他 session 平行進行）
 - 卡住：正式環境的 Claude 升級要 `ANTHROPIC_API_KEY` 與每日預算
+
 
 ## 2026-12-07 M17 規劃：Hybrid 判斷（ADR-0025 提議中）
 - 做了：產品負責人看過對外簡報後，要求照實呈現手機模型的限制，並規劃 hybrid 架構。只寫文件、不改程式：

@@ -9,6 +9,8 @@ import { unsafeAsk } from '../../core/suggest.js';
 import { EDGE_ASK_GUIDE, normalizeEdgeAsk, edgeAskShape, requestAsk, askAbout } from '../../core/edge-ask.js';
 import { cleanTopic } from '../../core/topic.js';
 import { EMBED_ENGINE, embedJudge, embedReady, warmEmbed } from './edge-embed.js';
+import { selectEngine } from '../../core/edge-pack.js';
+import { activeEdgePack, noteEdgePackJudge } from './edge-pack.js';
 
 // 外掛 AbangEdgeAI 有三個用模型的任務：judge（聽懂問題）、write（寫回答，edge-write.js）、suggest（猜下一句）。
 // 共用這裡的外掛存取與斷路器；優先順序 judge ＞ write ＞ suggest：judge、write 開始前先取消正在跑的 suggest（cancelSuggest），
@@ -58,11 +60,50 @@ export const EDGE_JUDGE_INSTRUCTIONS_APPLE = EDGE_JUDGE_INSTRUCTIONS
   .replace('emergency 受傷急病、要叫救護車；', '')
   .replace('「有人叫我加 LINE」「這則簡訊是詐騙嗎」是 scam。', '')
   .replace('，不要放人名、電話、網址', '');
+
+/**
+ * App 內建的 edge pack（ADR-0025 第 3 點；格式 docs/EDGE_PACK.md）：下載的版本都不能用（沒有、驗證不過、被撤銷、本機退回）時用它。
+ * HY-03 產生器（npm run build:edge-pack → core/data/edge-pack.json）合併後改由產生的檔案提供，這裡只留版本與組裝。
+ */
+export const BUILTIN_EDGE_PACK_VERSION = '2026.12.07-0';
+export const BUILTIN_EDGE_PACK = Object.freeze({
+  schema: 1, version: BUILTIN_EDGE_PACK_VERSION, minApp: '1.0.0',
+  engines: [
+    { engine: 'gemini-nano', id: 'nano-default', instructions: EDGE_JUDGE_INSTRUCTIONS },
+    { engine: 'apple', id: 'apple-default', instructions: EDGE_JUDGE_INSTRUCTIONS_APPLE },
+  ],
+  intents: EDGE_INTENTS, states: EDGE_STATES,
+});
+
+// 外掛 status() 回報的模型資訊（modelName、aicoreVersion、osVersion）：依它選 edge pack 裡的指示（HY-07）。只在這支手機的記憶體，不送伺服器。
+let modelInfo = {};
+/** 記下 status() 的模型資訊（edgeStatus 每次查到都更新） */
+export function noteModelInfo(s) {
+  if (!s || typeof s !== 'object') return;
+  const pick = (v) => (typeof v === 'string' && v.length <= 80 ? v : undefined);
+  modelInfo = { modelName: pick(s.modelName), aicoreVersion: pick(s.aicoreVersion), osVersion: pick(s.osVersion) };
+}
+const platformEngine = (c) => { try { return c?.getPlatform?.() === 'ios' ? 'apple' : 'gemini-nano'; } catch { return 'gemini-nano'; } };
+/**
+ * 這支手機要用哪一份指示，以及它來自哪一版 edge pack 的哪一項（「阿幫的腦袋」顯示）：
+ * 現在用的 edge pack 裡、同引擎第一個 when 成立的；沒有就用內建版的。
+ * @returns {{ instructions: string, version: string, id: string|null, engine: string, builtin: boolean }}
+ */
+export function judgeSelection(c = cap()) {
+  const engine = platformEngine(c);
+  const a = activeEdgePack();
+  const sel = a?.pack ? selectEngine(a.pack, engine, modelInfo) : null;
+  if (sel) return { instructions: sel.instructions, version: a.version, id: sel.id, engine, builtin: a.pack === BUILTIN_EDGE_PACK };
+  const b = selectEngine(BUILTIN_EDGE_PACK, engine, modelInfo);
+  return { instructions: b.instructions, version: BUILTIN_EDGE_PACK_VERSION, id: b.id, engine, builtin: true };
+}
 /** 這支手機要用哪一份指示（prewarm 與 judge 要同一份，iOS 才會用到預先載入的 session） */
-export const judgeInstructions = (c = cap()) => { try { return c?.getPlatform?.() === 'ios' ? EDGE_JUDGE_INSTRUCTIONS_APPLE : EDGE_JUDGE_INSTRUCTIONS; } catch { return EDGE_JUDGE_INSTRUCTIONS; } };
+export const judgeInstructions = (c = cap()) => judgeSelection(c).instructions;
+/** edge pack 被撤銷到連內建版都不能用：停用手機判斷，改走伺服器判斷（ADR-0025） */
+export const edgePackDisabled = () => !!activeEdgePack()?.disabled;
 
 /** 現在請手機判斷會不會真的呼叫外掛（App、沒跳斷路器、上一題跑完、開關開著）：不會就不必組情境 */
-export const edgeJudgeReady = () => ((!!cap() && !unavailable && !inflight) || embedReady()) && edgeEnabled() && edgeForeground();
+export const edgeJudgeReady = () => ((!!cap() && !unavailable && !inflight) || embedReady()) && edgeEnabled() && edgeForeground() && !edgePackDisabled();
 
 /** 使用者可在設定關掉裝置端 AI（E8）；讀不到就當開著 */
 export function edgeEnabled() {
@@ -158,7 +199,7 @@ export function normalizeJudge(raw, engine, { lang = null, asked = [], onAsk = n
 export async function edgeStatus() {
   const c = cap();
   if (!c) return { available: false, reason: 'web' };
-  try { return await c.nativePromise(PLUGIN, 'status', {}); } catch { return { available: false, reason: 'no-plugin' }; }
+  try { const s = await c.nativePromise(PLUGIN, 'status', {}); noteModelInfo(s); return s; } catch { return { available: false, reason: 'no-plugin' }; }
 }
 
 /** 進問阿幫頁時先讓系統載入模型（第一次判斷才不會慢）；失敗不影響 */
@@ -191,6 +232,7 @@ export function edgeCanRun() {
   return false;
 }
 
+let warmJudged = false; // 這次開 App 已經呼叫過手機模型判斷（第一次是冷啟動，不記給 edge pack 的本機退回）
 // 斷路器（PR #32 審查）：上一題還沒跑完（例：iOS 冷啟動 5 秒）就不等；外掛說不可用就這次開 App 都不再試
 let inflight = null;
 let unavailable = false;
@@ -218,7 +260,7 @@ export function noteEdgeError(message) {
 /** 正在用模型的其他任務（write）：有的話不猜下一句 */
 export const edgeTasks = new Set();
 /** 測試用：重設斷路器 */
-export const _resetEdge = () => { inflight = null; unavailable = false; suggestInflight = null; suggestOff = false; suggestAbort = null; lastCancelAt = -Infinity; lastIssue = null; edgeTasks.clear(); };
+export const _resetEdge = () => { modelInfo = {}; warmJudged = false; inflight = null; unavailable = false; suggestInflight = null; suggestOff = false; suggestAbort = null; lastCancelAt = -Infinity; lastIssue = null; edgeTasks.clear(); };
 
 /**
  * 在手機上判斷這一句（同一次呼叫也決定要不要先問使用者一題，ADR-0020）。系統模型不能用時改用下載過的小模型（E3，不出題）。
@@ -243,7 +285,7 @@ export function normalizeEmbed(r) {
 }
 /** 系統模型不能用（不支援、關掉、逾時、上一題還在跑）時，下載過小模型就由它判斷（不出題；ADR-0020 的 ask 只有系統模型會出） */
 async function embedFallback(text, history) {
-  if (!text || !edgeEnabled() || !embedReady() || !edgeCanRun()) return null;
+  if (!text || !edgeEnabled() || edgePackDisabled() || !embedReady() || !edgeCanRun()) return null;
   const t0 = Date.now();
   const r = await embedJudge(text, history);
   const out = normalizeEmbed(r);
@@ -253,7 +295,7 @@ async function embedFallback(text, history) {
 
 async function nativeJudge(text, history = [], { timeout = EDGE_TIMEOUT_MS, context = '', asked = [], onAsk = null } = {}) {
   const c = cap();
-  if (!c || unavailable || inflight || !edgeEnabled() || !text) return null;
+  if (!c || unavailable || inflight || !edgeEnabled() || edgePackDisabled() || !text) return null;
   if (!edgeCanRun()) return null; // App 不在前景：系統會拒絕，直接交給伺服器判斷
   cancelSuggest(); // judge 優先：正在猜下一句就先取消（Android 原生端共用一條執行緒，不讓 judge 排在 suggest 後面）
   let timer;
@@ -264,6 +306,10 @@ async function nativeJudge(text, history = [], { timeout = EDGE_TIMEOUT_MS, cont
     inflight = call.catch((e) => noteEdgeError(e?.message)).finally(() => { inflight = null; });
     const r = await Promise.race([call, new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeout); })]);
     const out = r ? normalizeJudge(r.result, r.engine, { lang: textLang(text), asked, onAsk }) : null; // 解析失敗只當作沒有 ask，不跳斷路器
+    // 逾時（r 是 null）、解析失敗都算失敗：新版 edge pack 前 20 次失敗太多就本機退回（ADR-0025）。
+    // 開 App 後第一次判斷不算：系統模型冷啟動（iOS 約 5 秒）常超過逾時，跟指示好不好無關
+    if (warmJudged) noteEdgePackJudge(!!out);
+    warmJudged = true;
     if (out) lastIssue = null;
     if (out) noteEdgeJudge(validMs(r.ms) ?? Date.now() - t0); // 外掛有回模型耗時就用它，否則用這裡量到的（含橋接）
     return out;
