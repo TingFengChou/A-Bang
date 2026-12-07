@@ -1,0 +1,336 @@
+{
+  "engine": "gemini-nano",
+  "date": "2026-12-07",
+  "n": 242,
+  "identical": true,
+  "chars": {
+    "base": 2066,
+    "cand": 2066
+  },
+  "retries": {
+    "base": 808,
+    "cand": 809
+  },
+  "base": {
+    "n": 242,
+    "intentAcc": 0.5330578512396694,
+    "prec": 0.88,
+    "rec": 0.5945945945945946,
+    "f1": 0.7096774193548386,
+    "exact": 0.5041322314049587,
+    "failures": 100,
+    "latencyMs": {
+      "p50": 1399,
+      "p95": 1538
+    }
+  },
+  "cand": {
+    "n": 242,
+    "intentAcc": 0.512396694214876,
+    "prec": 0.8461538461538461,
+    "rec": 0.5945945945945946,
+    "f1": 0.6984126984126985,
+    "exact": 0.4793388429752066,
+    "failures": 106,
+    "latencyMs": {
+      "p50": 1426,
+      "p95": 1536
+    }
+  },
+  "overallDiff": -0.02066115702479343,
+  "paired": {
+    "n": 132,
+    "base": 0.9015151515151515,
+    "cand": 0.9015151515151515
+  },
+  "perIntent": {
+    "trip": {
+      "n": 43,
+      "base": 0.7906976744186046,
+      "cand": 0.7906976744186046
+    },
+    "bus_route": {
+      "n": 13,
+      "base": 0.6923076923076923,
+      "cand": 0.6153846153846154
+    },
+    "youbike": {
+      "n": 7,
+      "base": 0.14285714285714285,
+      "cand": 0.14285714285714285
+    },
+    "nearby_bus": {
+      "n": 5,
+      "base": 0,
+      "cand": 0
+    },
+    "metro": {
+      "n": 8,
+      "base": 0,
+      "cand": 0
+    },
+    "rail": {
+      "n": 10,
+      "base": 0.4,
+      "cand": 0.4
+    },
+    "weather": {
+      "n": 11,
+      "base": 0.2727272727272727,
+      "cand": 0.2727272727272727
+    },
+    "aqi": {
+      "n": 8,
+      "base": 0.125,
+      "cand": 0
+    },
+    "quake": {
+      "n": 6,
+      "base": 0.6666666666666666,
+      "cand": 0.5
+    },
+    "pharmacy": {
+      "n": 8,
+      "base": 0,
+      "cand": 0
+    },
+    "garbage": {
+      "n": 7,
+      "base": 0.42857142857142855,
+      "cand": 0.42857142857142855
+    },
+    "fuel": {
+      "n": 8,
+      "base": 0.25,
+      "cand": 0.25
+    },
+    "invoice": {
+      "n": 10,
+      "base": 0.8,
+      "cand": 0.7
+    },
+    "stock": {
+      "n": 15,
+      "base": 0.8,
+      "cand": 0.8
+    },
+    "chat": {
+      "n": 8,
+      "base": 0.875,
+      "cand": 0.875
+    },
+    "help": {
+      "n": 5,
+      "base": 0.8,
+      "cand": 0.6
+    },
+    "unknown": {
+      "n": 7,
+      "base": 0.7142857142857143,
+      "cand": 0.7142857142857143
+    },
+    "reminder": {
+      "n": 5,
+      "base": 0.6,
+      "cand": 0.8
+    },
+    "intercity": {
+      "n": 4,
+      "base": 0.25,
+      "cand": 0.25
+    },
+    "ridehail": {
+      "n": 4,
+      "base": 0,
+      "cand": 0
+    },
+    "booking": {
+      "n": 4,
+      "base": 0.5,
+      "cand": 0.5
+    },
+    "place": {
+      "n": 4,
+      "base": 0,
+      "cand": 0
+    },
+    "outing": {
+      "n": 4,
+      "base": 0.5,
+      "cand": 0.5
+    },
+    "drama": {
+      "n": 4,
+      "base": 0.75,
+      "cand": 0.75
+    },
+    "exercise": {
+      "n": 4,
+      "base": 0.25,
+      "cand": 0.5
+    },
+    "scam": {
+      "n": 4,
+      "base": 0.5,
+      "cand": 0.5
+    },
+    "settings": {
+      "n": 4,
+      "base": 0.5,
+      "cand": 0.5
+    },
+    "emergency": {
+      "n": 4,
+      "base": 0.5,
+      "cand": 0.5
+    },
+    "calendar": {
+      "n": 6,
+      "base": 0.8333333333333334,
+      "cand": 0.8333333333333334
+    },
+    "share": {
+      "n": 6,
+      "base": 1,
+      "cand": 0.6666666666666666
+    },
+    "gov": {
+      "n": 6,
+      "base": 0.5,
+      "cand": 0.5
+    }
+  },
+  "gate": {
+    "overall": false,
+    "perIntent": false,
+    "calls": false
+  },
+  "pass": false,
+  "disagree": [
+    {
+      "id": 42,
+      "want": "bus_route",
+      "base": "bus_route",
+      "cand": "unknown"
+    },
+    {
+      "id": 73,
+      "want": "metro",
+      "base": "bus_route",
+      "cand": "unknown"
+    },
+    {
+      "id": 95,
+      "want": "aqi",
+      "base": "aqi",
+      "cand": "unknown"
+    },
+    {
+      "id": 102,
+      "want": "quake",
+      "base": "quake",
+      "cand": "unknown"
+    },
+    {
+      "id": 137,
+      "want": "invoice",
+      "base": "invoice",
+      "cand": "unknown"
+    },
+    {
+      "id": 142,
+      "want": "stock",
+      "base": "stock",
+      "cand": "unknown"
+    },
+    {
+      "id": 150,
+      "want": "stock",
+      "base": "unknown",
+      "cand": "stock"
+    },
+    {
+      "id": 170,
+      "want": "reminder",
+      "base": "unknown",
+      "cand": "reminder"
+    },
+    {
+      "id": 196,
+      "want": "drama",
+      "base": "unknown",
+      "cand": "chat"
+    },
+    {
+      "id": 197,
+      "want": "exercise",
+      "base": "unknown",
+      "cand": "exercise"
+    },
+    {
+      "id": 212,
+      "want": "settings",
+      "base": "reminder",
+      "cand": "unknown"
+    },
+    {
+      "id": 215,
+      "want": "help",
+      "base": "help",
+      "cand": "unknown"
+    },
+    {
+      "id": 232,
+      "want": "share",
+      "base": "share",
+      "cand": "unknown"
+    },
+    {
+      "id": 235,
+      "want": "share",
+      "base": "share",
+      "cand": "unknown"
+    }
+  ],
+  "scenarios": {
+    "n": 313,
+    "agree": 0.9776357827476039,
+    "diff": [
+      {
+        "text": "騎YouBike去台北101",
+        "base": null,
+        "cand": "trip"
+      },
+      {
+        "text": "去台北101，從西門町出發",
+        "base": "trip",
+        "cand": null
+      },
+      {
+        "text": "我其實從板橋出發",
+        "base": null,
+        "cand": "trip"
+      },
+      {
+        "text": "How do I get to Taipei 101?",
+        "base": "trip",
+        "cand": null
+      },
+      {
+        "text": "那改坐捷運",
+        "base": null,
+        "cand": "trip"
+      },
+      {
+        "text": "Will it rain at Taroko tomorrow?",
+        "base": "weather",
+        "cand": null
+      },
+      {
+        "text": "怎麼去台北車站",
+        "base": "trip",
+        "cand": null
+      }
+    ]
+  }
+}

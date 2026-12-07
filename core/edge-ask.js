@@ -1,6 +1,6 @@
 // 問什麼由手機上的 AI 決定（ADR-0020）：手機判斷（AbangEdgeAI.judge）一次呼叫同時回「意圖、狀態、要不要問使用者一題」。
 // 這裡是手機與伺服器共用的純函式（伺服器以 /core/edge-ask.js 提供給前端，App 打包時一起複製）：
-//   - 給模型看的「各意圖需要哪些欄位」（INTENT_SLOTS，試判斷 core/agent/trial.js 也用這一份）與出題規則（EDGE_ASK_GUIDE）
+//   - 給模型看的出題規則（EDGE_ASK_GUIDE；各意圖需要哪些欄位的表 INTENT_SLOTS 在意圖 registry core/intents/，試判斷 core/agent/trial.js 也用那一份）
 //   - 整理模型回傳（normalizeEdgeAsk）與形狀檢查（edgeAskShape：種類、長度、選項數、數字、誘導內容、L2 護欄、代辦說法、語言）
 // 「這一句真的缺嗎、選項接不接得回、值不值得問」要用規則解析與資料，只在伺服器驗（core/agent/ask.js deviceSlotAsk／deviceStateAsk）。
 // 原則同 ADR-0010、PR #112：模型提候選、程式驗證；不通過就丟掉，改用規則的 ask（規則是保底）。
@@ -9,30 +9,6 @@ import { unsafeAsk } from './suggest.js';
 import { OUTPUT_GUARDS } from './output-guards.js';
 import { claimsDone } from './edge-write.js';
 
-/**
- * 各意圖需要的欄位：[欄位, 必要嗎, 沒說時怎麼補]
- * 補法：location＝用你的位置（問阿幫會先請手機定位；試判斷不送定位）｜now＝現在｜today＝今天｜all＝全部列出｜hot＝熱門排行｜latest＝最新一期｜saved＝要先設定常用地點
- */
-export const INTENT_SLOTS = {
-  trip: [['to', true], ['from', false, 'location'], ['when', false, 'now']],
-  bus_route: [['route', true], ['stop', false, 'location']],
-  youbike: [['place', false, 'location']],
-  nearby_bus: [['place', false, 'location']],
-  metro: [['station', false, 'location']],
-  rail: [['to', true], ['from', false, 'location'], ['when', false, 'now']],
-  weather: [['place', false, 'location'], ['day', false, 'today']],
-  aqi: [['place', false, 'location']],
-  outing: [['place', false, 'location']],
-  pharmacy: [['place', false, 'location']],
-  garbage: [['place', false, 'location']],
-  quake: [],
-  fuel: [['grade', false, 'all']],
-  invoice: [],
-  stock: [['stock', false, 'index']],
-  traffic: [['to', true], ['from', false, 'location']], // 國道路況（2026-11-22）：沒說從哪到哪程式先問（不開放給手機出題）
-  drama: [['drama', false, 'hot']],
-  savedMissing: [['saved', true, 'saved']],
-};
 
 /** 手機可以提議問的種類：缺路線、缺目的地、缺起點（沒定位又沒說）、會改變建議的狀況（state）；
  *  PM 的 Q 情境（2026-11-22）：高鐵台鐵缺起站（railFrom）、缺迄站（railTo）、地點有歧義（place）、沒定位問在哪（where）、只說類別問要查什麼（topic） */

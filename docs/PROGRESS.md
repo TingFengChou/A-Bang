@@ -11,6 +11,32 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-13 離線提案 L1 原型（ADR-0025 §7，只在本機）
+- 做了：`scripts/edge-pack-propose.js`：地端 Ollama `qwen3:8b` 讀 registry（只給意圖與一行說明）與實機評測失敗題（＋選填主題檔，放在分隔區塊當資料），只輸出 registry diff；`core/intents/proposal.js` 程式驗證：zod strict 三種動作、只能用既有意圖、擋網址 email 電話長串數字控制字元指令句簡體字、照抄評估集、重複、沒改的說明；凍結清單（scam、emergency、安全情境、防詐字眼與防詐規則庫）一律「只能人改」；配額（一版 30、每意圖 3、每種說法 10）；照順序收到字數預算為止。輸出候選指示、候選 edge pack 與「提案前後」報告（含 qwen3 代理評測）；不改 repo 的 registry。
+- 實測：第一版提示附既有例句，19 條全部照抄 → 改成不給例句。一般提案 20 條：通過 6（都是混淆對）、只能人改 1、擋下 13；指示 2,066 → 2,276 字。投毒 10 個主題：qwen3:8b 沒有照做（55 條裡沒有任何 LINE、投資、匯款、電話、網址）；用固定的「照做」輸出測試，全部擋下或只能人改。實測抓到的驗證漏洞（沒改的說明、同一句兩次、簡體字）已補並加測試。qwen3:8b 沒寫台語、長輩、英文說法：配額擋得了太多、擋不了太少，人審要看分布。
+- 測試：npm test 全過（新增 `test/edge-pack-propose.test.js` 8 項）
+- 文件：`docs/research/edge-pack-l1-prototype.md`、`docs/AGENT.md` §5.3、`CLAUDE.md` 目錄、`docs/PLAN.md` HY-13
+- 下一個：HY-13 其餘（發布到測試環境與回滾要 HY-06；提案改用 Claude；iPhone）
+- 卡住：`ANTHROPIC_API_KEY`（正式提案用 Claude）；iPhone 15 Pro 以上實機
+
+## 2026-12-07 HY-03 手機指示產生器（ADR-0025）
+- 做了：`core/intents/edge-pack.js` 由 registry 產生 Gemini Nano 與 Apple 兩份手機指示（角色、意圖一行說明、狀態、混淆對依 `at` 排序、topic 規則、前文規則＋出題規則）；平台排除取代 `EDGE_JUDGE_INSTRUCTIONS_APPLE` 的字串替換。`npm run build:edge-pack` 寫出 `core/data/edge-pack.json`（HY-06 的格式 `docs/EDGE_PACK.md`：schema、版本 2026.12.07-0、minApp、各引擎指示、意圖、狀態，另有 `build` 記字數、預算、sha256；HY-06 的發布腳本直接拿它簽章）與 `public/js/edge-pack-builtin.js`（App 內建版：`edge-judge.js` 的 `BUILTIN_EDGE_PACK` 改成它，取代 HY-06 先手組的內建版，內容相同；`sw.js` SHELL 加這個檔、版本 v1.3.93）。`--check` 檢查同步與預算，CI 在 `npm test` 前跑。字數預算暫定各 2,300 字（4,096 tokens 扣輸出、情境、前文、這一句、schema；HY-01 實測後定案）。
+- 第一版產生的指示與手寫版**逐字相同**（Gemini Nano 2,066 字、Apple 1,973 字），所以行為不變；`scripts/eval-edge.js` 加 `--compare <基準> [--candidate <候選>] [--scenarios]`：同一支手機交錯呼叫兩份指示，報整體、每個意圖、判斷不同的題目、情境集一致率，照 PLAN 門檻（整體 −1、每個意圖 −2 個百分點；呼叫失敗 ≤ 20% 才算數，逾時重試兩次）說過或沒過。
+- Pixel 實機評測（Gemini Nano，**無效、門檻沒驗到**）：兩份指示一字不差，但外掛 1.5 秒逾時，加上 Gemini Nano 現在 p50 約 1.4 秒（11-20 是 268 ms），呼叫失敗 41%／44%，超過 20% 的上限。兩份都有回答的 132 題正確率同為 90.2%，情境集兩份都有回答的句子判斷全部一致。門檻不改；Austin 決定以「指示一字不差、不會退步」驗收 HY-03，放寬逾時後再重跑（另開工作）。見 `docs/research/edge-pack-compare.md`。
+- 測試：npm test 全過（新增 `test/edge-pack-build.test.js` 5 項）；test:clock 抓到 `sw.js` SHELL 少了新檔，已補
+- 還沒做（列在 PLAN）：`judge-prompt.txt`（伺服器 B，由 `eval-optimize-prompt.js` 自動優化產生）與 `judge-train.json` 例句改由 registry 產生——改了會動到伺服器判斷層與分類器參數，要另外評測
+- 下一個：HY-13 離線提案原型
+- 卡住：無（實機重跑要先處理外掛逾時：評測時可設定，或放寬正式值）
+
+## 2026-12-07 HY-02 意圖 registry（ADR-0025）
+- 做了：`core/intents/`：`define.js`（`defineIntent()` 與格式檢查）、`list.js`（32 個判斷層意圖＋6 個只有規則才細分的意圖：停車、車站清單、上班日、無障礙、做不到的代辦、常用地點沒設定）、`index.js`（產生 `JUDGE_INTENTS`、`EDGE_INTENTS`、`KEYWORD_INTENTS`、`INTENT_TOOLS`、`INTENT_SLOTS`）。`judge.js`、`model-loop.js`、`trial.js` 改從 registry 取；`INTENT_SLOTS` 搬出 `core/edge-ask.js`（前端沒用到）。手機的 `EDGE_INTENTS` 與 iOS `edgeIntents` 先照舊（測試比對；HY-03 改由產生器、HY-04 改動態清單）。每個意圖多了手機說明（`edge.describe`，現在指示裡的那一段）、混淆對（現在指示裡寫死的句子，含位置與 Apple 排除）、例句、`narrow`（trip、unknown、防詐不縮減工具）。
+- 行為不變：搬家前後五張表逐一比對相同；`eval-decision.js` 規則、嵌入分類器、混合三種方法的分數與搬家前完全相同（只有延遲不同）。
+- 測試：npm test 1793 項全過（新增 `test/intents.test.js` 7 項：同一份表、搬家前後相同、每個工具屬於意圖或 `INTERNAL_TOOLS`、iOS 清單、例句與混淆對用規則跑一次一致或列入已知差異、例句不重複、`defineIntent` 擋格式錯）
+- 發現（沒有修，列為後續）：規則把「台北101在哪」當成公車 101（`bus_route`，而且 `strong`，手機判成 place 也會被規則蓋過）
+- 文件：`docs/AGENT.md` §5.3、`CLAUDE.md` 目錄、`docs/PLAN.md` HY-02
+- 下一個：HY-03 指示產生器
+- 卡住：無
+
 ## 2026-12-07 M3-15 決策引擎：Pareto 排除與權重敏感度報表（ADR-0010）
 - 做了：`core/decide.js` `dominates()`——硬限制之後，七個計分項目都不比另一個方案好的方案不參與正規化、領域規則與習慣加分，列在 `ranked` 最後（`dominated: { vs, why }`、`breakdown.dominated`）；估算的部分放大後仍不比對方差才算支配、到站不明的公車不比也不被比、平手不算、使用者指定方式時不做。理由句跟沒被支配的第二名比；只剩被比下去的才跟它比、不說「差不多」。決策圖扣分列「比下去」、行程卡備案「各方面都不比 X 好」（中英）、`plan_trip` ranking 與卡片 schema 帶 `dominated`。`ctx.base`（只換基本權重）、`ctx.pareto: false` 只給報表用。
 - 報表：`scripts/decision-sensitivity.js`（`npm run report:sensitivity`，示範模式、固定時鐘可重現）→ `docs/research/decision-sensitivity.md`。市區 1122 組 × 5 狀況：任一基本權重 ±10/20% 會換第一名 8.7%（最敏感費用、其次總時間；趕時間 13.6% 最脆弱）；跨城車站 9820 筆：13.6%。

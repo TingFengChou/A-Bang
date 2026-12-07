@@ -21,6 +21,8 @@ jobs:
       - run: npm run lint
       - name: 品牌圖檔與產生腳本一致
         run: python3 scripts/build-brand.py && git diff --exit-code public/brand public/icons/icon.svg
+      - name: 手機指示與意圖 registry 同步、沒有超過預算（ADR-0025）
+        run: npm run build:edge-pack -- --check
       - run: npm test
       - name: 不同時段跑一次單元測試（結果不能看跑測試的時間）
         run: npm run test:clock

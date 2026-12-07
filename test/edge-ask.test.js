@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { EDGE_ASK_SLOTS, EDGE_ASK_STATES, EDGE_ASK_LIMITS, EDGE_ASK_REASONS, EDGE_ASK_GUIDE, INTENT_SLOTS, normalizeEdgeAsk, edgeAskShape, stateQuestionOk, askUnsafe, requestAsk, askAbout } from '../core/edge-ask.js';
+import { EDGE_ASK_SLOTS, EDGE_ASK_STATES, EDGE_ASK_LIMITS, EDGE_ASK_REASONS, EDGE_ASK_GUIDE, normalizeEdgeAsk, edgeAskShape, stateQuestionOk, askUnsafe, requestAsk, askAbout } from '../core/edge-ask.js';
 import { INTENT_SLOTS as TRIAL_SLOTS } from '../core/agent/trial.js';
+import { INTENT_SLOTS } from '../core/intents/index.js';
 import { deviceAskTracker, deviceAskCheck } from '../core/agent/ask.js';
 import { runDemo, validateRequest } from '../core/agent/run.js';
 import { runModel } from '../core/agent/model-loop.js';

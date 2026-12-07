@@ -47,7 +47,7 @@ ADR-0025 第 3 點「離線迭代」的規格（HY-06 發布與回滾、HY-07 �
   | `os` | 系統版本（`osVersion`，iOS 26.1、Android 16） | 版本範圍：`>=26 <27` |
 
   手機沒回報的欄位（iOS 沒有 `modelName`）只有條件寫 `*` 才成立；所以每個引擎最後要放一項沒有 `when` 的預設。同引擎都不成立時用 App 內建版的指示。
-- **App 內建版**（`BUILTIN_EDGE_PACK`，版本 `2026.12.07-0`）：現在的 `EDGE_JUDGE_INSTRUCTIONS`（Gemini Nano）與 `EDGE_JUDGE_INSTRUCTIONS_APPLE`（Apple 精簡版）。HY-03 產生器（`npm run build:edge-pack` → `core/data/edge-pack.json`）合併後，內建版改由產生的檔案提供；`publish` 預設就讀那個檔（產生器輸出的 `schema`、`version`、`minApp` 會被發布腳本覆寫，其餘欄位照上表檢查）。
+- **App 內建版**（`BUILTIN_EDGE_PACK`，版本 `2026.12.07-0`）：由 HY-03 產生器（`npm run build:edge-pack`，意圖 registry `core/intents/`）產生，寫在 `public/js/edge-pack-builtin.js`，同一份內容也寫到 `core/data/edge-pack.json`（`source` 記產生器、字數、預算、內容雜湊）；`publish` 預設就讀那個檔（產生器輸出的 `schema`、`version`、`minApp` 會被發布腳本覆寫，其餘欄位照上表檢查）。
 
 ### 1.2 發布清單（manifest，`schema: 1`）
 

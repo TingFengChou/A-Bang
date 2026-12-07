@@ -11,48 +11,15 @@
 import { readFile } from 'node:fs/promises';
 import { parseIntent } from './demo-intent.js';
 import { cleanTopic } from '../topic.js';
+import { JUDGE_INTENTS, KEYWORD_INTENTS } from '../intents/index.js';
 import { EMBED_MODEL, EMBED_DTYPE, EMBED_TAU, embedText, trainClassifier, classifyVector } from '../judge-classify.js';
 
-export const JUDGE_INTENTS = {
-  trip: '從 A 到 B 怎麼去、行程規劃、比較交通方式（含只說目的地）',
-  bus_route: '某一條公車路線到哪、多久到站、末班車',
-  youbike: 'YouBike／公共自行車借車還車、站點車位',
-  nearby_bus: '附近有哪些公車站牌、站牌有哪些路線',
-  metro: '捷運下一班、捷運到站時間、班距',
-  rail: '高鐵或台鐵（火車）班次、時刻、車票',
-  weather: '天氣、氣溫、會不會下雨、帶傘、颱風',
-  aqi: '空氣品質、AQI、PM2.5、空汙、要不要戴口罩',
-  quake: '地震、震度、震央',
-  pharmacy: '藥局、領藥、買藥、找有看診的診所（小兒科、牙醫…）',
-  garbage: '垃圾車、倒垃圾、資源回收車時間',
-  fuel: '油價、汽油、柴油價格',
-  invoice: '統一發票、對獎、中獎號碼、開獎',
-  stock: '台股股價、大盤、指數、個股（含問該不該買）',
-  traffic: '國道、高速公路路況：塞不塞車、車多不多（2026-11-22）',
-  // 2026-11-23 產品負責人：阿幫會的每一件事都要有意圖（以前只有 16 類，防詐、叫車、提醒、設定……都落到「其他」）
-  intercity: '國道客運：搭客運、長途巴士的班次與時間',
-  ridehail: '叫車：計程車、Uber、叫一台車（只給官方連結）',
-  booking: '訂票：訂高鐵、台鐵車票（只給官方連結）',
-  place: '找地點：某個地方在哪、地址（沒問怎麼去）',
-  outing: '出門建議：出門要注意什麼、要不要帶傘或外套、適不適合出門',
-  drama: '短劇：找劇、推薦短劇、追劇、MyDrama',
-  exercise: '散步運動：今天走太少、要不要去走走、運動建議',
-  scam: '詐騙：可疑簡訊、電話、網址、加 LINE、投資群組、假檢警、被騙了怎麼辦',
-  reminder: '提醒：提醒我出門、公車快到通知我、下車提醒、取消提醒',
-  settings: '設定：常用地點（家、公司）、我有車、語言、通知、隱私',
-  // 2026-11-27 阿幫動手做（ADR-0021）：裝置動作，最後一步由系統畫面確認
-  gov: '去政府辦事：換身分證、戶籍謄本、護照、遷戶口、結婚登記、勞保給付要帶什麼、怎麼辦、要多久',
-  calendar: '加到行事曆：把剛剛排好的行程加到手機的行事曆、日曆',
-  share: '分享：把剛剛排好的行程傳給家人朋友、分享路線',
-  help: '問阿幫能做什麼、是誰、怎麼用',
-  chat: '閒聊、打招呼、道謝、道歉、稱讚、只回「好」',
-  emergency: '緊急求助：受傷、急病、有人昏倒、車禍、失火、遇到危險、想傷害自己',
-  unknown: '以上都不是：阿幫沒有提供的服務或資訊（訂餐廳、查快遞…）',
-};
+/** 判斷層的意圖（id → 說明）：由意圖 registry 產生（core/intents/，ADR-0025） */
+export { JUDGE_INTENTS };
 export const JUDGE_STATES = ['rush', 'luggage', 'budget', 'lessWalk', 'rain', 'badAir', 'elder', 'kids', 'mobility'];
 export const CONFIDENT = 0.8;
-/** 規則靠明確關鍵字認出的意圖：判斷層（手機、模型、嵌入分類器）說是別的也照規則（腦袋審查 #3） */
-export const KEYWORD_INTENTS = new Set(['weather', 'aqi', 'quake', 'pharmacy', 'garbage', 'fuel', 'invoice', 'stock', 'youbike', 'nearby_bus', 'metro', 'reminder', 'settings', 'scam', 'drama', 'calendar', 'share', 'gov']);
+/** 規則靠明確關鍵字認出的意圖（registry 的 keyword: true）：判斷層說是別的也照規則（腦袋審查 #3） */
+export { KEYWORD_INTENTS };
 /**
  * 規則有十足把握（判斷層說是別的也照規則）：句子有明確關鍵字的生活查詢，或寫了公車路線號碼問的就是那一路（腦袋審查 #3、真實資料健檢 d10）。
  * 貼上的整段簡訊、一句問好幾件事不算（可能夾著真正要問的事，PR #127 審查）。分流訊號（ADR-0025 U2）也用這個。
