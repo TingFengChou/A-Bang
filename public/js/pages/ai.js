@@ -7,9 +7,10 @@ import { actSummary } from '../ai-actions.js';
 /** iOS App（Siri／捷徑叫得到阿幫，M16-02）；網頁、Android 不顯示 */
 const isIosApp = () => { try { return globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor.getPlatform?.() === 'ios'; } catch { return false; } };
 import { api } from '../api.js';
-import { edgeEnabled, edgeStatus, edgeJudge, edgePrewarm, edgeStats, setEdgeEnabled, edgeSuggest, edgeCanSuggest, judgeContext, edgeIssue, judgeFromDevice } from '../edge-judge.js';
+import { edgeEnabled, edgeStatus, edgeJudge, edgePrewarm, edgeStats, setEdgeEnabled, edgeSuggest, edgeCanSuggest, judgeContext, edgeIssue, judgeFromDevice, judgeSelection } from '../edge-judge.js';
+import { edgePackInfo } from '../edge-pack.js';
 import { embedReady, EMBED_ENGINE } from '../edge-embed.js';
-import { ENGINE_NAME, normalizeEdgeInfo, normalizeServerInfo, lastAgentStatus, languageNames, nodeText, judgedText, intentLabel } from '../ai-info.js';
+import { ENGINE_NAME, normalizeEdgeInfo, normalizeServerInfo, lastAgentStatus, languageNames, nodeText, judgedText, intentLabel, packText } from '../ai-info.js';
 import { aiT, pageLang } from './ai-i18n.js';
 import { visionStatus, visionEnabled } from '../vision.js';
 import { voiceStatus, voiceEnabled } from '../voice.js';
@@ -479,6 +480,8 @@ export default {
       if (has && info.tokenLimit) rows.push([t('model.tokens'), t('model.tokens.v', { n: info.tokenLimit.toLocaleString('en-US') })]);
       if (has && info.languages) rows.push([t('model.langs'), languageNames(info.languages, lang).join(t('sep'))]);
       if (info.osVersion && info.engine) rows.push([t('model.os'), `${info.engine === 'apple' ? 'iOS' : 'Android'} ${info.osVersion}`]);
+      const pack = has ? packText(judgeSelection(), edgePackInfo(), t) : ''; // 判斷指示的版本（HY-07；edge pack，ADR-0025）：手機的模型用得上時才列
+      if (pack) rows.push([t('model.pack'), pack]);
       if (has && stats.lastMs != null) rows.push([t('model.last'), t('model.last.v', { ms: stats.lastMs })]);
       if (has && (info.active || stats.today > 0)) rows.push([t('model.today'), t('model.today.v', { n: stats.today })]);
       const lead = info.state === 'web' ? t('model.none.web') : !has ? t('model.none.other') : '';

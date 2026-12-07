@@ -83,6 +83,8 @@ export function noteModelInfo(s) {
   const pick = (v) => (typeof v === 'string' && v.length <= 80 ? v : undefined);
   modelInfo = { modelName: pick(s.modelName), aicoreVersion: pick(s.aicoreVersion), osVersion: pick(s.osVersion) };
 }
+/** 選指示用的模型資訊（評測報告與實機確認記下來；只在這支手機） */
+export const edgeModelInfo = () => ({ ...modelInfo });
 const platformEngine = (c) => { try { return c?.getPlatform?.() === 'ios' ? 'apple' : 'gemini-nano'; } catch { return 'gemini-nano'; } };
 /**
  * 這支手機要用哪一份指示，以及它來自哪一版 edge pack 的哪一項（「阿幫的腦袋」顯示）：

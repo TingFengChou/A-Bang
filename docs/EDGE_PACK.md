@@ -83,7 +83,7 @@ ADR-0025 第 3 點「離線迭代」的規格（HY-06 發布與回滾、HY-07 �
 3. **保留三份**：目前版、上一版、App 內建版。選版順序（`pickActive`）：目前版 → 上一版 → 內建版，跳過被撤銷的、本機退回的、`minApp` 不符的、比內建版舊的（App 更新後內建版較新）。**內建版也被撤銷 → 停用手機判斷**（不呼叫手機模型與小模型），改走伺服器判斷，等於現在不支援手機的路徑。
 4. **分批**：第一次開 App 在手機上產生 16 bytes 亂數種子（`abang.edgePack.seed`，**不送伺服器**）；每一版的桶號是 `SHA-256(種子:版本)` 前 4 bytes % 100，`rollout` 大於桶號才用新版——每一版先拿到的是不同的一群人。
 5. **本機自動退回**：新版前 20 次判斷裡，解析失敗或逾時 ≥ 4 次，而且失敗率高於上一版同期的 3 倍（上一版是 0 時只看 4 次）→ 退回上一版，記在本機（`localBad`，之後清單還指著它也不再裝），`rollbacks` 計數之後由 HY-14 的計數型指標回報（不含內容）。外掛回錯誤（不支援、背景被擋）不算。
-6. **選指示**（HY-07）：`judgeSelection()` 用現在這一版裡、同引擎（iOS `apple`、Android `gemini-nano`）第一個 `when` 成立的；模型資訊來自外掛 `status()`（首頁、設定頁、「阿幫的腦袋」都會查），還沒查到時只有沒有 `when` 的項目成立。prewarm 與 judge 用同一份。
+6. **選指示**（HY-07；「阿幫的腦袋」→ 手機上的模型 →「判斷指示（edge pack）」顯示現在用的版本、內建或下載的、哪一項，本機退回過幾次；被撤銷到停用時照實說）：`judgeSelection()` 用現在這一版裡、同引擎（iOS `apple`、Android `gemini-nano`）第一個 `when` 成立的；模型資訊來自外掛 `status()`（首頁、設定頁、「阿幫的腦袋」都會查），還沒查到時只有沒有 `when` 的項目成立。prewarm 與 judge 用同一份。
 
 手機上存的東西（`abang.edgePack`）：資料檔與清單的簽章原文、最後收到的 `issuedAt`、每一版前 20 次判斷的成功失敗次數（最近 10 版）、本機退回的版本、退回次數、上次檢查時間。不含使用者的句子。
 
@@ -131,7 +131,7 @@ node scripts/edge-pack-publish.js manifest --key-id abang-2026-12
 node scripts/edge-pack-publish.js verify
 ```
 
-腳本先寫資料檔、再寫清單（都是先寫暫存檔再改名），在別人改過的清單上不簽（驗章不過就停）。之後照一般流程 commit `core/data/edge-pack-published/`、開 PR、部署。發布前照 ADR-0025 第 3 點跑回歸與實機評測（`docs/research/edge-eval-checklist.md`）。
+腳本先寫資料檔、再寫清單（都是先寫暫存檔再改名），在別人改過的清單上不簽（驗章不過就停）。之後照一般流程 commit `core/data/edge-pack-published/`、開 PR、部署。發布前照 ADR-0025 第 3 點跑回歸與實機評測（`docs/research/edge-eval-checklist.md`；`scripts/eval-edge.js` 的報告會記下引擎、`modelName`、AICore、系統版本與用的 edge pack 項目）。
 
 ## 5. 送審說明（草稿，⛔ 文字由 Austin 確認）
 
