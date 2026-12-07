@@ -3,7 +3,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { EDGE_INTENTS, EDGE_STATES, EDGE_STATS_KEY, edgeEnabled, setEdgeEnabled, edgeStats, noteEdgeJudge, edgeJudge, _resetEdge } from '../public/js/edge-judge.js';
-import { ENGINE_NAME, EDGE_REASONS, normalizeEdgeInfo, normalizeServerInfo, noteAgentStatus, lastAgentStatus, _resetAgentStatus, languageNames, nodeText, judgedText } from '../public/js/ai-info.js';
+import { ENGINE_NAME, EDGE_REASONS, normalizeEdgeInfo, normalizeServerInfo, noteAgentStatus, lastAgentStatus, _resetAgentStatus, languageNames, nodeText, judgedText, packText } from '../public/js/ai-info.js';
 import { ZH, EN, aiT, pageLang } from '../public/js/pages/ai-i18n.js';
 import { restRoutes } from '../server/rest.js';
 import { createServices } from '../core/index.js';
@@ -205,4 +205,20 @@ test('原生外掛：status 回報系統查得到的欄位、judge 回耗時（�
   assert.match(swift, /supportedLanguages/);
   assert.match(swift, /if #available\(iOS 27\.0, \*\), case \.available = model\.availability, model\.contextSize > 0/, 'iOS 26 的 contextSize 是寫死的 4096，不當系統回報');
   assert.match(swift, /"ms": ms/);
+});
+
+test('判斷指示那一列（HY-07）：版本、內建或下載的、哪一項；本機退回次數；被撤銷到停用照實說', async () => {
+  const { aiT } = await import('../public/js/pages/ai-i18n.js');
+  const t = aiT(null), en = aiT('en');
+  assert.equal(packText({ version: '2026.12.07-0', id: 'nano-default', builtin: true }, null, t), '2026.12.07-0（App 內建・nano-default）');
+  assert.equal(packText({ version: '2026.12.20-1', id: 'nano-v4', builtin: false }, { rollbacks: 0 }, t), '2026.12.20-1（更新下載的・nano-v4）');
+  assert.match(packText({ version: '2026.12.20-1', id: 'nano', builtin: false }, { rollbacks: 2 }, t), /自己退回過 2 次$/);
+  assert.equal(packText({ version: '2026.12.07-0', id: 'x', builtin: true }, { disabled: true }, t), '已停用：這一版被撤銷，改由伺服器判斷');
+  assert.equal(packText({ version: '2026.12.07-0', id: 'apple-default', builtin: true }, null, en), '2026.12.07-0 (built into the app · apple-default)');
+  assert.equal(packText(null, null, t), '');
+});
+
+test('AICore 版本照實顯示（Pixel 實機約 50 字）', () => {
+  const v = '26.11.12.4.release.prod_aicore_20261112.00_RC04';
+  assert.equal(normalizeEdgeInfo({ available: true, engine: 'gemini-nano', aicoreVersion: v }).aicoreVersion, v);
 });

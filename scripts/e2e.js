@@ -4941,3 +4941,31 @@ test('edge pack（HY-06）：清單用別把私鑰簽的 → 不下載資料檔�
     assert.equal((await epJudge(page)).sel.version, BUILTIN_EDGE_PACK_VERSION);
   } finally { await ctx.close(); }
 });
+
+test('edge pack（HY-07）：阿幫的腦袋顯示現在用的判斷指示——先是 App 內建版，下載後是新版與依模型選到的項目；截圖', async () => {
+  const payload = packPayload({ engines: [
+    { engine: 'gemini-nano', id: 'nano-v4', instructions: `${EP_INS}（nano-v4 專用）`, when: { modelName: 'nano-v4*' } },
+    { engine: 'gemini-nano', id: 'nano', instructions: EP_INS },
+  ] }, { version: EP_V1, minApp: '1.0.0', intents: EDGE_INTENTS, states: EDGE_STATES });
+  const m = nextManifest(null, { now: Date.now() - 60_000, add: { version: EP_V1, sha256: await sha256Hex(payload), minApp: '1.0.0', bytes: payload.length }, rollout: 100, builtinVersion: BUILTIN_EDGE_PACK_VERSION });
+  const files = { manifest: signEnvelope(JSON.stringify(m), EP_KEY, 'e2e'), pack: signEnvelope(payload, EP_KEY, 'e2e') };
+  const ctx = await newCtx({ ...DEVICES.phone, serviceWorkers: 'block' });
+  try {
+    const page = await ctx.newPage();
+    await page.addInitScript(EP_CAP);
+    await routeEdgePack(page, files);
+    const got = page.waitForResponse((r) => r.url().includes('/api/v1/edge-pack/pack?version='), { timeout: 15000 });
+    await page.goto(`${base}/#/ai`);
+    await page.waitForFunction(() => /判斷指示（edge pack）/.test(document.querySelector('#ai-model-body')?.textContent || ''));
+    assert.match(await page.textContent('#ai-model-body'), /2026\.12\.07-0（App 內建・nano-default）/);
+    await got;
+    await page.waitForFunction(async () => (await import('/js/edge-judge.js')).judgeSelection().version === '2026.12.20-1');
+    await page.evaluate(() => { location.hash = '#/agent'; });
+    await page.waitForSelector('.chat-form');
+    await page.evaluate(() => { location.hash = '#/ai'; });
+    await page.waitForFunction(() => /2026\.12\.20-1（更新下載的・nano-v4）/.test(document.querySelector('#ai-model-body')?.textContent || ''));
+    const r = await epJudge(page);
+    assert.equal(r.ins, `${EP_INS}（nano-v4 專用）`, 'status 回報 nano-v4-fast → 選到 nano-v4 那一項');
+    await page.locator('#ai-model').screenshot({ path: new URL('phone-ai-edge-pack.png', SHOTS).pathname });
+  } finally { await ctx.close(); }
+});
