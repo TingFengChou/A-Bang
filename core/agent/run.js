@@ -16,6 +16,7 @@ import { demoSummary } from './demo-summary.js';
 import { parseAntifraud, antifraudSteps, antifraudSummary } from './demo-antifraud.js';
 import { applyOutputGuardrails } from './guardrails.js';
 import { impactOf, judgeNote, outingNote, moreStatesNote } from './impact.js';
+import { escalation, pendingSlotFailed } from './escalate.js';
 import { createJudge, JUDGE_INTENTS, JUDGE_STATES, DEVICE_ENGINES, DEVICE_JUDGE_ENGINES, EMBED_ENGINE } from './judge.js';
 import { waitDrama } from './wait-drama.js';
 import { answerFacts } from './answer-facts.js';
@@ -186,7 +187,7 @@ export function validateRequest(body) {
   if (said) {
     r.data.messages = [...r.data.messages.slice(0, -1), { role: 'user', content: said }];
     Object.defineProperty(r.data, 'answered', { value: true }); // 手機上的 AI 判斷的是原本的短答（「台中」像是要去台中）：意圖與狀態不採用，改寫成完整的一句後以程式為準（PM Q-1）；題目照常驗證
-  }
+  } else if (r.data.pendingAsk) Object.defineProperty(r.data, 'pendingFailed', { value: true }); // 問過一題、這句接不回（分流訊號 U3 用，ADR-0025）
   return r.data;
 }
 
@@ -360,6 +361,27 @@ export function withAskCheck(emit, dask) {
 
 /** 對話裡之前的使用者訊息（判斷層看追問用） */
 export const priorUserTexts = (messages) => messages.slice(0, -1).filter((m) => m.role === 'user').map((m) => m.content);
+
+/**
+ * 分流訊號（ADR-0025 第 1 點）的輸入由這裡組：提議（runDemo 的 edge 模式）與同意後的核對（server/agent.js）用同一套，結果才對得上。
+ * j：這一輪的判斷（edge 模式完整版＝快速版）；rules：這一輪的規則解析（含前文、常用地點、同一個「現在」）。
+ * @param {{ req: object, j: object|null, rules: object, profileId?: string, model?: boolean, budgetLeft?: number, offered?: boolean }} x offered 不給時：請求帶了 escalate（同意或拒絕後的重送）就算這一輪提議過
+ * @returns {{ offer: boolean, reason: string }}
+ */
+export function escalationOf({ req, j, rules, profileId = 'life', model = false, budgetLeft = 0, offered }) {
+  if (profileId !== 'life') return { offer: false, reason: 'scam' }; // 防詐 agent：交給防詐的完整判斷
+  const last = req.messages.at(-1).content;
+  return escalation({ text: last, judge: j, rules, embedTop: j?.signals?.embedTop || [], pendingSlotFailed: pendingSlotFailed(req, rules), offeredThisTurn: offered ?? !!req.escalate, budgetLeft, model, safety: !!safetyCheck(last, { profileId }) });
+}
+
+/** 同上，自己跑判斷與規則（同意升級的那一輪在 runDemo／runModel 之前核對用；edge 模式不呼叫伺服器的判斷模型） */
+export async function escalationFor(judge, req, { profileId = 'life', now = null, model = false, budgetLeft = 0, offered } = {}) {
+  const profile = getProfile(profileId);
+  const jc = judgeCalls(judge, req, profile, { noModel: true, now });
+  const j = jc ? await jc.quick() : null;
+  const rules = parseIntent(req.messages.at(-1).content, { history: req.messages.slice(0, -1), saved: req.savedPlaces, now });
+  return escalationOf({ req, j, rules, profileId: profile.id, model, budgetLeft, offered });
+}
 
 /** 判斷層結果給前端看（不含對話內容） */
 export const judgeInfo = (j) => (j ? { intent: j.intent, source: j.source, ...(j.engine && { engine: j.engine }), ...(j.confidence != null && { confidence: Math.round(j.confidence * 100) / 100 }), ...(j.followUp && { followUp: true }), ...(j.topic && { topic: j.topic }) } : undefined); // followUp：接著上一輪改（前端長對話不分段）

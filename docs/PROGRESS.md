@@ -11,6 +11,12 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 M17 HY-08 分流訊號（ADR-0025 第 1 點）
+- 做了：`core/agent/escalate.js` `escalation({ text, judge, rules, embedTop, pendingSlotFailed, offeredThisTurn, budgetLeft, model, safety })` 純函式，回 `{ offer, reason }`；先看不提議（安全、防詐、行動類、明確範圍外〔「訂台北車站附近的餐廳」有地名也不提議〕、這一輪提議過、沒有模型、額度用完），再看 U1～U4 聽不懂 ×「像是範圍內」（規則槽位、A 前兩名信心 ≥ 0.5、手機意圖在 A 前兩名）。判斷層結果多帶 `signals`（規則、手機、A 前三名、規則是否十足把握；不送前端），`classifyVector` 多回前三名；`strongRule()` 抽成共用；`validateRequest` 標 `pendingFailed`（U3）；`escalationOf`／`escalationFor`（run.js）讓提議與同意後的核對用同一組輸入。
+  - U4 門檻：去掉意圖欄位後剩下 > 24 字，或有接續詞（然後、順便…）、規則沒拆出第二件（`also`、`alsoWeather`）且剩下 > 16 字；現有 390 輪情境只有 1 輪會提議（「公車到板橋了嗎」）
+- 測試：`test/escalate.test.js` 23 題（U1～U4、每種不提議、順序）；情境集 HY-1～HY-26（台語、錯字、長句、範圍外、U3 兩輪），`npm test` 1835 全過、lint 0
+- 文件：PLAN.md HY-08 列
+- 示範模式與網頁版行為不變（還沒有提議，只有訊號；提議與同意是 HY-09）
 ## 2026-12-07 HY-06 edge pack 發布與回滾
 - 做了：手機判斷用的指示做成有版本、有簽章、可回滾的資料檔（ADR-0025 第 3 點），規格寫在新的 `docs/EDGE_PACK.md`：
   - `core/edge-pack.js`（純函式，伺服器與手機共用）：ES256 簽章信封（簽 payload 字串本身，WebCrypto `crypto.subtle.verify` 驗，不加依賴）、資料檔與清單格式檢查（意圖只收 App 認得的、`minApp`、指示長度、`when` 條件）、清單過期與 `issuedAt` 防重放、`hash(種子:版本) % 100` 分桶、選版（目前版 → 上一版 → 內建版，撤銷優先，內建版也撤銷就停用手機判斷）、防降級（除非清單標 `rollback`）、本機自動退回（前 20 次失敗 ≥ 4 且 > 上一版 3 倍）
