@@ -11,6 +11,20 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-05 系統架構圖（以 MCP 為核心）與隱私說明更正
+- 做了：新增 `docs/media/architecture.svg`：四種使用端、出口層、Agent 層、MCP Tool Registry、服務層、資料源，標出 Edge AI 的分工。README「架構」與 `docs/ARCHITECTURE.md` §2 換掉舊的 ASCII 圖（舊圖還寫 8 個 tools）。請一個沒參與修改的 agent 逐條對程式碼審查技術說法，照審查修正：
+  - 「伺服器不呼叫任何 AI 模型」改成「不呼叫語言模型」：伺服器仍跑規則與小型嵌入分類器。
+  - 輸出護欄是 L2：防詐不保證安全、不給投資建議、不說已代辦；數字比對只在手機改寫那條路。
+  - 決策引擎在 `plan_trip` 工具裡，每個出口共用。
+  - 首頁與各頁走 REST。
+  - 資料源分清楚政府與公營事業；垃圾車只有臺北市、新北市；另列 MyDrama。
+- 審查另外找到 App「阿幫的腦袋」的隱私說明過時：手機的判斷除了意圖、狀態、引擎，需要時還會帶一題反問或聽出的主題（ADR-0020）。已改中英文字串（`public/js/pages/ai-i18n.js`）；service worker `v1.3.90`。
+- 測試：npm run lint 乾淨；npm test 1779 全過、e2e 171 全過（只改文件與字串）
+- 文件：README.md、ARCHITECTURE.md、docs/media/architecture.svg、PROGRESS.md
+- App Functions 結合：不變
+- 下一個：H6 實機驗收（Austin）；雲端部署（Austin 開帳號）
+- 卡住：無
+
 ## 2026-11-23 D-10 短劇封面圖（伺服器代抓）
 - 做了：產品負責人看 D-06 截圖後問「短劇圖有嗎」，決定「要，經伺服器代抓」。`GET /api/v1/drama/cover/{id}`（`svc.drama.cover`）：上游封面網址只留在伺服器（`_cover`，往上只說 `cover: true`）；只抓 https、允許的主機（`MYDRAMA_COVER_HOSTS`，預設 API 主機）、不跟轉址、8 秒、1.5 MB、看檔頭只收 JPEG／PNG／WebP／GIF；快取一天（200 張、30 MB），抓不到的 10 分內不再試；回應 nosniff＋沙箱 CSP。卡片（`host.assetUrl`）與等車提示（小海報＋播放角標）顯示封面，MCP Apps、載不到時用字＋漸層。示範片庫畫 SVG 海報（標「示範」）。ADR-0019 決策 3 改寫
 - 測試：npm test 全過（新增 `test/drama-cover.test.js`、agent-http 封面路由）；lint、e2e 全過
