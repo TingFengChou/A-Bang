@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv } from '../core/index.js';
 import { INTENTS } from '../core/intents/index.js';
-import { buildEdgePack, overBudget, EDGE_PACK_VERSION } from '../core/intents/edge-pack.js';
+import { buildEdgePack, overBudget, packInstructions, EDGE_PACK_VERSION } from '../core/intents/edge-pack.js';
 import { validateProposals, applyProposals, fitBudget, proposalDiff, proposalPrompt, parseModelJson } from '../core/intents/proposal.js';
 import { createJudge } from '../core/agent/judge.js';
 import { loadItems, localChat, LOCAL_MODEL, isHoldout } from './eval/lib.js';
@@ -58,8 +58,8 @@ await writeFile(join(out, 'proposals.json'), `${JSON.stringify(result, null, 2)}
 // ── 前後 ──
 const before = buildEdgePack();
 const after = buildEdgePack({ intents: applyProposals(INTENTS, result.accepted), version: `${EDGE_PACK_VERSION}+proposal` });
-for (const [k, e] of Object.entries(before.engines)) await writeFile(join(out, `base-${k}.txt`), e.instructions);
-for (const [k, e] of Object.entries(after.engines)) await writeFile(join(out, `candidate-${k}.txt`), e.instructions);
+for (const e of before.engines) await writeFile(join(out, `base-${e.engine}.txt`), e.instructions);
+for (const e of after.engines) await writeFile(join(out, `candidate-${e.engine}.txt`), e.instructions);
 await writeFile(join(out, 'candidate-edge-pack.json'), `${JSON.stringify(after, null, 2)}\n`);
 
 // ── 代理評測（選填） ──
@@ -73,7 +73,7 @@ if (proxyN) {
     return typeof o.intent === 'string' ? o.intent : 'unknown';
   };
   const rows = [];
-  for (const it of items) rows.push({ id: it.id, want: it.intent, base: await ask(before.engines['gemini-nano'].instructions, it), cand: await ask(after.engines['gemini-nano'].instructions, it) });
+  for (const it of items) rows.push({ id: it.id, want: it.intent, base: await ask(packInstructions(before, 'gemini-nano'), it), cand: await ask(packInstructions(after, 'gemini-nano'), it) });
   const acc = (k) => rows.filter((r) => r[k] === r.want).length / rows.length;
   proxy = { n: rows.length, model: LOCAL_MODEL(), base: acc('base'), cand: acc('cand'), changed: rows.filter((r) => r.base !== r.cand) };
 }
@@ -88,7 +88,7 @@ const md = `# 離線提案：提案前後比較（${new Date().toISOString().sli
 
 ## 輸入
 
-- registry：edge pack ${before.version}（${before.hash.slice(0, 19)}…），判斷層 ${INTENTS.filter((d) => d.judge).length} 個意圖
+- registry：edge pack ${before.version}（${before.source.hash.slice(0, 19)}…），判斷層 ${INTENTS.filter((d) => d.judge).length} 個意圖
 - 評測失敗題：${failures.length} 題（${typeof failFile === 'string' ? failFile : 'docs/research/edge-eval-gemini-nano.json'}）
 - 主題：${topics.length} 個${topics.length ? '（放在分隔區塊當資料）' : ''}
 - 模型：${modelName ? `${modelName}（${(modelMs / 1000).toFixed(1)} 秒）` : `存好的輸出 ${flag('model-output')}`}
@@ -104,9 +104,9 @@ ${proposalDiff(result)}
 
 | 引擎 | 前 | 後 | 預算 |
 |---|---|---|---|
-${Object.keys(before.engines).map((k) => `| ${k} | ${before.engines[k].chars} 字 | ${after.engines[k].chars} 字 | ${after.engines[k].budgetChars} 字 |`).join('\n')}
+${Object.keys(before.source.chars).map((k) => `| ${k} | ${before.source.chars[k]} 字 | ${after.source.chars[k]} 字 | ${after.source.budgetChars[k]} 字 |`).join('\n')}
 
-超過預算：${overBudget(after).join('、') || '沒有'}。候選 edge pack：${after.hash.slice(0, 19)}…（\`${join(out, 'candidate-edge-pack.json')}\`）
+超過預算：${overBudget(after).join('、') || '沒有'}。候選 edge pack：${after.source.hash.slice(0, 19)}…（\`${join(out, 'candidate-edge-pack.json')}\`）
 ${proxy ? `
 ## 代理評測（地端 ${proxy.model}，只是參考）
 
@@ -121,6 +121,6 @@ ${proxy.n} 題（失敗題＋驗收集）：基準 ${f(proxy.base)} → 候選 $
 const reportFile = flag('report') || join(out, 'report.md');
 await writeFile(reportFile, md);
 console.log(`提案 ${Array.isArray(raw?.proposals) ? raw.proposals.length : 0} 條：通過 ${result.accepted.length}、只能人改 ${result.needsHuman.length}、擋下 ${result.rejected.length}`);
-console.log(`指示：${Object.keys(before.engines).map((k) => `${k} ${before.engines[k].chars}→${after.engines[k].chars} 字`).join('、')}${overBudget(after).length ? `（超過預算：${overBudget(after).join('、')}）` : ''}`);
+console.log(`指示：${Object.keys(before.source.chars).map((k) => `${k} ${before.source.chars[k]}→${after.source.chars[k]} 字`).join('、')}${overBudget(after).length ? `（超過預算：${overBudget(after).join('、')}）` : ''}`);
 if (proxy) console.log(`代理評測 ${proxy.n} 題：${f(proxy.base)} → ${f(proxy.cand)}`);
 console.log(`報告：${reportFile}；檔案在 ${out}`);

@@ -78,7 +78,7 @@ test('套用提案只改判斷層的資料：新的混淆對進手機指示、�
   assert.ok(!g.includes('307 公車按怎坐'), '例句不進手機指示（之後進判斷層訓練例句）');
   assert.ok(next.find((d) => d.id === 'bus_route').examples.includes('307 公車按怎坐'));
   assert.equal(INTENTS.find((d) => d.id === 'bus_route').examples.includes('307 公車按怎坐'), false);
-  assert.notEqual(buildEdgePack({ intents: next }).hash, buildEdgePack().hash);
+  assert.notEqual(buildEdgePack({ intents: next }).source.hash, buildEdgePack().source.hash);
   const d = applyProposals(INTENTS, [{ proposal: { op: 'editDescribe', intent: 'quake', describe: '地震、剛剛有沒有地震' } }]);
   assert.ok(edgeInstructions('gemini-nano', { intents: d }).includes('quake 地震、剛剛有沒有地震；'));
 });

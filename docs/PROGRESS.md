@@ -20,10 +20,10 @@
 - 卡住：`ANTHROPIC_API_KEY`（正式提案用 Claude）；iPhone 15 Pro 以上實機
 
 ## 2026-12-07 HY-03 手機指示產生器（ADR-0025）
-- 做了：`core/intents/edge-pack.js` 由 registry 產生 Gemini Nano 與 Apple 兩份手機指示（角色、意圖一行說明、狀態、混淆對依 `at` 排序、topic 規則、前文規則＋出題規則）；平台排除取代 `EDGE_JUDGE_INSTRUCTIONS_APPLE` 的字串替換。`npm run build:edge-pack` 寫出 `core/data/edge-pack.json`（schema、版本 2026.12.07-1、各引擎指示與字數、意圖、狀態、sha256；之後 HY-06 簽章發布）與 `public/js/edge-pack-builtin.js`（App 內建版，`edge-judge.js` 改讀它，`sw.js` SHELL 加這個檔、版本 v1.3.92）。`--check` 檢查同步與預算，CI 在 `npm test` 前跑。字數預算暫定各 2,300 字（4,096 tokens 扣輸出、情境、前文、這一句、schema；HY-01 實測後定案）。
+- 做了：`core/intents/edge-pack.js` 由 registry 產生 Gemini Nano 與 Apple 兩份手機指示（角色、意圖一行說明、狀態、混淆對依 `at` 排序、topic 規則、前文規則＋出題規則）；平台排除取代 `EDGE_JUDGE_INSTRUCTIONS_APPLE` 的字串替換。`npm run build:edge-pack` 寫出 `core/data/edge-pack.json`（HY-06 的格式 `docs/EDGE_PACK.md`：schema、版本 2026.12.07-0、minApp、各引擎指示、意圖、狀態，另有 `build` 記字數、預算、sha256；HY-06 的發布腳本直接拿它簽章）與 `public/js/edge-pack-builtin.js`（App 內建版：`edge-judge.js` 的 `BUILTIN_EDGE_PACK` 改成它，取代 HY-06 先手組的內建版，內容相同；`sw.js` SHELL 加這個檔、版本 v1.3.93）。`--check` 檢查同步與預算，CI 在 `npm test` 前跑。字數預算暫定各 2,300 字（4,096 tokens 扣輸出、情境、前文、這一句、schema；HY-01 實測後定案）。
 - 第一版產生的指示與手寫版**逐字相同**（Gemini Nano 2,066 字、Apple 1,973 字），所以行為不變；`scripts/eval-edge.js` 加 `--compare <基準> [--candidate <候選>] [--scenarios]`：同一支手機交錯呼叫兩份指示，報整體、每個意圖、判斷不同的題目、情境集一致率，照 PLAN 門檻（整體 −1、每個意圖 −2 個百分點、呼叫失敗 ≤ 5%）說過或沒過。
 - Pixel 實機評測：新版 debug App 已裝到 Pixel 11 Pro XL；評測時手機鎖著（Gemini Nano 只在前景跑），結果見下一筆或 `docs/research/edge-pack-compare.md`。
-- 測試：npm test 全過（新增 `test/edge-pack.test.js` 5 項）；test:clock 抓到 `sw.js` SHELL 少了新檔，已補
+- 測試：npm test 全過（新增 `test/edge-pack-build.test.js` 5 項）；test:clock 抓到 `sw.js` SHELL 少了新檔，已補
 - 還沒做（列在 PLAN）：`judge-prompt.txt`（伺服器 B，由 `eval-optimize-prompt.js` 自動優化產生）與 `judge-train.json` 例句改由 registry 產生——改了會動到伺服器判斷層與分類器參數，要另外評測
 - 下一個：HY-13 離線提案原型
 - 卡住：Pixel 要解鎖、App 留在前景

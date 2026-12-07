@@ -22,9 +22,9 @@ test('產生的檔案跟 registry 同步（改了 core/intents/ 或出題規則�
 test('指示沒有超過預算（HY-01 實測前的暫定值）', () => {
   const pack = buildEdgePack();
   assert.deepEqual(overBudget(pack), []);
-  for (const e of EDGE_PACK_ENGINES) assert.ok(pack.build.chars[e] <= EDGE_BUDGET_CHARS[e], e);
+  for (const e of EDGE_PACK_ENGINES) assert.ok(pack.source.chars[e] <= EDGE_BUDGET_CHARS[e], e);
   // 超過時會被抓到
-  assert.deepEqual(overBudget({ build: { chars: { apple: 2400 }, budgetChars: { apple: 2300 } } }), ['apple 2400／2300 字']);
+  assert.deepEqual(overBudget({ source: { chars: { apple: 2400 }, budgetChars: { apple: 2300 } } }), ['apple 2400／2300 字']);
 });
 
 test('手機用的就是產生的指示；意圖、狀態清單跟伺服器相同', () => {
@@ -60,5 +60,5 @@ test('新的混淆對（沒有 hint、沒有 at）照預設寫法排在最後', 
   const g = edgeInstructions('gemini-nano', { intents });
   assert.ok(g.includes('是 unknown。「捷運還有車嗎」是 metro。intent 是 unknown 時'), '排在寫死的混淆對後面、topic 規則前面');
   const pack = buildEdgePack({ intents });
-  assert.notEqual(pack.build.hash, buildEdgePack().build.hash, '內容變了雜湊就變');
+  assert.notEqual(pack.source.hash, buildEdgePack().source.hash, '內容變了雜湊就變');
 });

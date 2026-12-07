@@ -24,6 +24,6 @@ for (const [path, text] of files) {
     await writeFile(root(path), text);
   }
 }
-for (const [k, n] of Object.entries(pack.build.chars)) console.log(`${k}：${n}／${pack.build.budgetChars[k]} 字`);
-console.log(`edge pack ${pack.version}（${pack.build.hash.slice(0, 19)}…）${check ? (bad ? '' : '：同步') : '：已寫出'}`);
+for (const [k, n] of Object.entries(pack.source.chars)) console.log(`${k}：${n}／${pack.source.budgetChars[k]} 字`);
+console.log(`edge pack ${pack.version}（${pack.source.hash.slice(0, 19)}…）${check ? (bad ? '' : '：同步') : '：已寫出'}`);
 if (bad) process.exit(1);

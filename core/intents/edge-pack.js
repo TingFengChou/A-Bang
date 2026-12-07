@@ -67,7 +67,7 @@ const digest = (o) => createHash('sha256').update(JSON.stringify(o)).digest('hex
 
 /**
  * 產生 edge pack（ADR-0025 §3；格式 docs/EDGE_PACK.md，與 HY-06 的 checkPack、packPayload 相同）。
- * build 是產生器的紀錄（字數、預算、內容雜湊），手機不讀；發布時照樣放進簽章的內容。
+ * source（docs/EDGE_PACK.md 的選用欄位）記產生器、字數、預算、內容雜湊，手機不讀；發布時照樣放進簽章的內容。
  * @param {{ intents?: typeof INTENTS, version?: string }} [o]
  */
 export function buildEdgePack({ intents = INTENTS, version = EDGE_PACK_VERSION } = {}) {
@@ -81,14 +81,14 @@ export function buildEdgePack({ intents = INTENTS, version = EDGE_PACK_VERSION }
     states: EDGE_STATE_GUIDE.map(([k]) => k),
   };
   const chars = Object.fromEntries(engines.map((e) => [e.engine, [...e.instructions].length]));
-  return { ...body, build: { hash: `sha256-${digest(body)}`, chars, budgetChars: { ...EDGE_BUDGET_CHARS } } };
+  return { ...body, source: { generator: 'scripts/build-edge-pack.js', hash: `sha256-${digest(body)}`, chars, budgetChars: { ...EDGE_BUDGET_CHARS } } };
 }
 
 /** 某個引擎的指示 */
 export const packInstructions = (pack, engine) => pack.engines.find((e) => e.engine === engine)?.instructions ?? null;
 
 /** 超過預算的引擎（空陣列＝都在預算內） */
-export const overBudget = (pack) => Object.entries(pack.build.chars).filter(([k, n]) => n > pack.build.budgetChars[k]).map(([k, n]) => `${k} ${n}／${pack.build.budgetChars[k]} 字`);
+export const overBudget = (pack) => Object.entries(pack.source.chars).filter(([k, n]) => n > pack.source.budgetChars[k]).map(([k, n]) => `${k} ${n}／${pack.source.budgetChars[k]} 字`);
 
 export { EDGE_INTENTS };
 

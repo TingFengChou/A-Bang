@@ -61,7 +61,8 @@ export const EDGE_PACK = {
     "kids",
     "mobility"
   ],
-  "build": {
+  "source": {
+    "generator": "scripts/build-edge-pack.js",
     "hash": "sha256-cc8bb1f1ce18e269c1facff9ce96fca5423805015385ee526b61128bc4e178a6",
     "chars": {
       "gemini-nano": 2066,
