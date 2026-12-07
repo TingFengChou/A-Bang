@@ -34,7 +34,7 @@ export function normalizeEdgeInfo(raw, { enabled = true } = {}) {
   if (tokenLimit) out.tokenLimit = tokenLimit;
   const langs = [...new Set((Array.isArray(r.languages) ? r.languages : []).filter((x) => typeof x === 'string' && LANG_TAG.test(x)))].slice(0, 40);
   if (langs.length) out.languages = langs;
-  for (const k of ['osVersion', 'device', 'aicoreVersion']) { const v = clean(r[k], k === 'device' ? 60 : 40); if (v) out[k] = v; }
+  for (const k of ['osVersion', 'device', 'aicoreVersion']) { const v = clean(r[k], k === 'osVersion' ? 40 : 80); if (v) out[k] = v; } // AICore 實機約 50 字（26.11.12.4.release.prod_aicore_…_RC04）
   const total = Number(r.downloadTotalBytes), done = Number(r.downloadedBytes);
   if (state === 'downloading' && Number.isFinite(total) && total > 0 && Number.isFinite(done) && done >= 0) out.download = { total, done: Math.min(done, total), pct: Math.min(100, Math.floor((done / total) * 100)) };
   return out;
@@ -119,4 +119,18 @@ export function judgedText(r, ms, t) {
     Number.isFinite(ms) ? t('judged.ms', { ms: Math.round(ms) }) : '',
     t('judged.local'),
   ].filter(Boolean).join('');
+}
+
+/**
+ * 「判斷指示」那一列（HY-07）：現在用哪一版 edge pack、哪一項指示、內建還是下載的；被撤銷到停用時照實說。
+ * @param {{ version: string, id: string|null, builtin: boolean }|null} sel judgeSelection()
+ * @param {{ disabled?: boolean, rollbacks?: number }|null} pack edgePackInfo()（網頁版、還沒啟動是 null）
+ * @param {(key: string, vars?: object) => string} t
+ */
+export function packText(sel, pack, t) {
+  if (pack?.disabled) return t('model.pack.disabled');
+  if (!sel?.version) return '';
+  const base = t(sel.builtin ? 'model.pack.builtin' : 'model.pack.downloaded', { version: sel.version, id: clean(sel.id, 40) || '—' });
+  const n = Number.isInteger(pack?.rollbacks) && pack.rollbacks > 0 ? pack.rollbacks : 0;
+  return n ? `${base}${t('model.pack.rollbacks', { n })}` : base;
 }

@@ -19,8 +19,21 @@
 - App Functions：這次沒有新的系統動作；Siri／捷徑／AppFunctions 的「問阿幫」照原本流程交給 App 查，行程理由自動帶到。
 - /code-review 7 項：規則刻意排後面的不說「稍差一點」、模型模式補說、沒列入不跟額度用完與站牌那句重複、開車不說「比較累」「在戶外」、KEEP 比對收窄、點掉偏好 chip 不說——已修；公車盯到今天不會來後重排那句已由「公車 X 今天沒有營運」說，不另加
 - 測試：`test/decide-habit-why-not.test.js` 13 題、`test/habits.test.js` 多 2 題、情境 HW-1～HW-7（情境集支援 `userState`）；e2e 習慣那題期望多 `habitMode`
-- 文件：ADR-0010 紀錄、AGENT.md、MCP_TOOLS.md、CARDS.md（`ranking.whyNot`、`habitMode`）、UX.md、PLAN.md P1b；service worker v1.3.94
+- 文件：ADR-0010 紀錄、AGENT.md、MCP_TOOLS.md、CARDS.md（`ranking.whyNot`、`habitMode`）、UX.md、PLAN.md P1b；service worker v1.3.95（main 的 HY-07 已用 v1.3.94）
 - 卡住：無
+
+## 2026-12-07 HY-07 依模型版本選指示
+- 做了：edge pack 的 `engines[].when`（`modelName` 萬用字元、`aicore`／`os` 版本範圍）由 HY-06 的 `selectEngine` 選；這一輪接到畫面與評測：
+  - 「阿幫的腦袋」手機上的模型多一列「判斷指示（edge pack）」：版本、App 內建或更新下載的、選到的項目 id、本機退回次數；被撤銷到停用時照實說（`ai-info.js` `packText`、中英字典）
+  - `edge-judge.js` `edgeModelInfo()`；`scripts/eval-edge.js` 報告記下 `model`（modelName、AICore、系統版本、機型）與 `edgePack`（版本、項目）
+  - 新的 `docs/research/edge-eval-checklist.md`：新 iOS beta、AICore／Gemini Nano 更新時的評測檢查清單、每次要記的欄位、只為某個模型加一項指示的做法
+  - 順手修：AICore 版本實機是 50 字（`26.11.12.4.release.prod_aicore_…_RC04`），原本超過 40 字就不顯示
+- 實機：Pixel 11 Pro XL（`nano-v4-full`、AICore 26.11.12.4、Android 17）——現在用內建 `nano-default`；測試用 pack 選到 `modelName: nano-v4*` 那項，沒有 modelName 時改選 `aicore: >=26`；三題實際判斷都對（約 1.0～1.3 秒）；`smoke:android` 全過。iOS 模擬器（iOS 27.0）——內建 `apple-default`；測試用 pack 選到 `os: >=27 <28`；`smoke:ios --build` 全過
+- 測試：npm test 全過（新增 `ai-info` 2 項）；E2E 新增 1 項（腦袋頁先顯示內建版、下載後顯示新版與依 modelName 選到的項目，judge 用的就是那一項；截圖 `phone-ai-edge-pack.png`）
+- 文件：`docs/EDGE_PACK.md`、`docs/research/edge-eval-checklist.md`（新）、`docs/PLAN.md` HY-07；service worker v1.3.94（腦袋頁與 edge-judge 有改，接在 #316 的 v1.3.93 之後）
+- App Functions 結合：不變——系統 AI 交來的一句話用的也是這裡選到的指示
+- 下一個：Austin 建立正式金鑰（`docs/EDGE_PACK.md` §4.1）後，用 `--builtin` 或 HY-03 產生器的輸出發第一版到測試環境演練回滾
+- 卡住：iPhone 實機（iOS 的模型資訊與延遲）要 iPhone 15 Pro 以上
 
 ## 2026-12-07 M17 HY-10 升級的成本與延遲（ADR-0025）
 - 做了：`AGENT_ESCALATE_RPD`（每 IP 每日，預設 20；第一次真的呼叫模型才算）與 `AGENT_DAILY_BUDGET` 共用，任一用完就不提議；`createRateLimiter().peek()`（只看不計）；`usage()` 多 `escalations`／`siteEscalations`／`escalateRpd`；log 記 `escalate` 理由碼、`escalateMs`、tokens（不記句子、IP）；升級那一輪不再多呼叫伺服器的判斷模型；逾時後不再開始新的模型呼叫與工具。`scripts/eval-escalate.js` 50 題樣本。
@@ -42,6 +55,7 @@
 - 測試：`test/escalate.test.js` 23 題（U1～U4、每種不提議、順序）；情境集 HY-1～HY-26（台語、錯字、長句、範圍外、U3 兩輪），`npm test` 1835 全過、lint 0
 - 文件：PLAN.md HY-08 列
 - 示範模式與網頁版行為不變（還沒有提議，只有訊號；提議與同意是 HY-09）
+
 ## 2026-12-07 HY-06 edge pack 發布與回滾
 - 做了：手機判斷用的指示做成有版本、有簽章、可回滾的資料檔（ADR-0025 第 3 點），規格寫在新的 `docs/EDGE_PACK.md`：
   - `core/edge-pack.js`（純函式，伺服器與手機共用）：ES256 簽章信封（簽 payload 字串本身，WebCrypto `crypto.subtle.verify` 驗，不加依賴）、資料檔與清單格式檢查（意圖只收 App 認得的、`minApp`、指示長度、`when` 條件）、清單過期與 `issuedAt` 防重放、`hash(種子:版本) % 100` 分桶、選版（目前版 → 上一版 → 內建版，撤銷優先，內建版也撤銷就停用手機判斷）、防降級（除非清單標 `rollback`）、本機自動退回（前 20 次失敗 ≥ 4 且 > 上一版 3 倍）
@@ -61,7 +75,6 @@
 - App Functions 結合：不變——Siri、捷徑、Android AppFunctions 交給 App 的一句話走同一條分流，升級一定在 App 裡問使用者
 - 下一個：HY-01 量預算、HY-02 意圖 registry（實作由其他 session 平行進行）
 - 卡住：正式環境的 Claude 升級要 `ANTHROPIC_API_KEY` 與每日預算
-
 
 ## 2026-12-07 M17 規劃：Hybrid 判斷（ADR-0025 提議中）
 - 做了：產品負責人看過對外簡報後，要求照實呈現手機模型的限制，並規劃 hybrid 架構。只寫文件、不改程式：
@@ -1634,7 +1647,6 @@
 - 卡住：無（APK 大小：打包版 ML Kit 讓 debug APK 約 10→74 MB；產品負責人同意打包在 App 裡）
 - 審查修正：拍照暫存檔在 App 被回收時也刪、外掛啟動清空、FileProvider 只開放 cache/vision/；讀圖接住 OutOfMemoryError、解碼時就縮；Gemini Nano 只有 NOT_SUPPORTED 才記不支援；網址降為 1 分、讀到路線時不蓋過站牌；常駐播報區與每步焦點；輸入列相機鍵只在能讀字時顯示；交給防詐頁的文字 30 秒過期；iOS 擋重入、發票不做語言校正。
 - 合併主線（語音 M14-01，PR #102）：輸入列＝相機（左）、輸入框、麥克風、送出（375px 不溢出，輸入框 min-width 0，E2E 量寬度）；AbangVision＋AbangVoice 都註冊、Info.plist 相機／麥克風／語音權限都在；設定頁兩個開關與隱私段落、#/ai「聽」「看」兩張卡；「阿幫會看」改為 UX.md §5.0.4；ADR-0015 補語音細節；SW v0.9.8。
-
 
 ## 2026-11-21 M14-01c 語音審查修正
 - 做了：權限框與取消的競爭（原生 start 記號碼、權限回來先比對，被取消就 reject client 不開麥克風；Android 權限框的 onPause 不拆；JS 準備聽時的 visibilitychange 不取消）；長按真的放開才結束（start 帶 hold：iOS 不因停頓收尾、Android 停頓 8 秒；提早收尾時 JS 累加那一段接著聽）；Android available 的 checkRecognitionSupport 包 try/catch＋3 秒逾時；Android 13 下載語言包的辨識器延後拆（待實機驗證）；iOS teardown 把音訊類別設回 ambient、監聽音訊中斷與引擎設定改變；原生到背景時送 error 事件。
