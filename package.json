@@ -23,6 +23,7 @@
     "smoke:ios": "node scripts/smoke-ios.js",
     "build:edge-classifier": "node scripts/build-edge-classifier.js",
     "report:sensitivity": "node scripts/decision-sensitivity.js",
+    "report:topics": "node scripts/topics-report.js",
     "build:edge-pack": "node scripts/build-edge-pack.js"
   },
   "license": "MIT",

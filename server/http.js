@@ -26,6 +26,8 @@ import { edgeModelFile, EDGE_VENDOR } from './edge-model.js';
 import { checkRequest } from '../core/agent/suggest-check.js';
 import { createLogger, routeOf } from './log.js';
 import { hasProfile } from '../core/agents/index.js';
+import { createTopicsHandler, TOPICS_PATH } from './topics.js';
+import { createTopicStore, defaultTopicsDir, TOPICS_RETAIN_DAYS } from '../core/topics.js';
 
 const log = createLogger(); // 一行一個 JSON（M6-02）
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -47,6 +49,12 @@ const judgeSetup = judgeFromEnv(process.env, { log: ({ message, ...o }) => log.i
 const agent = createAgentHandler({ svc, judge: judgeSetup.judge, log: ({ agent: agentId, ...o }) => log.info('agent request', { agentId, ...o }) }); // 模式依 env（ADR-0012）
 // /api/v1/status 的 agent：由誰回答（claude／local／demo、模型名稱）與判斷層成員（嵌入分類器、伺服器模型有沒有）；「阿幫的腦袋」頁（#/ai）照實顯示。不含金鑰與網址
 const routes = restRoutes(svc, { agentInfo: () => { const j = judgeSetup.info(); return { ...agent.mode, judge: { embed: Boolean(j.embed), llm: Boolean(j.llm) } }; } });
+// 聽不懂的主題（HY-12）：存在 TOPICS_DIR（預設 .cache/topics/，不進版控）；不記 IP
+const topicStore = createTopicStore({ dir: defaultTopicsDir(), retainDays: Number(process.env.TOPICS_RETAIN_DAYS) || TOPICS_RETAIN_DAYS });
+const topics = createTopicsHandler({ store: topicStore, log });
+// 保存期限：啟動時與每 6 小時刪一次過期的檔（沒人送、TOPICS_COLLECT=0 時也照刪）
+const pruneTopics = () => topicStore.prune().catch((e) => log.warn('topics prune failed', { code: e?.code || 'Error' }));
+setInterval(pruneTopics, 6 * 3600e3).unref();
 const OPENAPI = JSON.stringify(buildOpenApi(svc));
 // Swagger UI：只提供這幾個檔（白名單，不開放整個 node_modules）
 const SWAGGER_DIR = fileURLToPath(new URL('../node_modules/swagger-ui-dist/', import.meta.url));
@@ -104,8 +112,8 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname;
   const t0 = Date.now();
-  // 存取 log：方法、路徑（不含 query：可能有座標）、狀態碼、耗時；健康檢查不記
-  if (path !== '/healthz') res.on('finish', () => log.info('request', { method: req.method, route: routeOf(path), status: res.statusCode, ms: Date.now() - t0 }));
+  // 存取 log：方法、路徑（不含 query：可能有座標）、狀態碼、耗時；健康檢查不記；聽不懂的主題不記（HY-12：連時間點都不留）
+  if (path !== '/healthz' && path !== TOPICS_PATH) res.on('finish', () => log.info('request', { method: req.method, route: routeOf(path), status: res.statusCode, ms: Date.now() - t0 }));
   try {
     if (path === '/healthz') return send(res, 200, { ok: true, version: VERSION, mode: svc.mode, agent: agent.mode.mode });
 
@@ -184,6 +192,17 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { data: checkRequest(body, { log: (m, o) => log.info(m, o) }) }, cors); // log 只記數量，不記句子
     }
 
+    // 聽不懂的主題（HY-12，ADR-0025 第 4 點）：使用者打開「幫阿幫補功能」才會送；zod 白名單；不用以 IP 為鍵的全站限流
+    if (path === TOPICS_PATH) {
+      const cors = appCors(req);
+      if (req.method === 'OPTIONS') return end(res, 204, cors);
+      if (req.method !== 'POST') return send(res, 405, { error: '請以 POST 呼叫' }, { ...cors, allow: 'POST' });
+      const bad = postGuard(req);
+      if (bad) return send(res, bad.status, { error: bad.error }, cors);
+      const r = await topics.accept(await readJson(req), clientIp(req));
+      return send(res, r.status, r.body, { ...cors, ...r.headers });
+    }
+
     // 短劇封面（伺服器代抓，ADR-0019 2026-11-23）：手機只跟阿幫拿圖，片庫的圖片伺服器看不到使用者；沒有封面回 404（畫面改用劇名第一個字）
     const dc = path.match(/^\/api\/v1\/drama\/cover\/([\w-]{1,64})$/);
     if (dc) {
@@ -229,7 +248,7 @@ const server = createServer(async (req, res) => {
     const status = e instanceof UserError ? e.status || 400 : e.status === 429 ? 429 : 502;
     if (!(e instanceof UserError)) log.error('request failed', e, { method: req.method, route: routeOf(path) });
     // API 與 MCP 的錯誤也要帶 CORS，跨網域的 client 才讀得到錯誤訊息；413 回完就關連線（剩下的 body 不讀）
-    const appOnly = path.startsWith('/api/v1/agent') || path === '/api/v1/suggest/check'; // 只給本站與 App：錯誤也不帶 *（V8-1）
+    const appOnly = path.startsWith('/api/v1/agent') || path === '/api/v1/suggest/check' || path === TOPICS_PATH; // 只給本站與 App：錯誤也不帶 *（V8-1）
     const headers = { ...(!appOnly && (path.startsWith('/api/') || path.startsWith('/mcp')) ? CORS : {}), ...(appOnly && appCors(req)), ...(status === 413 && { connection: 'close' }) };
     if (!res.headersSent) send(res, status, { error: publicMessage(e) }, headers);
   }
@@ -238,6 +257,7 @@ const server = createServer(async (req, res) => {
   if (svc.antifraudMode === 'live') svc.antifraud.stats().then((s) => log.info('antifraud data loaded', s)).catch((e) => log.warn('antifraud data not loaded', { error: e.message }));
   // TDX 靜態資料背景預熱（每分鐘最多用 3 次，留 2 次給使用者；已存檔的跳過）；TDX_PREWARM=0 關閉
   if (svc.tdxPrewarm && process.env.TDX_PREWARM !== '0') svc.tdxPrewarm({ log: (m) => log.info(m) });
+  pruneTopics(); // 聽不懂的主題：超過保存期限的刪掉（HY-12）
   svc.tdxStoreCheck?.().then((warn) => warn && log.warn(warn)).catch(() => {}); // 存檔目錄（部署檢查，P0-2）
   if (svc.parking?.warm && process.env.TDX_PREWARM !== '0') svc.parking.warm().catch(() => {}); // 台北市、新北市停車場清單（免金鑰開放資料，不佔 TDX 額度）
   const port = server.address()?.port ?? PORT;

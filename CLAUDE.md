@@ -50,6 +50,7 @@ npm run build:demo   # dist/demo.html 單檔示範版
 npm run build:edge-classifier # 改了 core/data/judge-train.json 後重新產生手機小模型的分類器參數（E3；需要嵌入模型）
 npm run build:cards  # dist/cards.html MCP Apps 卡片單檔（正式環境部署前要跑）
 npm run build:edge-pack # 改了 core/intents/（意圖說明、混淆對）或出題規則後重新產生手機指示（core/data/edge-pack.json、public/js/edge-pack-builtin.js；--check 只檢查同步與預算，CI 跑；ADR-0025）
+npm run report:topics # 聽不懂的主題每週彙整（HY-12：先刪超過 90 天的紀錄；一週 ≥ 5 次才列、不列版本；--topics-out 給 edge-pack-propose.js --topics）
 npm run smoke:android # Android 實機煙霧測試（adb＋WebView 偵錯通道：每頁、原生外掛、浮動阿幫、返回鍵；不在 CI）
 npm run smoke:ios    # iOS 模擬器煙霧測試（simctl＋Web Inspector 通道：每頁、原生外掛、問阿幫浮動鍵對話、沒有閃退；--build 先建置安裝；不在 CI）
 IOS_DEV_TEAM=<Team ID> npm run ios:dev # 把開發版裝到接上的實體 iPhone（走同一個 Wi-Fi 連本機 8787；只在這次建置暫時允許本機網路，建置完還原；不在 CI）
@@ -80,6 +81,7 @@ core/            唯一的資料與邏輯層
   opendata-client.js 免金鑰開放資料下載與快取（M10）；services/life.js 生活服務（空品、地震、藥局、垃圾車、油價、發票）；services/stock.js 股市收盤（證交所、櫃買中心）
   judge-classify.js 判斷層 A 嵌入分類器的純函式（伺服器與手機上的小模型共用，E3）；data/judge-classifier.json 手機用的參數
   edge-write.js  手機寫的回答的程式護欄（ADR-0017，純函式，經 /core/ 給前端）；agent/answer-facts.js 給手機的事實清單
+  topic.js       範圍外的主題 cleanTopic、回報用的 reportableTopic／topicReport（純函式，經 /core/ 給前端）；topics.js 聽不懂的主題：zod 白名單、存檔（TOPICS_DIR，90 天）、每週彙整（HY-12）
   edge-pack.js   edge pack（手機判斷用的有簽章資料檔，ADR-0025、docs/EDGE_PACK.md）：驗章、選版、防降級、分批、本機退回、依模型版本選指示（純函式，經 /core/ 給前端）；services/edge-pack.js 放發布的檔案；scripts/edge-pack-publish.js 從 Keychain 讀私鑰簽章
   scam-check.js  防詐規則比對、風險等級、寄件號碼（M7）；data/scam-rules.json 規則庫；csv.js CSV 解析
   vision-text.js 阿幫會看：讀到的字分類（可疑訊息、站牌路牌、發票）與組問題（純函式，前端以 /core/vision-text.js 共用，M14-02）
@@ -94,7 +96,7 @@ core/            唯一的資料與邏輯層
   health-nudge.js 健康與運動：天氣好又動得少的規則、散步地點、文案、一天一次（純函式，前端以 /core/health-nudge.js 共用；健康資料只在手機，ADR-0018）
   providers/     ridehail/（index.js 註冊與估價、uber.js 深層連結）✅；📝 mcp-client.js（外部 MCP）
   data/          landmarks.json（內建地標，座標待校對）
-server/          http.js（REST、/mcp、/api/docs、/healthz、靜態檔）、log.js（結構化 log）、rest.js（路由表）、openapi.js、agent.js（/api/v1/agent）、rate-limit.js
+server/          http.js（REST、/mcp、/api/docs、/healthz、靜態檔）、log.js（結構化 log）、rest.js（路由表）、openapi.js、agent.js（/api/v1/agent）、rate-limit.js、topics.js（/api/v1/topics：不寫存取 log、不記 IP，限流鍵是每天換鹽的雜湊）
 mcp/             create-server.js、server.js（stdio）、cards-resource.js（ui://abang/cards.html）
 public/          PWA；ui/cards/（卡片渲染、契約、字典、web host、MCP Apps host 與入口 mcp-app.js；預覽 /ui/cards/preview.html）；js/tabs.js（頁面矩陣：首頁｜總覽頁輸入列｜內容頁問阿幫浮動鍵｜不放；沒有分頁列，ADR-0023）、js/pages/home.js＋js/home-sky.js＋js/home-data.js＋css/home.css（首頁「夜色與光」：天空、核心、現在的建議）、js/home-now.js（天氣空品辦公日曆）、js/pages/services.js（#/services）、js/pages/reminders.js＋js/reminder-items.js（#/reminders）、js/pages/me.js（#/me）、js/pages/agent.js（問阿幫 #/agent，keepAlive）、js/pages/ai.js（阿幫的腦袋 #/ai：裝置端 AI 核心動畫、模型資訊、現場試判斷；字典 pages/ai-i18n.js、資料整理 js/ai-info.js、css/ai.css）、js/abang-dock.js（對話保留、「問阿幫」浮動鍵、提醒泡泡）、js/page-hero.js（格子頁首）、js/trip-bar.js（進行中列）、js/location-help.js（定位失敗原因）、js/agent/client.js（定位：App 用原生外掛）、js/agent/thinking.js（「阿幫在想」核心小動畫：事件 → 階段）、js/edge-judge.js（裝置端 AI）、js/vision.js＋css/vision.css（阿幫會看：相機鍵、看的動畫、確認後才送）、js/voice.js＋js/voice-i18n.js＋js/agent/voice-ui.js（語音問阿幫：狀態機、字典、麥克風鍵與在聽面板，M14-01）、js/health.js＋js/health-ui.js（健康與運動：來源、一天一次、首頁小卡、問阿幫補一句、開關，ADR-0018）、js/keyboard.js、css/agent.css
 test/            node:test；fixtures/；scenarios/（情境對話集，A0）

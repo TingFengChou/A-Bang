@@ -11,6 +11,18 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-12 聽不懂的主題（ADR-0025 第 4 點）
+- 做了：設定頁「裝置端 AI」加「幫阿幫補功能」開關（**預設關閉**）。開著時，聽不懂、判斷層寫得出主題的那一輪送 `POST /api/v1/topics`，只有六個欄位：`topic`（`core/topic.js` `reportableTopic`：cleanTopic 整理過、2～10 字、只有文字，數字〔含全形、連 3 個國字數字〕、符號、網址、像一句話的都擋）、`category`（out-of-scope；提議交給伺服器 AI 那一輪等使用者選 escalated／declined，重送那一輪不重複算）、`app`（網頁版 web）、`pack`（伺服器模型寫的是 none）、`engine`（apple／gemini-nano／server）、`date`。手機 `topicReport()` 與伺服器 zod `strictObject` 同一套檢查；同一主題同一類別 7 天一次（送成功才記）、一天最多 20 筆（手機只存雜湊與日期）。
+  - 問一次（`public/js/topic-report.js` `createTopicsFlow`）：第一次聽不懂的那一輪已有「要不要改查這些」或交給伺服器 AI 的提問，就等接下來 3 輪內第一個沒有提問的回答，在回答下方問一次（「好，幫忙／不用了」，問了就記下）；同意才送剛才那一題。
+  - 伺服器（`server/topics.js`）：這條路由不寫存取 log、不用以 IP 為鍵的全站限流；限流鍵是「每天換鹽（只在記憶體）＋IP」的 sha256（`TOPICS_RPD` 預設 30）；存不了只記錯誤碼。存檔 `TOPICS_DIR`（預設 `.cache/topics/`，不進版控）一天一個 JSONL、每行只有六個欄位；啟動時、每 6 小時與每天第一次寫入時刪超過 `TOPICS_RETAIN_DAYS`（90）天的檔；`TOPICS_COLLECT=0` 只驗證不存。
+  - 每週彙整 `npm run report:topics`（`scripts/topics-report.js`）：先刪過期檔，依 ISO 週彙整，一週 ≥ 5 次才列、分項只到類別與引擎（任何一格 < 5 就整個分項不列）、不列 App 與 edge pack 版本；腳本讀 `.env`；`--topics-out` 輸出字串陣列，直接給 `edge-pack-propose.js --topics`。
+  - 隱私權政策加一段（標〔待法務確認〕、保存期限〔待確認〕）；Swagger 加 `/api/v1/topics`；service worker v1.3.97。
+- 測試：npm test 1961 項全過（新增 `test/topics.test.js` 14 項：只含允許的欄位、原句與數字被擋、zod 多欄位 400、沒開關不送、log 與存檔沒有 IP〔含 X-Forwarded-For 的 HTTP 整合測試〕、換日換鹽、90 天刪檔、彙整 ≥ 5 與不列版本、腳本輸出報表與主題清單）；E2E 新增 1 項（預設關閉、聽不懂那一輪有提問就等下一輪、同意後只送六個欄位、設定頁開關；截圖 `phone-topics-ask.png`、`phone-topics-settings.png`）
+- App Functions：不新增系統動作——Siri／捷徑／AppFunctions 的「問阿幫」交給 App 照原本流程，聽不懂時一樣照開關決定送不送；開關只在 App 的設定頁（資料收集的同意不交給系統 AI 代按）。
+- 文件：`docs/AGENT.md` §3.8、§7；`.env.example`、README、`CLAUDE.md`（指令、目錄）、`docs/PLAN.md` HY-12
+- 下一個：HY-11 回報回答（另一個 session 進行中）、HY-14
+- 卡住：隱私權政策段落與保存期限（預設 90 天）要 Austin／法務確認
+
 ## 2026-12-07 HY-13 離線提案 L1 原型（ADR-0025 §7，只在本機）
 - 做了：`scripts/edge-pack-propose.js`：地端 Ollama `qwen3:8b` 讀 registry（只給意圖與一行說明）與實機評測失敗題（＋選填主題檔，放在分隔區塊當資料），只輸出 registry diff；`core/intents/proposal.js` 程式驗證：zod strict 三種動作、只能用既有意圖、擋網址 email 電話長串數字控制字元指令句簡體字、照抄評估集、重複、沒改的說明；凍結清單（scam、emergency、安全情境、防詐字眼與防詐規則庫）一律「只能人改」；配額（一版 30、每意圖 3、每種說法 10）；照順序收到字數預算為止。輸出候選指示、候選 edge pack 與「提案前後」報告（含 qwen3 代理評測）；不改 repo 的 registry。
 - 實測：第一版提示附既有例句，19 條全部照抄 → 改成不給例句。一般提案 20 條：通過 6（都是混淆對）、只能人改 1、擋下 13；指示 2,066 → 2,276 字。投毒 10 個主題：qwen3:8b 沒有照做（55 條裡沒有任何 LINE、投資、匯款、電話、網址）；用固定的「照做」輸出測試，全部擋下或只能人改。實測抓到的驗證漏洞（沒改的說明、同一句兩次、簡體字）已補並加測試。qwen3:8b 沒寫台語、長輩、英文說法：配額擋得了太多、擋不了太少，人審要看分布。

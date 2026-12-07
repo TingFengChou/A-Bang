@@ -144,6 +144,16 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 - **升級那一輪**：`runModel(..., { escalated: { reason, tools, rounds: 3 } })`；請求經 `escalationBody` 只留對話文字（thread 最多 10 則、每則 500 字；sentence 只有這一句）、定位結果（照 `device_location` 流程，需要時再問一次）、不含地點的偏好；手機的情境、常用地點座標、手機判斷、健康資料都不送。工具只給候選意圖（A 前三名、手機、規則、最後的判斷；抽到地名加找地點與行程）用得到的 L1 查資料工具（`escalationTools`），模型叫白名單外的工具（叫車、訂票…）一律不執行；工具迴圈 3 輪；`status` 帶 `escalate: { reason }`，回答上方 `agent_note`「這題交給伺服器的 AI（Claude）再看一次」；回答經 L2 輸出護欄、行程照樣由 `decide.js` 計分。超過 `AGENT_ESCALATE_MS`（預設 20 秒）或模型出錯 → 中止，改回規則版（edge 模式、不再提議），回答上方照實說。log 記 `mode: 'escalate:local'|'escalate:claude'`、`escalate: 理由碼`，不記句子。
 - **同意文案**：照 ADR-0025 寫的版本，**上線前要 Austin／法務確認**（App Store 5.1.2(i)）。
 
+### 3.8 聽不懂的主題：幫阿幫補功能（ADR-0025 第 4 點，HY-12，2026-12-07）
+
+使用者在設定頁打開「幫阿幫補功能」（**預設關閉**）後，聽不懂的那一輪（`status.judge.intent === 'unknown'` 且有判斷層寫的 `topic`）才送 `POST /api/v1/topics`。
+
+- **只送六個欄位**：`topic`（`core/topic.js` `reportableTopic`：`cleanTopic` 整理過、2～10 字、只有文字——任何數字〔半形、全形、連 3 個以上國字數字〕、符號、網址、像一句話的〔你我您、句尾語氣詞〕都不送）、`category`（`out-of-scope`＝阿幫沒有這項服務；提議交給伺服器 AI 的那一輪等使用者選：`escalated`／`declined`；交給後重送的那一輪不重複算）、`app`（App 版本，網頁版 `web`）、`pack`（edge pack 版本，伺服器模型寫的主題是 `none`）、`engine`（`apple`／`gemini-nano`／`server`）、`date`（台灣日期）。手機 `topicReport()` 與伺服器 `core/topics.js` 的 zod `strictObject` 用同一套檢查，多一個欄位就 400，錯誤訊息不回傳收到的內容。同一主題同一類別一支手機 7 天只送一次（送成功才記；彙整的「5 次」才比較接近 5 個人）、一天最多 20 筆（`abang.topicsSent` 只存雜湊與日期）；`pack` 記判斷那一輪 `judgeSelection()` 的版本。
+- **問一次**（`public/js/topic-report.js` `createTopicsFlow`）：開關沒開、也沒問過時，第一次聽不懂的那一輪若已有其他提問（多半是「要不要改查這些」或交給伺服器 AI），就等接下來 3 輪內第一個**沒有提問**的回答，在回答下方問一次（`ask` 樣式、`about: 'topics'`）；問了就記下（不論回答），按「好，幫忙」才打開並送剛才那一題，按「不用了」不送。等太久沒問到，下次聽不懂再問。
+- **伺服器不記 IP**（`server/topics.js`）：這條路由不寫存取 log；限流只用「每天換一次的鹽（記憶體）＋IP」的 sha256，一天 `TOPICS_RPD`（預設 30）筆，不用以 IP 為鍵的全站限流；存不了只記錯誤碼。存檔 `TOPICS_DIR`（預設 `.cache/topics/`，不進版控；正式環境放 repo 外）一天一個 JSONL，每行只有這六個欄位（沒有時間、來源）；啟動時、每 6 小時、每天第一次寫入時刪過期的檔；`TOPICS_COLLECT=0` 只驗證不存。
+- **每週彙整**：`npm run report:topics`（`scripts/topics-report.js`）先刪超過 `TOPICS_RETAIN_DAYS`（預設 90 天，⛔ 待 Austin／法務確認）的檔，再依 ISO 週彙整：一週出現 5 次以上的主題才列，分項只到類別與引擎（任何一格少於 5 就整個分項不列，避免用總數減回去；週總數只算列出的主題），**不列 App 與 edge pack 版本**；`--topics-out` 輸出主題字串陣列，直接給 `scripts/edge-pack-propose.js --topics`（HY-13，放在分隔區塊當資料）。
+- **用途**只有決定要補哪些功能與離線提案的例句來源；不訓練、不調整決策層。隱私權政策段落標〔待法務確認〕。
+
 ## 4. 模型模式（✅ M5-05，ADR-0012）
 
 `core/agent/provider.js` `pickProvider(env)` 依環境變數選模式：`DEMO_MODE=1` 一律示範；`AGENT_PROVIDER=claude|local|demo` 指定時照指定（缺設定啟動即報錯）；未指定時有 `ANTHROPIC_API_KEY` → claude，有 `LOCAL_LLM_URL`＋`LOCAL_LLM_MODEL` → local，否則 demo。
@@ -424,7 +434,7 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 
 ## 7. 隱私
 
-健康資料（步數、運動時間、「動得少」）不進請求：不在 `userState`、`deviceJudge`、`context`、`messages` 裡，散步建議在手機上補（§5.2.16、ADR-0018）。不儲存對話；動態建議的情境只在手機上（§5.5，驗證端點只收句子、不記內容）；log 只記事件類型、tool、耗時、token；回答在手機上寫的那一輪（§3.5）問題不送任何模型伺服器，只送本站伺服器查資料；座標不寫 log（統計時捨去至小數 2 位）；問阿幫頁依 `status.mode` 說明對話送到哪裡：Claude 模式「對話會送 Anthropic 處理」、地端模式「只送到本站設定的模型伺服器」、示範模式「不經 AI 模型」。
+健康資料（步數、運動時間、「動得少」）不進請求：不在 `userState`、`deviceJudge`、`context`、`messages` 裡，散步建議在手機上補（§5.2.16、ADR-0018）。不儲存對話；動態建議的情境只在手機上（§5.5，驗證端點只收句子、不記內容）；log 只記事件類型、tool、耗時、token；回答在手機上寫的那一輪（§3.5）問題不送任何模型伺服器，只送本站伺服器查資料；座標不寫 log（統計時捨去至小數 2 位）；問阿幫頁依 `status.mode` 說明對話送到哪裡：Claude 模式「對話會送 Anthropic 處理」、地端模式「只送到本站設定的模型伺服器」、示範模式「不經 AI 模型」。聽不懂的主題（§3.8）預設不送，打開「幫阿幫補功能」後只送幾個字的主題與版本，那條路由不寫存取 log、不記 IP。
 
 ## 8. 驗收
 

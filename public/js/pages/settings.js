@@ -22,6 +22,7 @@ import { hasCar, setHasCar, CAR_KEY, hasScooter, setHasScooter, SCOOTER_KEY } fr
 import { homeArea, setHomeArea, clearHomeArea, areaLabel, areaPicker, nearestArea } from '../home-area.js';
 import { edgeWriteEnabled, setEdgeWriteEnabled, WRITE_STATS_KEY } from '../edge-write.js';
 import { ESCALATE_KEY, ESCALATE_PREFS, ESCALATE_LABEL, escalatePref, setEscalatePref } from '../escalate-pref.js';
+import { TOPICS_KEY, TOPICS_ASKED_KEY, TOPICS_SENT_KEY, topicsOn, setTopicsOn } from '../topic-report.js';
 import { mountEmbedRow } from '../edge-embed-ui.js';
 import { HEALTH_KEY, HEALTH_DAY_KEY } from '../health.js';
 import { mountHealthSetting } from '../health-ui.js';
@@ -29,7 +30,7 @@ import { mountHealthSetting } from '../health-ui.js';
 const EDGE_KEY = 'abang.edgeAI';
 
 /** 本機資料：存在這支手機的瀏覽器儲存（不上傳） */
-const LOCAL = [['abang.places', '常用地點（家、公司、學校）'], ['favs', '收藏的公車站與路線'], ['invoices', '我的發票'], ['abang.arrivalWatch', '進行中的到站提醒'], ['abang.alightWatch', '進行中的下車提醒'], ['abang.reminders', '出門提醒'], ['pref:', '常用的縣市、藥局地區、股票、最近查過的公車路線等偏好（pref:*）'], [EDGE_KEY, '裝置端 AI 設定'], [SUGGEST_KEY, '「用手機上的 AI 猜我接下來想問什麼」設定'], [VOICE_KEY, '語音問阿幫的開關'], [VISION_KEY, '「讓阿幫看照片」設定'], [DRAMA_HINT_KEY, '等車推短劇的開關'], [CAR_KEY, '「我有車」設定'], [SCOOTER_KEY, '「我有機車」設定'], ['abang.homeArea', '預設地區（沒開定位時先用的縣市與區）'], ['abang.railCheck', '出門提醒響後要問趕不趕得上的班次（只有車次、上車站，不含您的位置）'], ['abang.checklist', '去政府辦事的出門前檢核表勾了哪幾項（只有項目編號，30 天沒動就清掉）'], [HEALTH_KEY, '「天氣好又動得少時建議去走走」的開關（步數不存在手機儲存，只在當下讀）'], [HEALTH_DAY_KEY, '今天提過散步建議、按過「今天不用」沒有（只有日期，不含步數）'], [EDGE_STATS_KEY, '今天在手機上判斷了幾次、上次花多久（只有數字）'], ['abang.edgeWrite', '「回答也在手機上寫」設定'], [WRITE_STATS_KEY, '在手機上寫了幾次回答、上次花多久、通過檢查的比例（只有數字）'], [ESCALATE_KEY, '「聽不懂時」交不交給伺服器 AI 的設定'], ['abang.onboarded', '看過使用說明（清除後下次會再顯示）'], ['abang.offline', '離線時顯示的上次資料（看過的路線、站牌、時刻表；不含座標）'], ['abang.chat', '問阿幫的對話（只有文字，最近 10 則，最後一次對話 12 小時後自動清掉）'], [ASK_LOG_KEY, '您問過的問題（首頁「有事問阿幫」的短選項用；最多 20 句短問句，只有文字，不記電話、號碼、網址）'], [BIG_TEXT_KEY, '大字模式的開關'], [THEME_KEY, '外觀（跟著手機／一律淺色／一律深色）'], [SYS_DARK_KEY, '手機上次是不是深色模式（Android App 開啟時先用它，避免閃一下淺色）'], [HABITS_KEY, '常選的交通方式（只有方式與時間，最近 50 次；您同意的偏好、說過的狀況；24 小時內問過的題目只存雜湊；不含地點）']];
+const LOCAL = [['abang.places', '常用地點（家、公司、學校）'], ['favs', '收藏的公車站與路線'], ['invoices', '我的發票'], ['abang.arrivalWatch', '進行中的到站提醒'], ['abang.alightWatch', '進行中的下車提醒'], ['abang.reminders', '出門提醒'], ['pref:', '常用的縣市、藥局地區、股票、最近查過的公車路線等偏好（pref:*）'], [EDGE_KEY, '裝置端 AI 設定'], [SUGGEST_KEY, '「用手機上的 AI 猜我接下來想問什麼」設定'], [VOICE_KEY, '語音問阿幫的開關'], [VISION_KEY, '「讓阿幫看照片」設定'], [DRAMA_HINT_KEY, '等車推短劇的開關'], [CAR_KEY, '「我有車」設定'], [SCOOTER_KEY, '「我有機車」設定'], ['abang.homeArea', '預設地區（沒開定位時先用的縣市與區）'], ['abang.railCheck', '出門提醒響後要問趕不趕得上的班次（只有車次、上車站，不含您的位置）'], ['abang.checklist', '去政府辦事的出門前檢核表勾了哪幾項（只有項目編號，30 天沒動就清掉）'], [HEALTH_KEY, '「天氣好又動得少時建議去走走」的開關（步數不存在手機儲存，只在當下讀）'], [HEALTH_DAY_KEY, '今天提過散步建議、按過「今天不用」沒有（只有日期，不含步數）'], [EDGE_STATS_KEY, '今天在手機上判斷了幾次、上次花多久（只有數字）'], ['abang.edgeWrite', '「回答也在手機上寫」設定'], [WRITE_STATS_KEY, '在手機上寫了幾次回答、上次花多久、通過檢查的比例（只有數字）'], [ESCALATE_KEY, '「聽不懂時」交不交給伺服器 AI 的設定'], [TOPICS_KEY, '「幫阿幫補功能」的開關'], [TOPICS_ASKED_KEY, '問過要不要幫阿幫補功能（只有日期）'], [TOPICS_SENT_KEY, '7 天內送過的主題（只存雜湊與日期，同一個主題 7 天只送一次）'],['abang.onboarded', '看過使用說明（清除後下次會再顯示）'], ['abang.offline', '離線時顯示的上次資料（看過的路線、站牌、時刻表；不含座標）'], ['abang.chat', '問阿幫的對話（只有文字，最近 10 則，最後一次對話 12 小時後自動清掉）'], [ASK_LOG_KEY, '您問過的問題（首頁「有事問阿幫」的短選項用；最多 20 句短問句，只有文字，不記電話、號碼、網址）'], [BIG_TEXT_KEY, '大字模式的開關'], [THEME_KEY, '外觀（跟著手機／一律淺色／一律深色）'], [SYS_DARK_KEY, '手機上次是不是深色模式（Android App 開啟時先用它，避免閃一下淺色）'], [HABITS_KEY, '常選的交通方式（只有方式與時間，最近 50 次；您同意的偏好、說過的狀況；24 小時內問過的題目只存雜湊；不含地點）']];
 
 /** 權限狀態文字：已允許／已拒絕（到手機設定開）／還沒問過 */
 const PERM_SAY = { granted: '已允許', denied: '已拒絕', prompt: '還沒問過', rationale: '拒絕過一次（下次用到會再問）', off: '手機定位服務關閉' };
@@ -113,6 +114,9 @@ export const settings = {
         <p class="set-lbl" id="esc-lbl"><b>聽不懂時</b></p>
         <div class="seg esc-seg" role="radiogroup" aria-labelledby="esc-lbl" aria-describedby="esc-note">${ESCALATE_PREFS.map((p) => `<button type="button" role="radio" data-esc-pref="${p}" class="${escalatePref() === p ? 'on' : ''}" aria-checked="${escalatePref() === p}">${esc(ESCALATE_LABEL[p])}</button>`).join('')}</div>
         <p class="note" id="esc-note">回答在手機上寫時，手機上的 AI 聽不懂、問題又像是阿幫查得到的，可以交給伺服器的 AI（Claude 或本站設定的模型）再看一次。「每次問我」：回答下方問您，按了才送；「直接交給」：不再問，符合條件時就送；「不要交給」：都不送。送出的只有這一句和這段對話最近幾則文字（也可以選只送這一句），不送位置、常用地點、手機上組的情境或健康資料；伺服器的 AI 一樣只能查資料，方案照樣由阿幫的程式排序。只存在這支手機。</p>
+        <label class="switch-row" id="topics-row"><span><b>幫阿幫補功能</b><small>聽不懂時，把幾個字的主題送給阿幫參考</small></span>
+          <input type="checkbox" id="topics" class="switch" role="switch" aria-describedby="topics-note" ${topicsOn() ? 'checked' : ''}></label>
+        <p class="note" id="topics-note">預設關閉。開著時，阿幫聽不懂、但看得出您想做什麼（例如「訂餐廳」）時，只送這幾個字的主題、類別（阿幫沒有這項服務、交給了伺服器 AI 或您選了不交給）、App 與判斷資料的版本、哪個 AI 聽的、日期；不送您說的話、前文、位置、號碼或裝置識別碼，伺服器也不記 IP。阿幫每週只看出現 5 次以上的主題，用來決定要補哪些功能、讓手機上的 AI 更聽得懂；紀錄 90 天後刪除。</p>
         <div id="embed-box" hidden>
           <div class="switch-row"><span><b>手機上的小模型（備援）</b><small id="embed-status">檢查中…</small></span>
             <button type="button" class="btn small" id="embed-btn" aria-describedby="embed-note">下載</button></div>
@@ -416,6 +420,8 @@ export const settings = {
       for (const x of main.querySelectorAll('[data-esc-pref]')) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }
       toast(`聽不懂時：${ESCALATE_LABEL[b.dataset.escPref]}`);
     });
+    const topicsBox = main.querySelector('#topics'); // 幫阿幫補功能（HY-12，預設關閉）
+    topicsBox.addEventListener('change', () => { setTopicsOn(topicsBox.checked); toast(topicsBox.checked ? '謝謝您！聽不懂的主題會送給阿幫參考' : '已關掉，不再送聽不懂的主題'); });
     const bigBox = main.querySelector('#big-text');
     bigBox.addEventListener('change', () => { setBigTextOn(bigBox.checked); toast(bigBox.checked ? '已打開大字模式' : '已關掉大字模式'); });
     const dramaBox = main.querySelector('#drama-hint');
@@ -482,6 +488,7 @@ export const settings = {
       vision.checked = true; setVisionEnabled(true);
       dramaBox.checked = true; // 開關存在這支手機，清除後回到預設（開）
       scooterBox.checked = false;
+      topicsBox.checked = false; // 幫阿幫補功能回到預設（關）
       carBox.checked = false; // 「我有車」回到預設（關）：畫面要跟資料一致，下一次點才不會寫反（前端審查 #4）
       voice.checked = true;
       dispatchEvent(new CustomEvent('abang:voice-setting', { detail: { on: true } })); // 麥克風鍵跟著回來
@@ -514,6 +521,7 @@ export const privacy = {
         <p><b>語音問阿幫（您按麥克風或長按「問阿幫」鍵時）：</b>語音只在手機上轉成文字（Android 的手機上語音辨識、iPhone 的語音辨識設定為只在手機上），不錄音、不上傳；轉好的文字跟打字的問題一樣送出。手機還沒有該語言的語音包時，第一次按麥克風會請手機系統下載（由 Google 或 Apple 提供的語音包，只下載、不送出您的聲音）。手機不支援在手機上辨識時不提供語音（麥克風反白），不改用網路上的語音辨識。網頁版只有瀏覽器能在本機辨識時才提供。第一次使用才會問麥克風權限；可在「設定與隱私」關閉。</p>
         <p><b>健康與運動（預設關閉，您打開時）：</b>阿幫讀這支手機的步數與運動時間（今天與近 7 天；Android 透過 Health Connect、iPhone 透過「健康」App，只讀不寫），只在手機上用來判斷「天氣好、您今天又動得少」，在首頁與問阿幫的回答下面建議附近可以散步的地方。步數、運動時間，以及「動得少」這個判斷都<b>不上傳</b>到阿幫伺服器、不寫進紀錄、不跟問題一起送出，也不存在手機的儲存空間（只在當下讀）；手機上只記開關和「今天提過沒有」的日期。天氣與空品照常用您的位置查（跟首頁「現在」一樣）；散步地點來自 App 內建的地標資料。第一次打開才會請您允許，允許要您自己按；可隨時在「設定與隱私」或「我的」關閉，系統權限到 Health Connect 或「健康」App 收回。網頁版讀不到手機的健康資料，打開時用示範資料。</p>
         <p><b>常選的交通方式：</b>您按導航、叫車、訂票、「改成…」或設公車提醒時，只記選了哪種交通方式（例如捷運）與時間，最近 50 次，不記地點、路線或站名，只存在這支手機。某種方式選得夠多時，阿幫會先問您要不要優先推；問阿幫時只送出您同意的方式的比例（例如捷運 60%）、您說過的狀況（例如常帶東西），以及「可以問」的方式與次數，用來在您沒說狀況時小幅加分或照您說過的狀況比較（Claude 模式下這些會跟行程比較結果一起給模型轉述）。可在「設定與隱私」關閉、撤銷或清除。</p>
+        <p><b>幫阿幫補功能（預設關閉，您打開時）〔待法務確認〕：</b>阿幫聽不懂、但手機或伺服器的 AI 看得出您想做什麼時，會寫出幾個字的主題（例如「訂餐廳」）。打開「幫阿幫補功能」後，只把這個主題（2～10 個字，不含數字、網址、整句話）、類別（阿幫沒有這項服務、交給了伺服器 AI、您選了不交給）、App 版本、判斷資料的版本、哪個 AI 寫的主題與日期（到日）送到阿幫伺服器；<b>不送</b>您說的話、前文、位置、號碼、裝置識別碼。伺服器收這項資料時不寫存取紀錄、不記 IP，防止濫用的次數限制只用每天換一次的雜湊。原始紀錄保存 90 天後刪除〔保存期限待確認〕；每週統計時只列出現 5 次以上的主題，不列版本組合。用途只有兩個：決定要補哪些功能、改善手機上的 AI 怎麼判斷問題類型（例句），不用來建立使用者檔案、不賣、不拿來訓練模型或改變方案怎麼排。第一次聽不懂時阿幫會問您一次要不要打開；隨時可在「設定與隱私」關掉，關掉後不再送出（已送出的主題無法對應到您，所以無法個別刪除，會在保存期限到時一起刪除）。</p>
         <p><b>通知：</b>到站與出門提醒是手機上的本機通知，不經過推播伺服器。</p>
         <p><b>存在您手機上的資料：</b>收藏、我的發票（號碼與日期）、偏好、進行中的提醒、常用地點（家、公司、學校的座標）、預設地區（沒開定位時先用的縣市與區，只有區的代表座標）、離線時顯示的上次查詢結果（公車到站 10 分鐘內、路線與時刻表 24 小時內；不含座標，但看得出您查過哪些路線與站牌）只存在這支手機；常用地點只有在您提到（例如「回家」）時，那一個的座標與名稱才跟問題一起送出用來規劃；預設地區只在沒開定位、問題需要位置時，送那一區的代表座標與區名（回答會說是預設地區）；用「輸入地點」設定時，打的地名會送到阿幫伺服器查座標（不送您的位置）；問阿幫的對話文字（最近 10 則，不含卡片與座標，最後一次對話 12 小時後自動清掉）也存在這支手機；下次打開只顯示，按「接著上次問」才會跟下一個問題一起送出；從浮動阿幫點「在這頁可以問」的問題時，會一起送出您正在看的頁面（例如哪一條公車路線與上車站），自己打的問題不會帶；Claude 模式下，座標不給模型，但依座標查到的站名、路線、天氣等結果會給模型轉述。可在「設定與隱私」清除。</p>
         <h3>4. 利用期間、地區、對象、方式</h3>

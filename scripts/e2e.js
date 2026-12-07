@@ -2689,6 +2689,56 @@ test('聽不懂時交給伺服器 AI：提議三個選項（模型 0 次）→ �
   }
 });
 
+// ───── 幫阿幫補功能（HY-12）：手機判斷說聽不懂、寫得出主題「訂餐廳」─────
+const FAKE_EDGE_TOPIC = FAKE_EDGE_WRITE('ok').replace('{"intent":"trip","states":[]}', '{"intent":"unknown","states":[],"topic":"訂餐廳"}');
+test('幫阿幫補功能：預設關閉不送；聽不懂那一輪已有提問就等下一輪才問一次；同意後只送六個欄位；設定頁開關；截圖', async () => {
+  await withPage(DEVICES.phone, '#/agent', async (page) => {
+    const sent = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/v1/topics')) sent.push(r.postDataJSON()); });
+    await page.fill('.chat-form input', '幫我訂明天晚上的餐廳');
+    await page.press('.chat-form input', 'Enter');
+    await page.waitForSelector('.ask[data-about="unknown"] .ask-opt', { timeout: 20000 });
+    await page.waitForSelector('.bubble.final');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.ask[data-about="topics"]').count(), 0, '這一輪已經有「要不要改查這些」：不疊第二個提問');
+    await page.click('.ask[data-about="unknown"] .ask-opt:text-is("現在天氣")');
+    await page.waitForSelector('.ask[data-about="topics"] .ask-opt', { timeout: 20000 });
+    assert.equal(await page.locator('.turn').last().locator('.ask').count(), 1, '那一輪只有這一個提問');
+    assert.match(await page.textContent('.ask[data-about="topics"] .ask-q'), /阿幫還不會「訂餐廳」.*不送您說的話/);
+    assert.deepEqual(await page.locator('.ask[data-about="topics"] .ask-opt').allTextContents(), ['好，幫忙', '不用了']);
+    const box = await page.locator('.ask[data-about="topics"] .ask-opt').first().boundingBox();
+    assert.ok(box.height >= 44, `按鈕高度 ${box.height}`);
+    assert.equal(sent.length, 0, '還沒同意：不送');
+    await page.evaluate(() => document.querySelector('.ask[data-about="topics"]').scrollIntoView({ block: 'center' })); // 輸入列固定在下面：捲到中間才拍得到整個提問
+    await page.screenshot({ path: new URL('phone-topics-ask.png', SHOTS).pathname });
+    await page.click('.ask[data-about="topics"] .ask-opt:text-is("好，幫忙")');
+    await page.waitForFunction(() => localStorage.getItem('abang.topics') === '1');
+    await page.waitForFunction(() => document.querySelector('.ask[data-about="topics"] .ask-done'));
+    for (let i = 0; i < 50 && sent.length < 1; i++) await page.waitForTimeout(100); // 送出是背景的（keepalive），不擋回答
+    assert.deepEqual(Object.keys(sent[0]).sort(), ['app', 'category', 'date', 'engine', 'pack', 'topic']);
+    assert.deepEqual([sent[0].topic, sent[0].category, sent[0].engine, sent[0].app], ['訂餐廳', 'out-of-scope', 'gemini-nano', 'web']);
+    assert.match(sent[0].pack, /^\d{4}\.\d{2}\.\d{2}-\d+$/);
+    // 再聽不懂一次：開著就直接送（同一主題一天一次）、不再問
+    await page.fill('.chat-form input', '幫我訂餐廳');
+    await page.press('.chat-form input', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length >= 3, null, { timeout: 20000 });
+    await page.waitForTimeout(300);
+    assert.equal(sent.length, 1, '今天送過同一個主題');
+    assert.equal(await page.locator('.ask[data-about="topics"]').count(), 1, '只問過一次');
+  }, { init: FAKE_EDGE_TOPIC, ignore: /not in test/ });
+  // 設定頁：預設關閉；打開、關掉存在這支手機
+  await withPage(DEVICES.phone, '#/settings', async (page) => {
+    await page.waitForSelector('#topics');
+    assert.equal(await page.isChecked('#topics'), false, '預設關閉');
+    await page.locator('#topics-row').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: new URL('phone-topics-settings.png', SHOTS).pathname });
+    await page.click('#topics-row');
+    assert.equal(await page.evaluate(() => localStorage.getItem('abang.topics')), '1');
+    await page.click('#topics-row');
+    assert.equal(await page.evaluate(() => localStorage.getItem('abang.topics')), null);
+  });
+});
+
 test('回答在手機上寫：數字被改 → 顯示程式版並標示；截圖', async () => {
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     await page.fill('.chat-form input', '從西門町去台北101');

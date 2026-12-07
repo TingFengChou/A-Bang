@@ -70,6 +70,17 @@ export function buildOpenApi(svc) {
       responses: { 200: { description: '每句的結果：ok（查得到）、needSaved（要用到的常用地點）、ask（意圖與比對欄位）' }, 405: { description: '只接受 POST' }, ...errors },
     },
   };
+  paths['/api/v1/topics'] = {
+    post: {
+      tags: ['Agent'], summary: '聽不懂的主題（使用者打開「幫阿幫補功能」才送；HY-12）', operationId: 'postTopic',
+      description: '只收六個欄位（多一個就 400）：topic（core/topic.js cleanTopic 整理後 2～10 字的短語，不含數字、符號、整句話）、category、app、pack、engine、date（台灣的今天）。不收原句、前文、位置、裝置識別碼；這條路由不寫存取 log、不記 IP，限流的鍵是每天換鹽的雜湊。每週彙整只列出現 5 次以上的主題，原始紀錄保存 90 天。ADR-0025 第 4 點。',
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, required: ['topic', 'category', 'app', 'pack', 'engine', 'date'], properties: {
+        topic: { type: 'string', minLength: 2, maxLength: 10 }, category: { enum: ['out-of-scope', 'escalated', 'declined'] }, app: { type: 'string', description: 'App 版本或 web' },
+        pack: { type: 'string', description: 'edge pack 版本 YYYY.MM.DD-N，沒有是 none' }, engine: { enum: ['apple', 'gemini-nano', 'server'] }, date: { type: 'string', format: 'date' },
+      }, example: { topic: '訂餐廳', category: 'out-of-scope', app: '1.0.0', pack: '2026.12.07-0', engine: 'gemini-nano', date: '2026-12-07' } } } } },
+      responses: { 200: { description: '{ ok: true, stored }' }, 405: { description: '只接受 POST' }, 429: { description: '同一來源一天送太多次' }, ...errors },
+    },
+  };
   paths['/mcp'] = {
     post: {
       tags: ['MCP'], summary: '遠端 MCP（Streamable HTTP，stateless）',

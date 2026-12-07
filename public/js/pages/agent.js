@@ -43,6 +43,7 @@ const SCAM_Q = /詐騙|是不是騙|騙人的|\bscam\b|\bfraud\b/i;
 import { mountDramaHint, dramaHintOn } from '../drama-hint.js';
 import { hasCar, hasScooter } from '../my-car.js';
 import { escalateFields } from '../escalate-pref.js';
+import { createTopicsFlow } from '../topic-report.js';
 import { createRounds } from '../agent/collapse.js';
 import { linkReminders } from '../agent/chat-links.js';
 
@@ -272,6 +273,7 @@ export default {
     let lastTripTo = null; // 最後一次行程的目的地：設定到站提醒時記下（公車一直不來時改其他方式）
     let lastDecision = null; // 上一輪的決策（加上目的地名稱）：同一段行程第一名換人時說原因（agent/rank-change.js）
     let lastTrip = null; // 畫面上最近一張行程卡片（加到行事曆、分享用；ADR-0021）：只在記憶體
+    const topics = agentId === 'life' ? createTopicsFlow() : null; // 幫阿幫補功能（HY-12）：聽不懂的主題，打開開關才送
     const host = createWebHost({ ask: (q) => send(q), setContext: (c) => { context = c; }, tripContext: () => lastTripTo && { to: lastTripTo } });
     const clearLinks = agentId === 'life' ? linkReminders(host, rounds) : () => {}; // 提醒頁「看當時的對話」（只有保留的生活對話）
     // 開場（第十四輪）：還沒問之前，阿幫先說今天的一句話、你可能想問、我可以幫你；第一個問題送出就收起來
@@ -519,6 +521,8 @@ export default {
         if (turnsLog.length > 3) turnsLog.shift();
         if (agentId === 'life') saveChat(history); // 只存文字（chat-store.js）
         showNext(view);
+        const topicAsk = topics?.afterTurn(view); // 第一次聽不懂：在沒有其他提問的一輪問一次要不要「幫阿幫補功能」（HY-12）
+        if (topicAsk) turn.append(topicAsk);
         if (agentId === 'life' && healthEnabled()) addHealthSay(q, view, turn, myGen).catch(() => {}); // 健康資料在手機上判斷，補一句（不進對話紀錄、不送伺服器；ADR-0018）
       } catch {
         view.stop();
@@ -829,6 +833,7 @@ export default {
     }
     function answerAsk(o, view, lang, ask = null) {
       const en = lang === 'en';
+      if (ask?.about === 'escalate') topics?.escalateAnswered(view, o.kind); // 聽不懂的主題：交給了／不交給（HY-12）
       if (o.kind === 'dismiss' && ask?.about === 'escalate') return en ? "OK, I won't send it." : '好，不交給伺服器。';
       if (o.kind === 'state') {
         if (view.dg) { view.dg.addState(o.state, o.source === 'usual' ? 'usual' : 'picked'); return en ? `Recalculated: ${o.label}.` : `好，照「${o.label}」重算了。`; } // 「這次也帶東西嗎？」→ 是＝你說過：常帶東西

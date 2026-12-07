@@ -85,6 +85,8 @@ npm run app:sync          # 手機 App：打包 dist/app 並同步到 android/�
 
 問阿幫的用量上限（環境變數，預設值見 `.env.example`、細節見 `docs/AGENT.md` §6）：`AGENT_RPM`／`AGENT_RPD`（每 IP 每分鐘／每日）、`AGENT_DAILY_BUDGET`（全站每日模型呼叫）、`AGENT_TURN_MS`（一輪最久多久）；手機聽不懂時經使用者同意交給伺服器大模型（ADR-0025）另有 `AGENT_ESCALATE_RPD`（每 IP 每日升級次數，預設 20，與 `AGENT_DAILY_BUDGET` 共用）與 `AGENT_ESCALATE_MS`（升級那一輪最久多久，預設 20000 毫秒，超過改用內建規則回答）。
 
+聽不懂的主題（HY-12，使用者打開「幫阿幫補功能」才會送；`docs/AGENT.md` §3.8）：`TOPICS_DIR`（存放資料夾，預設 `.cache/topics/`，正式環境放 repo 外）、`TOPICS_RETAIN_DAYS`（保存天數，預設 90）、`TOPICS_RPD`（同一來源每日筆數，鍵是每天換鹽的雜湊、不記 IP）、`TOPICS_COLLECT=0`（只驗證不存）。每週彙整：`npm run report:topics`（一週出現 5 次以上的主題才列；`--topics-out` 給離線提案用）。
+
 ## 用 Claude 連阿幫（MCP）
 
 ### Claude 自訂連接器（遠端）
