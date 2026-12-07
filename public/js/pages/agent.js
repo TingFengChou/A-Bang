@@ -478,7 +478,7 @@ export default {
       log.append(round);
       const view = turnView(turn, /[A-Za-z]{2,}/.test(q) && !/[一-鿿]/.test(q) ? 'en' : null, (e) => rounds.progress(round, e)); // 先猜（第一個畫面用）；伺服器的 status 事件會說這一輪真正的語言
       view.round = round;
-      Object.assign(view, { q, histAt });
+      Object.assign(view, { q, histAt, pendingAsk: pendingAsk || consent?.pendingAsk || null }); // pendingAsk：交給伺服器 AI 重送時一起帶（伺服器核對「問過仍接不回」U3）
       latestView = view;
       rounds.start(round, { q, view, follow, keepPrev: !!pendingAsk }); // 可能在回答「阿幫問你」（對不上按鈕）：上一輪先留著（collapse.js 答完再看）
       try {
@@ -491,7 +491,9 @@ export default {
         const deviceJudge = consent ? judged : agentId === 'life' ? await edgeJudge(q, history.slice(0, -1).filter((m) => m.role === 'user').map((m) => m.content), judgeOpts) : null;
         // 回答也在手機上寫（ADR-0017）：伺服器不呼叫模型；設定「聽不懂時」決定要不要提議或直接交給伺服器 AI（ADR-0025）
         const { clientCaps, escalate: autoEscalate } = agentId === 'life' ? escalateFields(await edgeWriteCaps()) : { clientCaps: null };
-        const escalate = consent || autoEscalate;
+        const { pendingAsk: pendingAgain, ...consentBody } = consent || {}; // 重送時帶回那一輪的 pendingAsk（不在 escalate 欄位裡）
+        if (pendingAgain) pendingAsk = pendingAgain;
+        const escalate = consent ? consentBody : autoEscalate;
         view.writeEngine = clientCaps?.engine;
         view.deviceJudge = deviceJudge;
         view.device(deviceJudge); // 「阿幫在想」：手機上聽懂了什麼（沒有就改由伺服器判斷）
@@ -823,7 +825,7 @@ export default {
       if (view !== latestView || busy) return;
       if (history[view.histAt - 1]?.content === view.q) history.length = view.histAt - 1;
       const consent = { consent: true, mode: 'ask', reason: o.reason, scope: o.scope === 'sentence' ? 'sentence' : 'thread' };
-      send(view.q, { escalate: consent, deviceJudge: view.deviceJudge, follow: true });
+      send(view.q, { escalate: { ...consent, ...(view.pendingAsk && { pendingAsk: view.pendingAsk }) }, deviceJudge: view.deviceJudge, follow: true });
     }
     function answerAsk(o, view, lang, ask = null) {
       const en = lang === 'en';

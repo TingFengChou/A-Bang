@@ -220,3 +220,124 @@ test('同意按鈕的文字：英文提問用英文、不超過 120 字', () => 
     if (lang === 'en') assert.doesNotMatch(a.question, /[一-鿿]/);
   }
 });
+
+// ───── HY-10 成本與延遲：每 IP 每日上限、與全站預算共用、計量、log ─────
+test('每 IP 每日升級上限（AGENT_ESCALATE_RPD）：用完就不提議、同意了也不呼叫；別的 IP 不受影響', async () => {
+  const p = fakeProvider();
+  const h = createAgentHandler({ svc, env: { AGENT_ESCALATE_RPD: '1' }, provider: p });
+  const consent = { escalate: { consent: true, mode: 'ask', reason: 'U1', scope: 'thread' } };
+  await handle(h, edgeBody('淡水老街好玩嗎', consent), { ip: '198.51.100.1' });
+  assert.equal(p.calls, 1);
+  assert.equal(askOf(await handle(h, edgeBody('淡水老街好玩嗎'), { ip: '198.51.100.1' })).about, 'unknown', '這個 IP 今天用完：不提議');
+  const b = await handle(h, edgeBody('淡水老街好玩嗎', consent), { ip: '198.51.100.1' });
+  assert.ok(notes(b).some((t) => /次數用完/.test(t)));
+  assert.equal(p.calls, 1);
+  assert.equal(askOf(await handle(h, edgeBody('淡水老街好玩嗎'), { ip: '198.51.100.2' })).about, 'escalate', '別的 IP 照常提議');
+  assert.deepEqual([h.usage().escalations, h.usage().siteEscalations, h.usage().escalateRpd], [1, 1, 1]);
+});
+
+test('提議不算次數；只有真的交給模型才算（usage.escalations）；預設每 IP 每日 20 次', async () => {
+  const p = fakeProvider();
+  const h = createAgentHandler({ svc, env: {}, provider: p });
+  for (let i = 0; i < 3; i++) await handle(h, edgeBody('淡水老街好玩嗎'));
+  assert.equal(h.usage().escalations, 0);
+  assert.equal(h.usage().escalateRpd, 20);
+  await handle(h, edgeBody('淡水老街好玩嗎', { escalate: { consent: true, mode: 'auto', scope: 'sentence' } }));
+  assert.deepEqual([h.usage().escalations, h.usage().modelCalls], [1, 1]);
+});
+
+test('全站預算共用：一般模型模式用掉的也算，用完就不提議', async () => {
+  const p = fakeProvider([{ text: '您好' }], { mode: 'claude' });
+  const h = createAgentHandler({ svc, env: { AGENT_DAILY_BUDGET: '1' }, provider: p });
+  await handle(h, { messages: [{ role: 'user', content: '您好' }] }); // 網頁版（模型模式）用掉全站唯一的一次
+  assert.equal(h.usage().siteModelCalls, 1);
+  assert.equal(askOf(await handle(h, edgeBody('淡水老街好玩嗎'))).about, 'unknown');
+});
+
+test('log：升級那一輪記理由碼、耗時、tokens、模型呼叫，不記句子與 IP', async () => {
+  const p = fakeProvider();
+  const logs = [];
+  const h = createAgentHandler({ svc, env: {}, provider: p, log: (o) => logs.push(o) });
+  await handle(h, edgeBody('淡水老街好玩嗎', { escalate: { consent: true, mode: 'ask', reason: 'U1', scope: 'thread' } }));
+  const l = logs[0];
+  assert.equal(l.mode, 'escalate:local');
+  assert.equal(l.escalate, 'U1');
+  assert.ok(Number.isFinite(l.escalateMs) && l.escalateMs >= 0);
+  assert.deepEqual(l.tokens, { in: 120, out: 30 });
+  assert.equal(l.modelCalls, 1);
+  const raw = JSON.stringify(logs);
+  for (const x of ['淡水', '台北車站', '203.0.113.9', '25.0123']) assert.ok(!raw.includes(x), `log 不含 ${x}`);
+});
+
+test('限流 peek：只看不計', async () => {
+  const { createRateLimiter } = await import('../server/rate-limit.js');
+  let t = 0;
+  const lim = createRateLimiter({ limit: 2, windowMs: 1000, now: () => t });
+  assert.equal(lim.peek('a'), 2);
+  lim('a');
+  assert.equal(lim.peek('a'), 1);
+  assert.equal(lim.peek('a'), 1, 'peek 不計次數');
+  lim('a'); lim('a');
+  assert.equal(lim.peek('a'), 0);
+  t = 1001;
+  assert.equal(lim.peek('a'), 2, '過了視窗就重算');
+});
+
+test('U3：問過哪一路公車、回答仍接不回 → 不再問同一題，改問要不要交給伺服器 AI；帶回 pendingAsk 同意後會升級', async () => {
+  const p = fakeProvider();
+  const h = createAgentHandler({ svc, env: {}, provider: p });
+  const first = await handle(h, edgeBody('公車還要多久', { deviceJudge: { intent: 'bus_route', states: [], engine: 'gemini-nano' } }));
+  const q = askOf(first);
+  assert.equal(q.about, 'slot:route');
+  const turn2 = (extra = {}) => edgeBody('就平常坐的那班啊', { messages: [{ role: 'user', content: '公車還要多久' }, { role: 'assistant', content: '請問是哪一路公車？' }, { role: 'user', content: '就平常坐的那班啊' }], deviceJudge: { intent: 'bus_route', states: [], engine: 'gemini-nano' }, pendingAsk: { id: q.id, ...q.pending }, ...extra });
+  const es = await handle(h, turn2());
+  // CI 沒有嵌入分類器：「像是範圍內」的證據只有規則槽位；沒有就照舊再問（不提議），這裡只確認不會同時問兩題
+  assert.equal(es.filter((e) => e.type === 'ask').length, 1);
+  const offered = askOf(es);
+  if (offered.about === 'escalate') {
+    assert.equal(offered.options[0].reason, 'U3');
+    await handle(h, turn2({ escalate: { consent: true, mode: 'ask', reason: 'U3', scope: 'thread' } }));
+    assert.equal(p.calls, 1, '帶回 pendingAsk：伺服器算得出同一個理由碼');
+  }
+});
+
+test('U3 有範圍內證據（A 前兩名）：取代再問一次欄位；同意重送帶 pendingAsk 才核對得上', async () => {
+  const p = fakeProvider();
+  const embed = async () => ({ intent: 'bus_route', confidence: 0.7, top: [{ intent: 'bus_route', confidence: 0.7 }], states: [] });
+  const { createJudge } = await import('../core/agent/judge.js');
+  const h = createAgentHandler({ svc, env: {}, provider: p, judge: createJudge({ embed }) });
+  const msgs = [{ role: 'user', content: '公車還要多久' }, { role: 'assistant', content: '請問是哪一路公車？' }, { role: 'user', content: '就平常坐的那班啊' }];
+  const pendingAsk = { id: 'ask-t1', slot: 'route' };
+  const body = (extra = {}) => edgeBody('x', { messages: msgs, deviceJudge: { intent: 'bus_route', states: [], engine: 'gemini-nano' }, pendingAsk, ...extra });
+  const es = await handle(h, body());
+  assert.equal(askOf(es).about, 'escalate');
+  assert.equal(askOf(es).options[0].reason, 'U3');
+  assert.ok(!es.some((e) => e.type === 'ask' && /^slot:/.test(e.about || '')), '不再問同一題');
+  const { pendingAsk: _drop, ...noPending } = body({ escalate: { consent: true, mode: 'ask', reason: 'U3', scope: 'thread' } });
+  await handle(h, noPending);
+  assert.equal(p.calls, 0, '沒帶 pendingAsk：理由碼對不上，不升級');
+  await handle(h, body({ escalate: { consent: true, mode: 'ask', reason: 'U3', scope: 'thread' } }));
+  assert.equal(p.calls, 1);
+});
+
+test('只送這一句：前文不在請求裡、理由碼換了也照樣核對分流訊號後升級', async () => {
+  const p = fakeProvider();
+  const h = createAgentHandler({ svc, env: {}, provider: p });
+  await handle(h, edgeBody('淡水老街好玩嗎', { messages: [{ role: 'user', content: '淡水老街好玩嗎' }], escalate: { consent: true, mode: 'ask', reason: 'U2', scope: 'sentence' } }));
+  assert.equal(p.calls, 1);
+  await handle(h, edgeBody('今天天氣如何', { messages: [{ role: 'user', content: '今天天氣如何' }], deviceJudge: { intent: 'weather', states: [], engine: 'gemini-nano' }, escalate: { consent: true, mode: 'ask', reason: 'U1', scope: 'sentence' } }));
+  assert.equal(p.calls, 1, '聽得懂的照樣不升級');
+});
+
+test('升級次數在第一次呼叫模型時才算；逾時後不再開始新的模型呼叫', async () => {
+  const p = fakeProvider([{ calls: [{ id: 'l1', name: 'device_location', input: {} }] }]);
+  const h = createAgentHandler({ svc, env: {}, provider: p });
+  const es = await handle(h, edgeBody('淡水老街好玩嗎', { clientTools: ['device_location'], escalate: { consent: true, mode: 'auto', scope: 'thread' } }));
+  assert.ok(es.some((e) => e.type === 'client_tool_call'));
+  assert.equal(h.usage().escalations, 1);
+  const slow = fakeProvider([{ calls: [{ id: 'c1', name: 'find_place', input: { query: '淡水' } }] }], { delay: 60 });
+  const h2 = createAgentHandler({ svc, env: { AGENT_ESCALATE_MS: '30' }, provider: slow });
+  await handle(h2, edgeBody('淡水老街好玩嗎', { escalate: { consent: true, mode: 'auto', scope: 'thread' } }));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(slow.calls, 1, '逾時後模型那邊回來了也不再呼叫第二次');
+});

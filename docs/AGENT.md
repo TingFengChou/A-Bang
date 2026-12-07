@@ -409,12 +409,15 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 | 每 IP 每分鐘 | `AGENT_RPM` | 10 |
 | 每 IP 每日 | `AGENT_RPD` | 100 |
 | 全站每日模型呼叫 | `AGENT_DAILY_BUDGET` | 5000；超過降級示範模式並以 `agent_note` 提示「今天的 AI 額度用完了」 |
+| 每 IP 每日升級到伺服器大模型（ADR-0025） | `AGENT_ESCALATE_RPD` | 20；只算真的交給模型的（提議不算），與全站每日模型呼叫共用，任一用完就不提議、同意了也照實說用完 |
+| 升級那一輪最多多久 | `AGENT_ESCALATE_MS` | 20000；超過就中止模型、改用規則版回答並照實說 |
+| 升級那一輪的工具迴圈 | `ESCALATE_ROUNDS`（程式常數） | 3；工具只給候選的 L1 查資料工具（§3.7） |
 | 一輪最多多久 | `AGENT_TURN_MS` | 60000；超過送 `error`（「這一題查太久了」）＋`done` 並中止；使用者斷線也中止（之後不再開始新的工具或模型呼叫） |
 | 一次最多幾個工具 | `MAX_CALLS_PER_ROUND`（程式常數） | 4；模型一次要求更多時，多的回 `isError` 請它分次查 |
 | 單則訊息 | — | 500 字 |
 | 工具迴圈 | — | 5 輪 |
 
-✅ M5-06：`server/agent.js`（`createAgentHandler`）；限流 key＝`agent:{id}:{m|d}:{ip}`；計量 `usage(agentId)` → `{ requests, toolCalls, modelCalls, budget }`（只保留當天）；預算降級已接上（M5-05：每次模型呼叫計 1）。log 只記 `{ agent, mode, ms, toolCalls, modelCalls, tokens?, error: 類型:狀態碼 }`。端點不加 CORS。
+✅ M5-06：`server/agent.js`（`createAgentHandler`）；限流 key＝`agent:{id}:{m|d}:{ip}`；計量 `usage(agentId)` → `{ requests, toolCalls, modelCalls, budget }`（只保留當天）；預算降級已接上（M5-05：每次模型呼叫計 1）。log 只記 `{ agent, mode, ms, toolCalls, modelCalls, tokens?, error: 類型:狀態碼 }`；升級那一輪（ADR-0025）`mode: 'escalate:claude'|'escalate:local'` 另記 `escalate`（理由碼 U1～U4）與 `escalateMs`，不記句子；`usage()` 多 `escalations`、`siteEscalations`、`escalateRpd`。升級的延遲與 tokens 用 `scripts/eval-escalate.js` 量（`docs/research/escalate-latency.md`）。端點不加 CORS。
 
 ## 7. 隱私
 

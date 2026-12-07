@@ -120,3 +120,8 @@ test('hasSlots：地名、路線號碼算；空字串不算', () => {
   assert.equal(hasSlots({ places: [], to: '' }), false);
   assert.equal(hasSlots(null), false);
 });
+
+test('範圍外的字眼不誤傷行程：購物中心、回程買東西不算範圍外', async () => {
+  for (const t of ['我想從板僑去南港購物中心', '回程想順便去買東西']) assert.notEqual((await esc(t, { device: 'unknown', embed: [['trip', 0.7]] })).reason, 'out-of-scope', t);
+  assert.equal((await esc('幫我網購一雙鞋', { device: 'unknown', embed: [['trip', 0.6]] })).reason, 'out-of-scope');
+});

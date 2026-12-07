@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 M17 HY-10 升級的成本與延遲（ADR-0025）
+- 做了：`AGENT_ESCALATE_RPD`（每 IP 每日，預設 20；第一次真的呼叫模型才算）與 `AGENT_DAILY_BUDGET` 共用，任一用完就不提議；`createRateLimiter().peek()`（只看不計）；`usage()` 多 `escalations`／`siteEscalations`／`escalateRpd`；log 記 `escalate` 理由碼、`escalateMs`、tokens（不記句子、IP）；升級那一輪不再多呼叫伺服器的判斷模型；逾時後不再開始新的模型呼叫與工具。`scripts/eval-escalate.js` 50 題樣本。
+- 實測（地端 qwen3:8b，這台 Mac）：提議 43／50；有呼叫模型的 40 題 p50 20.5 秒、p95 62 秒、21 題超過 20 秒上限（改回規則版）；平均 1.6 次模型呼叫、8,469 input／111 output tokens。地端達不到 p50 ≤ 6 秒的目標，只適合開發驗證（`docs/research/escalate-latency.md`）
+- /code-review 6 項：U3 與「只送這一句」同意後核對不上（重送帶 pendingAsk、sentence 不比理由碼）、範圍外字眼誤傷「購物中心」「買東西」、升級次數在真的呼叫模型才算、逾時後停止新呼叫、補 U3 整合測試——都已修；舊回合的同意按鈕本來就會在送出新問題時收起
+- 測試：`test/escalate-consent.test.js` 24 題、`test/escalate.test.js` 24 題
+- 文件：`.env.example`、README、AGENT.md §6、`docs/research/escalate-latency.md`、PLAN.md HY-10 列
+- 卡住：Claude 的延遲、tokens 與每千次成本要 `ANTHROPIC_API_KEY`；每日預算由 Austin 定
+
 ## 2026-12-07 M17 HY-09 同意與升級（ADR-0025 第 1 點）
 - 做了：edge 模式、伺服器有模型、客戶端帶 `clientCaps.escalate` 時，判斷不出又像在範圍內就在回答下方問「交給伺服器 AI／只送這一句／不用了」（`ask` 新動作 `escalate`，文字依模型照實寫送到哪裡、說明會送最近幾則對話；不再放聽不懂的四個選項；U3 取代再問一次欄位）。按了重送同一句，請求帶 `escalate: { consent, mode: 'ask'|'auto', reason?, scope }`（zod strict），伺服器用同一組輸入再算一次，對不上不升級並照實說。升級那一輪走 `runModel`：`escalationBody` 只留對話文字（sentence 只有這一句）、候選意圖的 L1 工具白名單（`escalationTools`；名單外的呼叫不執行）、3 輪、`AGENT_ESCALATE_MS` 20 秒逾時或模型出錯改回規則版並照實說；`status.escalate`、回答上方「這題交給伺服器的 AI（Claude）再看一次」。設定頁「聽不懂時」三選一（每次問我〔預設〕／直接交給／不要交給，`public/js/escalate-pref.js`）。回答還在手機上寫時按同意：等這一輪結束再送。
 - 測試：`test/escalate-consent.test.js` 15 題（沒帶同意模型 0 次、只送這一句、拒絕、理由碼不符、auto 不符合不呼叫、逾時、模型出錯、額度用完、白名單外的工具不執行、送出的請求不含情境與常用地點座標）；`ev.ask` escalate；E2E「聽不懂時交給伺服器 AI」（假的 OpenAI 相容模型伺服器：提議 0 次 → 同意 1 次、模型看不到常用地點座標、設定不要交給就不提議、設定頁三選一；截圖 `phone-escalate-offer／answer／settings`）
