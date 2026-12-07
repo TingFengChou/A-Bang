@@ -973,10 +973,28 @@ const rankingOf = (r) => ({
   ranked: r.ranked.map((o) => ({ id: o.id, name: o.name, score: o.score, breakdown: o.breakdown, ...(o.notWorth && { notWorth: o.notWorth }), ...(o.tooLong && { tooLong: o.tooLong }), ...(o.unsure && { unsure: o.unsure }), ...(o.slowCheap && { slowCheap: o.slowCheap }) })),
   excluded: r.excluded.map((o) => ({ id: o.id, name: o.name, why: o.why })),
   weights: r.weights, reason: r.reason,
+  ...(r.whyNot && { whyNot: r.whyNot }), // 習慣不同時先說為什麼不建議平常的方式（reason 已含 text；卡片英文、決策圖、手機改寫用）
 });
 const tightTip = (best, arriveBy, slack) => ({ kind: 'tight', text: `時間很緊：預計 ${best.arriveAt} 抵達，比 ${arriveBy} 早到 ${slack} 分鐘，建議現在就出發` });
 /** 決策的條件（planTrip 與 withoutBus 共用；前端決策圖重算用同一套） */
-const ctxOf = (trip) => ({ states: (trip.states || []).map((s) => s.key), arriveBy: trip.arriveBy, arriveByMin: trip.arriveByMin, mode: trip.mode, avoid: trip.avoid, habit: trip.habit || null, said: (trip.states || []).some((s) => s.source !== 'auto') });
+const ctxOf = (trip) => ({ states: (trip.states || []).map((s) => s.key), arriveBy: trip.arriveBy, arriveByMin: trip.arriveByMin, mode: trip.mode, avoid: trip.avoid, habit: trip.habit || null, habitMode: trip.habitMode || null, said: (trip.states || []).some((s) => s.source !== 'auto') });
+
+const HABIT_DO_ZH = { walk: '走路', bike: '騎 YouBike', bus: '坐公車', metro: '搭捷運', thsr: '坐高鐵', tra: '坐台鐵', intercity: '坐客運', ridehail: '叫車', drive: '開車', scooter: '騎機車' };
+const HABIT_DO_EN = { walk: 'walk', bike: 'ride YouBike', bus: 'take the bus', metro: 'take the MRT', thsr: 'take the High Speed Rail', tra: 'take the train', intercity: 'take the coach', ridehail: 'take a taxi', drive: 'drive', scooter: 'ride a scooter' };
+/**
+ * 平常的方式這次根本沒列入（附近沒有站、太遠、查不到、今天不會來…）：decide() 看不到它，這裡照「沒列入」的原因說一句，放在理由最前面。
+ * 深夜收班已由 night 那句說，不重複。decide() 已說過（有方案或被排除）、第一名就是它、使用者指定方式時不動。
+ */
+export function withMissingWhyNot(r, habitMode, missing = [], night = null) {
+  if (!habitMode || r.whyNot || r.mode || r.modeUnavailable || !r.best || r.best.role === habitMode) return r;
+  if (r.ranked.some((o) => o.role === habitMode) || r.excluded.some((o) => o.role === habitMode)) return r;
+  // 已由別句說過的不重複：深夜收班（night）、TDX 額度用完（limited）、站牌說今天不會來（公車 off 那句）
+  const m = missing.find((x) => x.role === habitMode && !x.route && !(x.closed && night?.closed?.includes(x.role)) && x.fallback !== 'tdx-limit' && !/live stop info/.test(x.whyEn || ''));
+  if (!m?.why) return r;
+  const why = String(m.why).replace(/[。．]$/, ''), whyEn = String(m.whyEn || 'not available this time').replace(/\.$/, '');
+  const whyNot = { role: habitMode, vs: r.best.id, kind: 'missing', items: [why], itemsEn: [whyEn], text: `您平常${HABIT_DO_ZH[habitMode] || habitMode}，這次沒辦法：${why}。`, textEn: `You usually ${HABIT_DO_EN[habitMode] || habitMode}, but not this time: ${whyEn}.` };
+  return { ...r, whyNot, reason: whyNot.text + r.reason };
+}
 
 /** 盯到不會來的路線補進 missing（重排時公車整個查不到也照樣說是哪一條、為什麼）；已經有的不重複 */
 export function withBusOff(trip, off) {
@@ -996,7 +1014,7 @@ export function withoutBus(trip, off) {
   const ids = new Set(off.map((m) => `bus-${m.route}`));
   const options = trip.options.filter((o) => !ids.has(o.id));
   const ctx = ctxOf(trip);
-  const r = decide(options, ctx);
+  const r = withMissingWhyNot(decide(options, ctx), trip.habitMode, trip.missing || [], trip.night);
   const ask = keyQuestion(options, ctx);
   const best = options.find((o) => o.id === r.best?.id);
   const slack = trip.arriveByMin != null && best ? trip.arriveByMin - best.arriveMin : null;
@@ -1083,17 +1101,18 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
   for (const k of prefs.states || []) if (STATES[k] && !states.some((s) => s.key === k)) states.push({ key: k, source: 'user' });
   if (party) states.push({ key: 'group', source: 'user', detail: `${party} 人` }); // 人數是使用者說的（決策圖不能關：車資已是每人）
   const habit = prefs.habit && Object.keys(prefs.habit).length ? prefs.habit : null;
+  const habitMode = typeof prefs.habitMode === 'string' ? prefs.habitMode : null; // 最常用的方式（手機帶來，只有方式代碼）：第一名不是它時先說為什麼（decide.js habitWhyNot）
   // 習慣：使用者自己說了狀況（你說的）時以狀況為準；決策圖重算用同一條規則（狀態 source 不是 auto）
-  const ctx = { states: states.map((s) => s.key), arriveBy: prefs.arriveBy, arriveByMin, mode: prefs.mode, avoid: prefs.avoid, habit, said: states.some((s) => s.source !== 'auto') };
-  const r = decide(options, ctx);
+  const ctx = { states: states.map((s) => s.key), arriveBy: prefs.arriveBy, arriveByMin, mode: prefs.mode, avoid: prefs.avoid, habit, habitMode, said: states.some((s) => s.source !== 'auto') };
+  const r0 = decide(options, ctx);
   const ask = keyQuestion(options, ctx); // 答案取決於使用者（趕不趕、帶不帶行李…）時，畫面上問一句（決策圖；不交給模型）
   // 提醒（卡片與總結照列；數字都來自上面的資料）：kind＝tight 時間很緊、rain 帶傘（醒目、總結也說）、cost 多人分攤（卡片上）
-  const bestOpt = options.find((o) => o.id === r.best?.id);
+  const bestOpt = options.find((o) => o.id === r0.best?.id);
   const slack = arriveByMin != null && bestOpt ? arriveByMin - bestOpt.arriveMin : null;
   const tight = slack != null && slack >= 0 && slack < TIGHT_MIN;
   const ride = options.find((o) => o.role === 'ridehail');
   // 卡片上看得到叫車（建議或備案）、使用者也沒指定別的方式，才說分攤（「不要叫車」已被排除，不在 ranked）
-  const rideShown = ride && r.ranked.slice(0, 3).some((o) => o.id === ride.id) && (!prefs.mode || prefs.mode === 'ridehail');
+  const rideShown = ride && r0.ranked.slice(0, 3).some((o) => o.id === ride.id) && (!prefs.mode || prefs.mode === 'ridehail');
   const tips = [
     ...(tight ? [tightTip(bestOpt, prefs.arriveBy, slack)] : []),
     ...(umbrella ? [{ kind: 'rain', text: `3 小時內降雨機率 ${weather.pop3h}%，記得帶傘` }] : []),
@@ -1114,6 +1133,7 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
   // 只有一種方式：說明其他方式為什麼不在（太遠、附近沒有站、沒有趕得上的班次…）；深夜收班已由 night 說，不重複
   const single = singleNote({ options, missingList: night ? missingList.filter((x) => !(x.closed && night.closed.includes(x.role))) : missingList, straight, departMin: depart.minute, demo: svc.mode !== 'live', fallback: currentFallback(), toName: to.name, fromName: from.name }); // fallback：TDX 額度用完時公車、高鐵等可能是示範資料（withTdxFallback 逐個方法改用）
   // TDX 額度用完、這次沒列入的方式（不推示範的假班次）：一句照實說；大眾運輸全部沒有時說先比走路、叫車，約 1 分鐘後再問
+  const r = withMissingWhyNot(r0, habitMode, missingList, night);
   const limited = limitedOf({ roles: skipped.filter((x) => x.fallback === 'tdx-limit' && !x.closed && x.role !== 'intercity').map((x) => x.role), options, toName: to.name, fromName: from.name }); // 客運沒資料就不提
   return {
     from: pt(from), to: pt(to), straightKm: +(straight / 1000).toFixed(1),
@@ -1124,6 +1144,7 @@ export async function planTrip(svc, { from, to, departAt, prefs = {}, now = Date
     ...(r.modeUnavailable && { modeUnavailable: r.modeUnavailable }),
     ...(prefs.avoid?.length && { avoid: prefs.avoid }), // 使用者說不要的方式（前端重算也排除）
     ...(habit && { habit, habitOn: !!r.habitOn }),
+    ...(habitMode && { habitMode }), // 最常用的方式（前端決策圖重算時也說為什麼不建議它）
     ...(ask && { ask }), // 關鍵問題（core/decide.js keyQuestion）
     weather: weather && { summary: weather.summary, raining: weather.raining, pop3h: weather.pop3h, ...(weather.rainKnown === false && { rainKnown: false }) },
     traffic: traffic && { level: traffic.level, delayMin: traffic.delayMin, covered: traffic.covered },

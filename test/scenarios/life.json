@@ -1,5 +1,5 @@
 {
-  "about": "生活 agent 情境對話（PM 盤點 S1～S18，abang-backlog 三之二）。每個情境＝多輪輸入＋期望；npm test 在示範模式（規則＋判斷層規則）跑全部。saved＝常用地點（手機存的家、公司座標）。at＝情境的台灣時間（HH:mm，今天；深夜末班車用）。todo＝目前還做不到、列為開發目標（node:test 標 todo，不算失敗）。 HY-*（ADR-0025 分流，HY-08）：escalate＝這一句該不該提議交給伺服器大模型（escalation() 的結果，有模型、額度還有）；escalateReason＝理由碼；device／embed＝模擬手機判斷的意圖與 A 嵌入分類器的前幾名（CI 不下載嵌入模型）。",
+  "about": "生活 agent 情境對話（PM 盤點 S1～S18，abang-backlog 三之二）。每個情境＝多輪輸入＋期望；npm test 在示範模式（規則＋判斷層規則）跑全部。saved＝常用地點（手機存的家、公司座標）。at＝情境的台灣時間（HH:mm，今天；深夜末班車用）。todo＝目前還做不到、列為開發目標（node:test 標 todo，不算失敗）。 HY-*（ADR-0025 分流，HY-08）：escalate＝這一句該不該提議交給伺服器大模型（escalation() 的結果，有模型、額度還有）；escalateReason＝理由碼；device／embed＝模擬手機判斷的意圖與 A 嵌入分類器的前幾名（CI 不下載嵌入模型）。 userState＝手機送的偏好（我有車 car、最常用的方式 habitMode…；HW-*：習慣不同時先說為什麼不建議，2026-12-07）。",
   "here": {
     "lat": 25.0478,
     "lon": 121.517
@@ -5352,6 +5352,146 @@
           "expect": {
             "escalate": true,
             "escalateReason": "U3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-1",
+      "title": "常開車（我有車）：推捷運時先說為什麼不建議開車",
+      "userState": {
+        "car": true,
+        "habitMode": "drive"
+      },
+      "turns": [
+        {
+          "say": "從台北車站去台北101",
+          "expect": {
+            "tools": [
+              "plan_trip"
+            ],
+            "optionHas": {
+              "drive": "開車"
+            },
+            "bestRoleNot": "drive",
+            "textHas": [
+              "您平常開車，這次不建議"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-2",
+      "title": "常坐公車：推捷運時先說這次為什麼不建議坐公車",
+      "userState": {
+        "habitMode": "bus"
+      },
+      "turns": [
+        {
+          "say": "從台北車站去台北101",
+          "expect": {
+            "tools": [
+              "plan_trip"
+            ],
+            "bestRole": "metro",
+            "textHas": [
+              "您平常坐公車，這次不建議：多花"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-3",
+      "title": "平常搭捷運、這次也推捷運：不多說",
+      "userState": {
+        "habitMode": "metro"
+      },
+      "turns": [
+        {
+          "say": "從台北車站去台北101",
+          "expect": {
+            "bestRole": "metro",
+            "textNot": [
+              "您平常"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-4",
+      "title": "沒有習慣：不說平常的方式",
+      "turns": [
+        {
+          "say": "從台北車站去台北101",
+          "expect": {
+            "bestRole": "metro",
+            "textNot": [
+              "您平常"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-5",
+      "title": "常坐公車、這次太遠：照沒列入的原因說",
+      "userState": {
+        "habitMode": "bus"
+      },
+      "turns": [
+        {
+          "say": "從台北車站去高雄",
+          "expect": {
+            "tools": [
+              "plan_trip"
+            ],
+            "textHas": [
+              "您平常坐公車，這次沒辦法",
+              "公里太遠"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-6",
+      "title": "常開車、說要開車：照您說的，不說為什麼不建議",
+      "userState": {
+        "car": true,
+        "habitMode": "drive"
+      },
+      "turns": [
+        {
+          "say": "從台北車站開車去台北101",
+          "expect": {
+            "bestRole": "drive",
+            "textNot": [
+              "這次不建議"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HW-7",
+      "title": "英文：常開車也先說",
+      "userState": {
+        "car": true,
+        "habitMode": "drive"
+      },
+      "turns": [
+        {
+          "say": "How do I get from Taipei Main Station to Taipei 101?",
+          "expect": {
+            "tools": [
+              "plan_trip"
+            ],
+            "textHas": [
+              "You usually drive"
+            ]
           }
         }
       ]

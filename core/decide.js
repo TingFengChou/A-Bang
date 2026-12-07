@@ -117,18 +117,18 @@ export function decide(options, ctx = {}) {
   const avoid = new Set(ctx.avoid || []);
   const pool = options.filter((o) => {
     if (avoid.has(o.role)) {
-      excluded.push({ ...o, why: `您說不要${MODE_NAME[o.role] || o.name}` });
+      excluded.push({ ...o, why: `您說不要${MODE_NAME[o.role] || o.name}`, ex: 'avoid' });
       return false;
     }
     // 狀態不適合的方式（帶長輩不騎 YouBike…）；使用者明講要這種方式時照他選（理由補一句提醒）
     const unfit = o.role !== ctx.mode && states.find((k) => STATES[k].exclude?.includes(o.role));
     if (unfit) {
-      excluded.push({ ...o, why: `${STATES[unfit].label}不建議${MODE_DO[o.role] || o.name}` });
+      excluded.push({ ...o, why: `${STATES[unfit].label}不建議${MODE_DO[o.role] || o.name}`, ex: 'unfit', exState: unfit });
       return false;
     }
     const late = ctx.arriveByMin != null && o.arriveMin != null ? o.arriveMin > ctx.arriveByMin : ctx.arriveBy && o.arriveAt && o.arriveAt > ctx.arriveBy;
     if (late) {
-      excluded.push({ ...o, why: `${o.arriveAt} 才到，超過 ${ctx.arriveBy}` });
+      excluded.push({ ...o, why: `${o.arriveAt} 才到，超過 ${ctx.arriveBy}`, ex: 'late' });
       return false;
     }
     return true;
@@ -239,11 +239,95 @@ export function decide(options, ctx = {}) {
     return { weights, ranked, excluded, best: picked, mode: ctx.mode, reason: `照您說的選「${picked.name}」${note}。${careful ? `${STATES[careful].label}要多注意安全。` : ''}` };
   }
   const best = ranked[0] || null;
-  const reason = explain(best, ranked[1], states, excluded, ranked);
-  if (habitOn) return { weights, ranked, excluded, best, reason, habitOn };
+  // 習慣不同時先說為什麼不建議（2026-12-07 Austin）：「您平常開車，這次不建議：沿途塞車、多花 12 分。」放在建議前面
+  const whyNot = ctx.mode ? null : habitWhyNot(best, ranked, excluded, ctx.habitMode, states, ctx);
+  const said = whyNot?.kind === 'excluded' ? excluded.filter((e) => e.role !== whyNot.role) : excluded; // 平常的方式被排除：前面已說原因，後面不重複
+  const reason = (whyNot ? whyNot.text : '') + explain(best, ranked[1], states, said, ranked);
+  const extra = { ...(habitOn && { habitOn }), ...(whyNot && { whyNot }) };
   // 指定的交通方式沒有可行方案：照分數建議，但要明說（使用者才不會以為已經改成功）
-  if (ctx.mode) return { weights, ranked, excluded, best, modeUnavailable: ctx.mode, reason: `${MODE_NAME[ctx.mode] || '您指定的方式'}這次沒有可行的方案；${reason}` };
-  return { weights, ranked, excluded, best, reason };
+  if (ctx.mode) return { weights, ranked, excluded, best, ...extra, modeUnavailable: ctx.mode, reason: `${MODE_NAME[ctx.mode] || '您指定的方式'}這次沒有可行的方案；${reason}` };
+  return { weights, ranked, excluded, best, ...extra, reason };
+}
+
+/** 停車場剩這麼少位就說（自己開車；騎機車同） */
+export const PARK_FEW = 10;
+const HABIT_DO_EN = { walk: 'walk', bike: 'ride YouBike', bus: 'take the bus', metro: 'take the MRT', thsr: 'take the High Speed Rail', tra: 'take the train', intercity: 'take the coach', ridehail: 'take a taxi', drive: 'drive', scooter: 'ride a scooter' };
+const effWaitOf = (o) => Math.round(effWait(o));
+
+/**
+ * 習慣不同時的理由（2026-12-07 Austin：「常開車的人，先給他為何不建議開車的原因；習慣坐公車的人，也要給現在不建議坐公車的理由」）。
+ * habitMode：手機帶來的「最常用的方式」（只有方式代碼；public/js/habits.js habitMode()）。第一名就是這種方式、沒有習慣、使用者指定了方式時不說。
+ * 這種方式有方案：取它比第一名差最多的一到兩項（breakdown，數字都來自方案資料）；被排除（狀態不適合、會遲到）：說排除的原因；使用者自己說不要的不說。
+ * 純函式；伺服器（plan_trip）與決策圖（前端重算）共用。
+ * @returns {{ role: string, vs: string, kind: 'worse'|'close'|'excluded', items: string[], itemsEn: string[], text: string, textEn: string } | null}
+ */
+export function habitWhyNot(best, ranked = [], excluded = [], habitMode = null, states = [], ctx = {}) {
+  if (!habitMode || !best || best.role === habitMode) return null;
+  const doZh = HABIT_DO[habitMode] || `選${MODE_NAME[habitMode] || habitMode}`, doEn = HABIT_DO_EN[habitMode] || habitMode;
+  const h = ranked.find((o) => o.role === habitMode);
+  if (!h) {
+    const ex = excluded.find((o) => o.role === habitMode && o.ex !== 'avoid'); // 您說不要的：您自己知道，不再說
+    if (!ex) return null;
+    const zh = ex.ex === 'late' ? `${ex.name} ${ex.arriveAt} 才到，會超過 ${ctx.arriveBy}` : ex.ex === 'unfit' ? `${STATES[ex.exState].label}不適合` : ex.why;
+    const en = ex.ex === 'late' ? `it arrives ${ex.arriveAt}, after ${ctx.arriveBy}` : ex.ex === 'unfit' ? `it's not suitable ${STATE_EN[ex.exState] || 'this time'}` : "it's left out this time";
+    return { role: habitMode, vs: best.id, kind: 'excluded', items: [zh], itemsEn: [en], text: `您平常${doZh}，這次${zh}，不建議。`, textEn: `You usually ${doEn}, but ${en}.` };
+  }
+  const byId = new Map(ranked.map((o) => [o.id, o]));
+  const items = [];
+  // 刻意排後面的（不划算、太久、到站不明、慢又沒省多少）：照那條規則說
+  if (h.notWorth) {
+    const ref = byId.get(h.notWorth.vs);
+    const faster = ref ? Math.round(effMinutes(ref) - effMinutes(h)) : 0;
+    items.push([`比${ref?.name || '大眾運輸'}多 ${h.notWorth.extra} 元${faster > 0 ? `，只快 ${faster} 分` : '，也沒有比較快'}`, `NT$${h.notWorth.extra} more${faster > 0 ? ` for only ${faster} min saved` : ' and no faster'}`]);
+  } else if (h.tooLong) items.push([`要 ${h.minutes} 分（超過 ${h.tooLong.cap} 分）`, `takes ${h.minutes} min (over ${h.tooLong.cap})`]);
+  else if (h.unsure) items.push([`${h.name} 到站時間不明`, 'arrival time unknown']);
+  else if (h.slowCheap) items.push([`比${byId.get(h.slowCheap.vs)?.name || best.name}慢 ${h.slowCheap.faster} 分，只省 ${h.slowCheap.extra} 元`, `${h.slowCheap.faster} min slower to save only NT$${h.slowCheap.extra}`]);
+  // 自己開車、騎機車：目的地停車（卡片也列）
+  const park = parkingNote(h);
+  if (park) items.push(park);
+  if (items.length < 2) {
+    const diffs = CRITERIA.map((c) => ({ k: c.key, d: (best.breakdown?.[c.key] ?? 0) - (h.breakdown?.[c.key] ?? 0) })).filter((x) => x.d > 0.01).sort((a, b) => b.d - a.d);
+    const said = new Set(h.notWorth || h.slowCheap ? ['minutes', 'cost'] : h.tooLong ? ['minutes'] : []); // 規則那句已說了時間、費用
+    for (const { k } of diffs) {
+      if (said.has(k)) continue;
+      const p = WORSE[k]?.(h, best, states, VEHICLE.has(h.role));
+      if (p && !items.some(([z]) => z === p[0])) items.push(p);
+      if (items.length >= 2) break;
+    }
+  }
+  if (!items.length && h.breakdown?.uncertain < 0) items.push(['時間或費用是估算的，保守看', 'time or cost is estimated']);
+  if (!items.length) return null;
+  const top = items.slice(0, 2);
+  const ruled = h.notWorth || h.tooLong || h.unsure || h.slowCheap; // 規則刻意排到後面 1 分的：不是「差一點點」
+  const close = !ruled && Number.isFinite(best.score) && Number.isFinite(h.score) && best.score - h.score < CLOSE_SCORE;
+  const zh = top.map(([z]) => z).join('、'), en = top.map(([, e]) => e).join(', ');
+  return {
+    role: habitMode, vs: best.id, kind: close ? 'close' : 'worse', items: top.map(([z]) => z), itemsEn: top.map(([, e]) => e),
+    text: `您平常${doZh}，這次${close ? '稍差一點' : '不建議'}：${zh}。`,
+    textEn: `You usually ${doEn}; ${close ? 'slightly worse' : 'not the best choice'} this time: ${en}.`,
+  };
+}
+
+/** 平常的方式比第一名差在哪（說平常那個方式的缺點；數字都來自方案資料） */
+const WORSE = {
+  minutes: (h, b) => { const d = Math.round(effMinutes(h) - effMinutes(b)); return d > 0 ? [`多花 ${d} 分`, `${d} min longer`] : null; },
+  waitMin: (h) => { const w = effWaitOf(h); return w > 0 ? [`要等 ${w} 分`, `${w} min wait`] : null; },
+  walkMin: (h) => (Number(h.walkMin) > 0 ? [`要走 ${h.walkMin} 分`, `${h.walkMin} min walk`] : null),
+  cost: (h, b) => { const d = Number(h.cost ?? 0) - Number(b.cost ?? 0); return d > 0 ? [`多 ${d} 元`, `NT$${d} more`] : null; },
+  exposure: (_h, _b, states = [], car = false) => (car && !states.some((k) => ['rain', 'rainSoon', 'badAir'].includes(k)) ? null : states.includes('rain') ? ['正在下雨，會淋到雨', "it's raining and you'd get wet"] : states.includes('rainSoon') ? ['等一下可能下雨，要待在戶外', "rain is likely and you'd be outdoors"] : states.includes('badAir') ? ['空品不佳，要待在戶外', "air quality is poor and you'd be outdoors"] : ['比較多時間在戶外', 'more time outdoors']),
+  effort: (_h, _b, states = [], car = false) => (states.includes('luggage') ? ['帶行李比較累', 'harder with luggage'] : car ? null : ['比較累', 'more tiring']), // 開車、騎車：「比較累」「比較多時間在戶外」說不通（停好車走過去另由走路說）
+  delayRisk: (_h, _b, states = []) => (states.includes('traffic') ? ['路上正在塞車', 'traffic is heavy'] : ['可能遇到塞車', 'may hit traffic']),
+};
+const VEHICLE = new Set(['drive', 'scooter']);
+const STATE_EN = { elder: 'with older family', kids: 'with kids', mobility: 'with limited mobility' };
+
+/** 自己開車、騎機車的停車：附近停車場都滿了，或要停的那個只剩幾位（PARK_FEW） */
+function parkingNote(o) {
+  if (!['drive', 'scooter'].includes(o.role) || !Array.isArray(o.parking) || !o.parking.length) return null;
+  if (o.parking.every((l) => l.full || l.available === 0)) return ['目的地附近停車場都滿了', 'parking near the destination is full'];
+  const lot = o.parking.find((l) => l.picked);
+  if (lot && Number.isFinite(lot.available) && lot.available <= PARK_FEW) return [`停車場只剩 ${lot.available} 位`, `only ${lot.available} parking spaces left`];
+  return null;
 }
 
 const MODE_NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '開車', scooter: '機車' };

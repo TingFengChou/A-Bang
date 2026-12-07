@@ -307,6 +307,8 @@ export default {
       warnTips.length > 0 && h('ul', { class: 'ab-tips warn', 'aria-label': t('trip.tips') }, warnTips.map((x) => h('li', {}, x.text))),
       best ? optionBlock(best, ctx, true) : h('p', { class: 'ab-empty' }, t(!d.ranking.excluded.length ? 'trip.none' : d.ranking.excluded.every((e) => !String(e.why).includes('超過')) ? 'trip.allAvoided' : 'trip.allLate')),
       d.ranking.reason && !zhOnly(d.ranking.reason, ctx.locale) && h('p', { class: 'ab-reason' }, d.ranking.reason),
+      // 英文：中文理由不顯示，但「您平常 X，這次不建議」要說（程式組的英文句，ranking.whyNot.textEn；2026-12-07）
+      en && d.ranking.whyNot?.textEn && zhOnly(d.ranking.reason, ctx.locale) && h('p', { class: 'ab-reason' }, d.ranking.whyNot.textEn),
       costTips.length > 0 && h('ul', { class: 'ab-tips', 'aria-label': t('trip.costTips') }, costTips.map((x) => h('li', {}, x.text))),
       alts.length > 0 && h('div', { class: 'ab-alts' }, h('h4', {}, t('trip.alternatives')), alts.map((o) => optionBlock(o, ctx, false))),
       // 沒列入的方式與原因（missing 已含 skipped；舊資料只有 skipped）：深夜收班、附近沒有站、沒有趕得上的班次…

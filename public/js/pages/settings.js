@@ -157,7 +157,7 @@ export const settings = {
         <h2>個人化</h2>
         <label class="switch-row"><span><b>記住我常選的交通方式</b><small id="habit-status"></small></span>
           <input type="checkbox" id="habit" class="switch" role="switch" aria-describedby="habit-note" ${habitsOn() ? 'checked' : ''}></label>
-        <p class="note" id="habit-note">您按導航、叫車、訂票、「改成…」或設公車提醒時，阿幫記下選了哪種交通方式（只有方式與時間，不記地點，只存在這支手機）。只記不用：某種方式選得夠多時，阿幫會先問您一句，您說「好」才會優先推。</p>
+        <p class="note" id="habit-note">您按導航、叫車、訂票、「改成…」或設公車提醒時，阿幫記下選了哪種交通方式（只有方式與時間，不記地點，只存在這支手機）。只記不用：某種方式選得夠多時，阿幫會先問您一句，您說「好」才會優先推；建議跟您平常的方式不同時，阿幫會先說這次為什麼不建議它。開了「我有車」才會記自己開車。</p>
         <ul class="habit-agreed" id="habit-agreed" aria-label="您同意或說過的"></ul>
         <button class="btn small quiet" id="habit-clear" type="button">清除常選紀錄</button>
       </section>

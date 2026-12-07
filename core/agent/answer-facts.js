@@ -35,7 +35,9 @@ export function answerFacts(it, results = {}, { lang = 'zh' } = {}) {
       ...(best && { best: opt(best) }),
       others: ranked.slice(0, 3).map(opt),
       ...(trip.arriveBy && { arriveBy: trip.arriveBy }),
-      ...(trip.ranking?.reason && { reason: noCoords(trip.ranking.reason).slice(0, 140) }),
+      // 平常的方式這次不建議（habitWhyNot）：自己一行，理由去掉這段開頭（不重複、不被 140 字截掉）
+      ...(trip.ranking?.whyNot && { whyNot: noCoords(en ? trip.ranking.whyNot.textEn || trip.ranking.whyNot.text : trip.ranking.whyNot.text).slice(0, 140) }),
+      ...(trip.ranking?.reason && { reason: noCoords(trip.ranking.whyNot && trip.ranking.reason.startsWith(trip.ranking.whyNot.text) ? trip.ranking.reason.slice(trip.ranking.whyNot.text.length) : trip.ranking.reason).slice(0, 140) }),
       ...(trip.tips?.length && { tips: trip.tips.map((t) => noCoords(t.text)).slice(0, 3) }),
       // 沒列入的方式與原因（含今天不會來的那條公車：盯到站後重排的結果也在這裡，手機改寫才不會推不會來的那班）
       ...(trip.missing?.length && { notIncluded: trip.missing.slice(0, 4).map((m) => (en ? `${m.route ? `Bus ${m.route}` : m.role}: ${m.whyEn || m.why}` : `${m.route ? `公車 ${m.route}` : MODE_ZH[m.role] || m.role}：${m.why}`)) }),

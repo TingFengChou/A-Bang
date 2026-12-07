@@ -121,6 +121,12 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
     const top = [...(habitFlipped(best, all) ? [EN.often] : []), ...CRITERIA.map((c) => ({ k: c.key, d: (best.breakdown?.[c.key] ?? 0) - (second.breakdown?.[c.key] ?? 0) })).sort((a, b) => b.d - a.d).filter((x) => x.d > 0.01).slice(0, 2).map((x) => say[x.k]?.())];
     return `${nameOf(best)} wins${top.length ? `: ${top.join(', ')}` : ''}.`;
   };
+  /** 重算後：平常的方式這次根本沒列入（附近沒有站…，伺服器 withMissingWhyNot 說的）——重算看不到它，沿用伺服器那句（第一名換成它就不說） */
+  const withWhyNot = (r) => {
+    const w = decision.whyNot;
+    if (r.whyNot || w?.kind !== 'missing' || (habitTop && !habitOn) || r.mode || r.modeUnavailable || !r.best || r.best.role === w.role) return r;
+    return { ...r, whyNot: w, reason: w.text + r.reason };
+  };
   const initial = decision.states.map((s) => ({ ...s, on: true }));
   const data = dataNodes(decision, sources, en); // 資料欄（每個來源一個節點）
   const dataRoles = data.map((d) => d.role);
@@ -143,8 +149,8 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
     // 習慣：與伺服器同一條規則——使用者說了（或點了）狀況就以狀況為準（said）
     const said = states.some((s) => s.on && s.source !== 'auto');
     const r = changed
-      ? decide(decision.options, { states: active, arriveBy: decision.arriveBy ?? undefined, arriveByMin: decision.arriveByMin, mode: decision.mode, avoid: decision.avoid, ...(habitOn && habit && { habit, said }) })
-      : { ranked: decision.ranked, excluded: decision.excluded, reason: decision.reason, best: { id: decision.best }, habitOn: decision.habitOn };
+      ? withWhyNot(decide(decision.options, { states: active, arriveBy: decision.arriveBy ?? undefined, arriveByMin: decision.arriveByMin, mode: decision.mode, avoid: decision.avoid, ...(decision.habitMode && !(habitTop && !habitOn) && { habitMode: decision.habitMode }), ...(habitOn && habit && { habit, said }) }))
+      : { ranked: decision.ranked, excluded: decision.excluded, reason: decision.reason, best: { id: decision.best }, habitOn: decision.habitOn, whyNot: decision.whyNot };
     habitApplied = !!r.habitOn;
     const byId = new Map(decision.options.map((o) => [o.id, o]));
     const ranked = r.ranked.map((x) => ({ ...byId.get(x.id), score: x.score, breakdown: x.breakdown, notWorth: x.notWorth, tooLong: x.tooLong, unsure: x.unsure, slowCheap: x.slowCheap }));
@@ -165,7 +171,7 @@ export function renderDecision(root, decision, { sources, decide, CRITERIA, onPi
       ...habitNotes(),
       el('p', 'dg-step', bestOpt ? (en ? EN.step4(nameOf(bestOpt)) : `④ 決定：${bestOpt.name}`) : (en ? EN.decide : '④ 決定')),
       graph(ranked, excluded, active, r.best?.id),
-      el('p', 'dg-why', en ? enReason(bestOpt, ranked.find((o) => o.id !== bestOpt?.id), ranked) : reason), // 英文：程式依分數組一句英文理由
+      el('p', 'dg-why', en ? `${r.whyNot?.textEn ? `${r.whyNot.textEn} ` : ''}${enReason(bestOpt, ranked.find((o) => o.id !== bestOpt?.id), ranked) || ''}` : reason), // 英文：程式依分數組一句英文理由（平常的方式這次不建議：先說）
       decision.single && el('p', 'dg-single', en ? decision.single.textEn : decision.single.text), // 只有一種方式：其他方式為什麼不在
       !decision.single && notIn.length > 0 && el('ul', 'dg-missing', notIn.map((x) => el('li', null, en ? (dataMissing(x) ? EN.noData : EN.notIn)(x.route ? `Bus ${x.route}` : EN.mode[x.role] || x.role, x.whyEn || x.why) : `${x.route ? `公車 ${x.route}` : ROLE_NAME[x.role] || x.role}${dataMissing(x) ? '這次資料暫缺' : '沒列入'}：${x.why}`))), // 手機沒有 hover：原因寫出來；route＝那一條公車
       ranked.length > 1 && el('p', 'dg-legend', en ? EN.legend : '數字是推薦分數，越高越適合您現在的狀況。'), // 設計第三輪 #3：一般人看不懂 75、71 是什麼

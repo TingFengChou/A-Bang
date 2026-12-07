@@ -723,7 +723,7 @@ test('阿幫問您：常搭捷運 → 問要不要優先推 → 好 →「您同
   await withPage(DEVICES.phone, '#/agent', async (page) => {
     const bodies = recordBodies(page);
     const b1 = await askAbang(page, '從西門町去台北101', 1, bodies);
-    assert.deepEqual(b1.userState, { habitAsk: { mode: 'metro', count: 6 } }, '沒同意之前不送比例，只說「可以問」');
+    assert.deepEqual(b1.userState, { habitAsk: { mode: 'metro', count: 6 }, habitMode: 'metro' }, '沒同意之前不送比例，只說「可以問」與最常用的方式代碼');
     const ask = page.locator('.turn').last().locator('.ask');
     await ask.waitFor();
     assert.equal(await ask.locator('.ask-q').textContent(), '我注意到您最近常搭捷運（6 次）。以後您沒說條件時，要我優先推捷運嗎？');

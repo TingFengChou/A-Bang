@@ -103,6 +103,7 @@ export function factLines(facts = {}, lang = 'zh') {
     if (t.arriveBy) out.push({ line: en ? `Must arrive by ${t.arriveBy}` : `要在 ${t.arriveBy} 前到` });
     if (t.best?.name) out.push({ line: en ? optEn('Best option', t.best) : optZh('建議方案', t.best) });
     for (const o of Array.isArray(t.others) ? t.others : []) if (o?.name) out.push({ line: en ? optEn('Other option', o) : optZh('其他方案', o), other: shortName(o.name) });
+    if (t.whyNot) out.push({ line: `${en ? 'Not your usual way this time' : '平常的方式這次不建議'}：${t.whyNot}` }); // 先說（habitWhyNot，2026-12-07）
     if (t.reason) out.push({ line: `${en ? 'Why' : '建議理由'}：${t.reason}` });
     for (const x of Array.isArray(t.tips) ? t.tips : []) out.push({ line: `${en ? 'Note' : '提醒'}：${x}` });
   }
@@ -145,6 +146,8 @@ const KEEP = [
   { draft: /時間很緊|tight/i, zh: /緊|趕/, en: /tight|hurry|now/i, name: 'tight' },
   // 使用者指定的交通方式（「照你說的選捷運（分數最高的是公車 939）」）：改寫不能拿掉「照你說的」，否則變成阿幫推薦分數較低的方案（腦袋審查 #2，Pixel 實測）
   { draft: /照[你您您]說的/, zh: /(?:照|依|按)[你您您](?:所)?說|[你您您](?:說要|指定|要的|選的)/, en: /you (?:asked|chose|picked|wanted)|as you (?:asked|said)|requested/i, name: 'userPick' },
+  // 建議跟使用者平常的方式不同：先說為什麼不建議它（2026-12-07 Austin）——改寫不能拿掉
+  { draft: /您平常[^，。]{1,8}，這次|You usually [a-z ]+(?:;|, but)/, zh: /平常|平時|通常|習慣/, en: /usually|normally|regular/i, name: 'habitWhyNot' },
   { draft: /設定與隱私 → 常用地點/, zh: /設定與隱私 → 常用地點/, en: /設定與隱私 → 常用地點/, name: 'settings' }, // 畫面靠這串字放「到常用地點設定」按鈕
 ];
 // 否定詞加在提醒或數字前面（「不用帶傘」「不是末班」「不用打 119」）：草稿沒這樣說就是把意思改反了

@@ -4,9 +4,13 @@
 // 使用：不默默套用推測——某種方式選得夠多時，阿幫在那一輪問一次（「以後要我優先推捷運嗎？」），說「好」才加分；
 //   常叫車另外問原因（有理由才推叫車）：趕時間／常帶東西／不想走路 → 存成「你說過」的預設狀況（不自動套用：會改變建議時問「這次也帶東西嗎？」）；
 //   就是喜歡叫車 → 叫車加分；不一定 → 不加分、不再問。
+// 自己開車（2026-12-07 Austin）：只有在設定說「我有車」（my-car.js）時才記；按開車方案的導航、說「改成開車」算選了。
+// 最常用的方式（habitMode）：同意過的偏好，或選得夠多（≥ 5 次、6 成以上）的那一種——隨請求只送方式代碼，建議不是它時阿幫先說這次為什麼不建議它（core/decide.js habitWhyNot）。
 // 關鍵問題（「你趕時間嗎？」）：同一段起訖同一題 24 小時內只問一次——只存那一題的雜湊與時間（不存地點），最多 50 筆。
 export const HABITS_KEY = 'abang.habits';
-export const HABIT_MODES = ['walk', 'bike', 'bus', 'metro', 'tra', 'thsr', 'intercity', 'ridehail'];
+import { hasCar } from './my-car.js';
+
+export const HABIT_MODES = ['walk', 'bike', 'bus', 'metro', 'tra', 'thsr', 'intercity', 'ridehail', 'drive'];
 export const HABIT_MAX_PICKS = 50; // 最近 50 次
 export const HABIT_HALF_LIFE_DAYS = 60; // 60 天前的一次只算半次
 export const HABIT_KEEP_DAYS = 180; // 180 天前的不再算（只剩 1/8）
@@ -20,7 +24,9 @@ export const HABIT_SAME_MS = 30 * 60e3; // 30 分鐘內同一種方式只算一�
 /** 叫車原因 → 「你說過」的預設狀況 */
 export const RIDE_REASONS = { rush: 'rush', luggage: 'luggage', lessWalk: 'lessWalk' };
 const DAY = 864e5;
-const NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', tra: '台鐵', thsr: '高鐵', intercity: '客運', ridehail: '叫車' };
+const NAME = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', tra: '台鐵', thsr: '高鐵', intercity: '客運', ridehail: '叫車', drive: '自己開車' };
+/** 自己開車只在「我有車」時算（沒車的人不記、不問、不送） */
+const usable = (m) => m !== 'drive' || hasCar();
 export const habitName = (m) => NAME[m] || m;
 /** 「你說過」的預設狀況怎麼稱呼（決策圖、設定頁） */
 export const USUAL_LABEL = { rush: '常趕時間', luggage: '常帶東西', lessWalk: '不想走路' };
@@ -56,7 +62,7 @@ export function setHabitsOn(on) { const s = load(); s.on = !!on; save(s); }
  * @returns {boolean} 有沒有記
  */
 export function noteChoice(role, now = Date.now()) {
-  if (!HABIT_MODES.includes(role)) return false;
+  if (!HABIT_MODES.includes(role) || !usable(role)) return false;
   const s = load();
   if (!s.on) return false;
   if (s.picks.some((p) => p.m === role && now - p.t >= 0 && now - p.t < HABIT_SAME_MS)) return false;
@@ -90,7 +96,7 @@ export function habitShare(now = Date.now()) {
   const s = load();
   if (!s.on) return null;
   const all = shares(live(s, now), now);
-  const out = Object.fromEntries(Object.entries(all).filter(([m]) => s.confirmed[m]));
+  const out = Object.fromEntries(Object.entries(all).filter(([m]) => s.confirmed[m] && usable(m)));
   return Object.keys(out).length ? out : null;
 }
 
@@ -102,7 +108,7 @@ export function habitCandidate(now = Date.now()) {
   const sh = shares(picks, now);
   for (const [m, x] of Object.entries(sh)) {
     const count = picks.filter((p) => p.m === m).length;
-    if (count < HABIT_MIN_PICKS || x < HABIT_ASK_SHARE || s.confirmed[m]) continue;
+    if (count < HABIT_MIN_PICKS || x < HABIT_ASK_SHARE || s.confirmed[m] || !usable(m)) continue;
     if (m === 'ridehail' && s.ride) continue; // 叫車原因答過（任何答案）就不再問
     if (s.declined[m] && now - s.declined[m] < HABIT_DECLINE_DAYS * DAY) continue;
     if (s.asked[m] && now - s.asked[m] < HABIT_REASK_DAYS * DAY) continue;
@@ -111,10 +117,25 @@ export function habitCandidate(now = Date.now()) {
   return null;
 }
 
-/** 問阿幫請求的 userState（只有比例、預設狀況鍵、候選方式與次數；沒有地點） */
+/**
+ * 最常用的方式（userState.habitMode，只有方式代碼）：同意過優先推的方式裡比例最高的；沒有的話，選得夠多（≥ 5 次、佔 6 成以上）的那一種。
+ * 說過「不用」優先推的也算（不加分，但建議不是它時一樣先說為什麼）。關閉記錄、沒有夠多的紀錄回 null。
+ */
+export function habitMode(now = Date.now()) {
+  const s = load();
+  if (!s.on) return null;
+  const picks = live(s, now);
+  const sh = Object.entries(shares(picks, now)).filter(([m]) => usable(m)); // 比例由高到低
+  const conf = sh.find(([m]) => s.confirmed[m]);
+  if (conf) return conf[0];
+  const often = sh.find(([m, x]) => x >= HABIT_ASK_SHARE && picks.filter((p) => p.m === m).length >= HABIT_MIN_PICKS);
+  return often ? often[0] : null;
+}
+
+/** 問阿幫請求的 userState（只有比例、預設狀況鍵、候選方式與次數、最常用的方式；沒有地點） */
 export function habitRequest(now = Date.now()) {
-  const habit = habitShare(now), habitAsk = habitCandidate(now), usual = load().usual;
-  const u = { ...(habit && { habit }), ...(usual.length && { usual }), ...(habitAsk && { habitAsk }) };
+  const habit = habitShare(now), habitAsk = habitCandidate(now), usual = load().usual, mode = habitMode(now);
+  const u = { ...(habit && { habit }), ...(usual.length && { usual }), ...(habitAsk && { habitAsk }), ...(mode && { habitMode: mode }) };
   return Object.keys(u).length ? u : null;
 }
 

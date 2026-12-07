@@ -10,6 +10,7 @@ globalThis.addEventListener = bus.addEventListener.bind(bus);
 globalThis.dispatchEvent = bus.dispatchEvent.bind(bus);
 const H = await import('../public/js/habits.js');
 const { questionHash, questionAskedRecently, markQuestion, QUESTION_MAX } = H;
+const { habitMode } = H;
 const { HABITS_KEY, noteChoice, noteDecision, habitShare, habitCandidate, habitRequest, habitSummary, habitWhy, setHabitsOn, habitsOn, clearHabits, applyStore, markAsked, revokeHabit, revokeUsual, usualStates, HABIT_MAX_PICKS, HABIT_SAME_MS } = H;
 beforeEach(() => mem.clear());
 
@@ -24,7 +25,7 @@ test('記錄只記不用：選再多次，沒說「好」之前不送比例、�
   pick(['metro', 'metro'], T0 + 5 * 3600e3);
   assert.equal(habitShare(T0 + DAY), null, '未確認：不加分');
   assert.deepEqual(habitCandidate(T0 + DAY), { mode: 'metro', count: 5 });
-  assert.deepEqual(habitRequest(T0 + DAY), { habitAsk: { mode: 'metro', count: 5 } });
+  assert.deepEqual(habitRequest(T0 + DAY), { habitAsk: { mode: 'metro', count: 5 }, habitMode: 'metro' }, '最常用的方式：只送方式代碼（建議不是它時先說為什麼）');
 });
 
 test('比例不到 6 成不問（混著搭）', () => {
@@ -66,7 +67,7 @@ test('常叫車：問原因。趕時間／常帶東西／不想走路 → 說過
   assert.match(r.say, /常帶東西/);
   assert.equal(habitShare(T0 + DAY), null, '說了原因：叫車本身不加分');
   assert.equal(habitCandidate(T0 + 200 * DAY), null, '答過就不再問');
-  assert.deepEqual(habitRequest(T0 + DAY), { usual: ['luggage'] });
+  assert.deepEqual(habitRequest(T0 + DAY), { usual: ['luggage'], habitMode: 'ridehail' });
   revokeUsual('luggage');
   assert.deepEqual(usualStates(), []);
 
@@ -179,4 +180,36 @@ test('關鍵問題：同一段起訖同一題 24 小時內不再問；只存雜�
   clearHabits();
   markQuestion(key, T0);
   assert.notEqual(JSON.parse(mem.get(HABITS_KEY)).salt, salt, '清除後換新的鹽');
+});
+
+test('自己開車：只有設定「我有車」才記；最常用的方式只送方式代碼', async () => {
+  const { setHasCar } = await import('../public/js/my-car.js');
+  pick(['drive', 'drive', 'drive', 'drive', 'drive', 'drive']);
+  assert.equal(habitSummary(T0 + DAY).total, 0, '沒說有車：不記開車');
+  assert.equal(habitMode(T0 + DAY), null);
+  setHasCar(true);
+  pick(['drive', 'drive', 'drive', 'drive', 'drive', 'bus']);
+  assert.equal(habitSummary(T0 + DAY).counts.drive, 5);
+  assert.equal(habitMode(T0 + DAY), 'drive', '選夠多（≥ 5 次、6 成以上）＝最常用');
+  assert.deepEqual(habitCandidate(T0 + DAY), { mode: 'drive', count: 5 }, '跟其他方式一樣可以問要不要優先推');
+  assert.equal(habitRequest(T0 + DAY).habitMode, 'drive');
+  setHasCar(false);
+  assert.equal(habitMode(T0 + DAY), null, '關掉「我有車」：開車紀錄不算');
+  assert.equal(habitCandidate(T0 + DAY), null);
+});
+
+test('最常用的方式：同意過的優先；不到門檻、混著選、記錄關掉都不送', () => {
+  pick(['bus', 'metro', 'bus', 'metro', 'bus', 'metro']);
+  assert.equal(habitMode(T0 + DAY), null, '各 5 成：沒有最常用的');
+  applyStore('habit:yes:metro', T0 + DAY);
+  assert.equal(habitMode(T0 + DAY), 'metro', '同意過優先推的就是最常用的');
+  mem.clear();
+  pick(['bus', 'bus', 'bus', 'bus']);
+  assert.equal(habitMode(T0 + DAY), null, '不到 5 次');
+  pick(['bus'], T0 + 5 * 3600e3);
+  assert.equal(habitMode(T0 + DAY), 'bus');
+  applyStore('habit:no:bus', T0 + DAY);
+  assert.equal(habitMode(T0 + DAY), 'bus', '說不用優先推：不加分，但還是最常用（建議不是它時一樣說為什麼）');
+  setHabitsOn(false);
+  assert.equal(habitMode(T0 + DAY), null, '記錄關掉：不送');
 });

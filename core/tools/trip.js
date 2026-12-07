@@ -9,7 +9,7 @@ import { STATES } from '../decide.js';
 const hhmm = z.string().trim().regex(HHMM_RE, '時間格式需為 HH:mm（00:00～23:59）');
 
 const MODES = ['walk', 'bike', 'bus', 'metro', 'thsr', 'tra', 'intercity', 'ridehail', 'drive', 'scooter'];
-const MODE_LABEL = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車' };
+const MODE_LABEL = { walk: '步行', bike: 'YouBike', bus: '公車', metro: '捷運', thsr: '高鐵', tra: '台鐵', intercity: '客運', ridehail: '叫車', drive: '自己開車', scooter: '騎機車' };
 
 /** 常選比例（個人化，ADR-0010 2026-11-21）：鍵限定交通方式、值 0～1、總和 ≤ 1（容許四捨五入 0.01）。網頁 agent 由程式從手機帶入，不交給模型 */
 export const HabitSchema = z.partialRecord(z.enum(MODES), z.number().min(0).max(1))
@@ -79,6 +79,7 @@ export const planTripTool = defineTool({
       car: z.boolean().optional().describe('使用者在手機設定「我有車」（由程式帶，模型不要填）：行程比較加入自己開車'),
       scooter: z.boolean().optional().describe('使用者在手機設定「我有機車」（由程式帶，模型不要填）：行程比較加入騎機車'),
       habit: HabitSchema.optional().describe('使用者同意過的常選交通方式比例（裝置記的、使用者按過「好」，例 {"metro":0.6}）：沒指定方式、沒說狀況時最多加 8 分；不知道就不要帶'),
+      habitMode: z.enum(MODES).optional().describe('使用者最常用的交通方式（裝置記的，由程式帶，模型不要填）：建議不是它時，理由先說這次為什麼不建議它（ranking.whyNot）'),
     }).optional(),
   },
   speak: (d) => {
