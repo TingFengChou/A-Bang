@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppFunctions（M16-03）：Android 16（API 36）以上才有系統的 AppFunctionService；較舊的版本不啟用、不註冊 -->
+    <bool name="abang_app_functions">false</bool>
+</resources>

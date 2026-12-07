@@ -22,9 +22,33 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *   所以由這裡告訴網頁；手機切換深淺色時送 appearance 事件。JS 端：public/js/theme.js
  * - setTodayWidget（2026-11-28）：首頁「今天」卡算好的幾句存給主畫面小工具「阿幫・今天」（AbangTodayWidget），只在打開 App 時更新。
  *   JS 端：public/js/today-widget.js
+ * - takeIntent／intent 事件（M16-03，ADR-0021）：Android AppFunctions（BaseAbangAppFunctionService）交給 App 的事，
+ *   拿了就清掉（AbangIntentInbox）。與 iOS 同名同格式。JS 端：public/js/app-intents.js
  */
 @CapacitorPlugin(name = "AbangSystem")
 public class AbangSystemPlugin extends Plugin {
+    @Override
+    public void load() {
+        AbangIntentInbox.onPosted = () -> notifyListeners("intent", new JSObject());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (intent != null && AbangIntentInbox.ACTION_OPEN.equals(intent.getAction())) notifyListeners("intent", new JSObject());
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        AbangIntentInbox.onPosted = null;
+        super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void takeIntent(PluginCall call) {
+        call.resolve(AbangIntentInbox.take(getContext()));
+    }
+
     private static boolean isDark(android.content.res.Configuration c) {
         return (c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }

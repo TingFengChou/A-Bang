@@ -1,4 +1,5 @@
-// Siri、捷徑、Spotlight 交給 App 的事（M16-02，ADR-0021 第 1 階段；原生端 ios/App/App/AbangIntents.swift）：
+// 系統交給 App 的事：iOS 的 Siri、捷徑、Spotlight（M16-02，ADR-0021 第 1 階段；原生端 ios/App/App/AbangIntents.swift）、
+// Android 的 AppFunctions（M16-03，第 2 階段；原生端 android/app/src/main/java/tw/abang/app/BaseAbangAppFunctionService.kt）：
 // 問阿幫（帶問題）、查詐騙（帶可疑訊息到防詐）、打開某一頁。App 啟動、回到前景、收到 intent 事件時向 AbangSystem.takeIntent 拿一次。
 // 只接受固定幾種、長度有限、沒有控制字元的內容；頁面只能是下面列的。資料照 App 原本的流程查。
 
@@ -19,12 +20,12 @@ export function intentHash(it) {
 }
 
 /**
- * 開始接捷徑（只有 iOS App 有 takeIntent；其他平台什麼都不做）。
+ * 開始接捷徑與 AppFunctions（只有 iOS、Android App 有 takeIntent；網頁什麼都不做）。
  * @returns {Promise<string|null>} 第一次拿到時開的頁面（測試用）
  */
 export async function startAppIntents({ c = globalThis.Capacitor, go = (h) => { location.hash = h; }, doc = globalThis.document } = {}) {
   let ok;
-  try { ok = c?.isNativePlatform?.() && c.getPlatform?.() === 'ios' && (c.isPluginAvailable ? c.isPluginAvailable('AbangSystem') : true) && typeof c.nativePromise === 'function'; } catch { ok = false; }
+  try { ok = c?.isNativePlatform?.() && ['ios', 'android'].includes(c.getPlatform?.()) && (c.isPluginAvailable ? c.isPluginAvailable('AbangSystem') : true) && typeof c.nativePromise === 'function'; } catch { ok = false; }
   if (!ok) return null;
   const take = async () => {
     let it;

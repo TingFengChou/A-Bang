@@ -11,6 +11,17 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 M16-03 Android AppFunctions：系統 AI 叫得到阿幫
+- 做了：產品負責人 2026-12-07 同意加 Kotlin＋KSP 與 `androidx.appfunctions` 1.0.0。查 AAR 才發現 1.0.0（連 alpha13 以後）都要求 compileSdk 37、AGP 9.1 以上，所以 Android 專案一起升級：AGP 8.13 → 9.1.1（內建 Kotlin 2.3.21）、Gradle 8.14.3 → 9.3.1、KSP 2.3.15、compileSdk 36 → 37（targetSdk 仍 36）；AGP 9 不再支援 `proguard-android.txt`，改 `proguard-android-optimize.txt`（minify 沒開，行為不變）。Capacitor 8.6 的外掛照常建置。
+  - `BaseAbangAppFunctionService.kt`：五個 AppFunction 對應 iOS 捷徑——`askAbang`、`checkScam`、`openAbangPage`（`enumValues` 限定五頁）、`govServiceInfo`、`findOpenClinic`。只把事情放進收件匣（`AbangIntentInbox.java`，與 iOS 同樣只存一筆、10 分鐘、拿過不再做），回傳打開阿幫的 PendingIntent（明確指定 MainActivity、`FLAG_IMMUTABLE`）；不打 API、不回工具結果。空白內容回 `AppFunctionInvalidArgumentException`，不寫收件匣。
+  - `AbangSystem.takeIntent`／`intent` 事件（與 iOS 同名同格式），`public/js/app-intents.js` 改成 iOS、Android 都接。服務只在 Android 16 以上啟用（`values-v36/bools.xml`）；App 程式不引用服務類別，較舊的版本不會載入它（沒有舊版實機，未實測）。
+  - Pixel 11 Pro XL（Android 17／API 37）實測：`adb shell cmd app_function list-app-functions --package tw.abang.app` 列出五個功能與說明；`execute-app-function … --pending-intent-path property/androidAppfunctionsReturnValue` 模擬 AI 打開回傳的 PendingIntent——App 關著時「查詐騙」冷啟動到防詐頁並直接檢查、App 在前景時「打開頁面 weather」換到天氣頁、App 在背景時「辦事要帶什麼：換身分證」回到前景並查到國民身分證換發；不存在的頁面由系統依 `enumValues` 擋下、空白問題回錯誤。
+- 測試：npm test 1786 全過（台灣時間、UTC；`test/app-intents.test.js` 新增 Android 一項並擴充一項）；npm run lint 乾淨；e2e 171 項：170 過、1 項「健康與運動：隱私」請求順序不穩（第一個 youbike 請求的時機），單獨重跑三次都過；「阿幫會看」三項原本因假 Android 外掛多記 `takeIntent` 而失敗，已修；`npm run smoke:android` 全過；`./gradlew assembleDebug` 過
+- 文件：ADR-0021（第 2 階段補充）、PLAN.md（M16-03 ✅、M16-03b）、DEPLOY.md（AGP 9.1、compileSdk 37）、CLAUDE.md、PROGRESS.md
+- App Functions 結合：Android 的 AppFunctions 與 iOS 的 App Intents 現在是同一套「交給 App」的五個動作；Gemini 實際呼叫要等 Connected Apps Platform 預覽（M16-03b）
+- 下一個：M16-03b（Austin 申請 Connected Apps Platform 預覽）；H6 實機驗收（Austin）
+- 卡住：Gemini 呼叫要 Austin 申請預覽
+
 ## 2026-12-05 系統架構圖（以 MCP 為核心）與隱私說明更正
 - 做了：新增 `docs/media/architecture.svg`：四種使用端、出口層、Agent 層、MCP Tool Registry、服務層、資料源，標出 Edge AI 的分工。README「架構」與 `docs/ARCHITECTURE.md` §2 換掉舊的 ASCII 圖（舊圖還寫 8 個 tools）。請一個沒參與修改的 agent 逐條對程式碼審查技術說法，照審查修正：
   - 「伺服器不呼叫任何 AI 模型」改成「不呼叫語言模型」：伺服器仍跑規則與小型嵌入分類器。

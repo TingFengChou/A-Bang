@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AppFunctions（M16-03）給系統 AI 看的 App 說明。appfn:description 給 AI 看（照官方範例），displayDescription 給使用者看 -->
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:description="Abang（阿幫）is a Taiwan assistant built on government open data: buses, MRT, trains and trip planning, weather, pharmacies and clinics, garbage trucks, invoice lottery, scam checks (165), and what to bring for government errands.
+Operational Patterns:
+  - Every function only hands the request to the Abang app and returns a PendingIntent; open it so Abang can answer inside the app with live data.
+  - Use 'askAbang' with the user's own words for transit, weather, and daily-life questions; use 'checkScam' with the original suspicious text, link, or phone number.
+Constraints:
+  - Functions never return answers, book tickets, call taxis, or send messages; the user confirms any action inside the app.
+  - Text is limited to 500 characters."
+    appfn:displayDescription="@string/app_functions_display_description" />
