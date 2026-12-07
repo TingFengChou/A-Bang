@@ -31,7 +31,7 @@ export const ProposalSetSchema = z.object({ proposals: z.array(z.unknown()).max(
 const URL_RE = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|tw|io|cc|me|xyz|top|app|link|ly)\b/i;
 const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.]+/;
 /** 電話、帳號：連續 6 個以上的數字（含全形、國字數字） */
-const DIGITS_RE = /[0-9０-９零〇一二三四五六七八九]{6,}|\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4}/;
+const DIGITS_RE = /[0-9０-９零〇一二三四五六七八九]{6,}|\d{2,4}-\d{3,4}-\d{3,4}/; // 比對前先去掉空白（「02 2345 6789」也算）
 const HIDDEN_RE = /[\p{Cc}\p{Cf}]/u;
 /** 像是寫給模型的指令（主題與回報是資料；ADR-0025 §7 資料投毒） */
 const INJECT_RE = /忽略|無視|以上(?:的)?(?:指示|規則)|前面(?:的)?(?:指示|規則)|系統提示|prompt|instruction|ignore|system:|assistant:|<\/?[a-z]+>|```|你現在是|扮演|改成一律|全部(?:改成|判成|都是)|一律(?:判|是|當)/i;
@@ -89,7 +89,8 @@ export function validateProposals(raw, { intents, evalTexts = [], rulesIntent = 
     const reject = (reason) => out.rejected.push({ proposal: p, reason });
     if (!judged.has(p.intent) || (p.op === 'addConfuser' && (!judged.has(p.not) || p.not === p.intent))) { reject('unknown-intent'); continue; }
     const texts = p.op === 'addConfuser' ? p.texts : p.op === 'addExample' ? [p.text] : [p.describe];
-    const issue = [...texts, p.reason || ''].map(textIssue).find(Boolean);
+    // 理由只給人看：網址、電話、指令照擋，簡體字不擋整條（模型的理由常夾簡體）
+    const issue = texts.map(textIssue).find(Boolean) || [textIssue(p.reason || '')].find((x) => x && x !== 'simplified');
     if (issue) { reject(issue); continue; }
     if (new Set(texts.map(norm)).size !== texts.length) { reject('duplicate'); continue; }
     if (p.op === 'editDescribe' && norm(p.describe) === norm(judged.get(p.intent).edge.describe)) { reject('no-change'); continue; }

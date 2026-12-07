@@ -19,6 +19,14 @@ test('產生的檔案跟 registry 同步（改了 core/intents/ 或出題規則�
   assert.deepEqual(EDGE_PACK, pack);
 });
 
+// 內建版的版本號與內容綁在一起：改了指示或意圖清單（雜湊變了）就要改 core/intents/edge-pack.js 的 EDGE_PACK_VERSION，再更新這裡
+// （同一個版本號兩種內容，HY-06 的防降級、回滾會把不同的指示當成同一版）
+const VERSION_HASH = { '2026.12.07-0': 'sha256-cc8bb1f1ce18e269c1facff9ce96fca5423805015385ee526b61128bc4e178a6' };
+test('內建版改了內容就要改版本號', () => {
+  const pack = buildEdgePack();
+  assert.equal(VERSION_HASH[pack.version], pack.source.hash, `edge pack 內容變了：改 EDGE_PACK_VERSION（現在 ${pack.version}），並在 VERSION_HASH 加新版本的雜湊`);
+});
+
 test('指示沒有超過預算（HY-01 實測前的暫定值）', () => {
   const pack = buildEdgePack();
   assert.deepEqual(overBudget(pack), []);

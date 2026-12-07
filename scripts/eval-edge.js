@@ -117,13 +117,15 @@ async function compare() {
   if (argv.includes('--scenarios')) {
     const sc = JSON.parse(await readFile(new URL('../test/scenarios/life.json', import.meta.url), 'utf8'));
     const turns = (sc.scenarios || sc).flatMap((s) => s.turns.map((t, j) => ({ text: t.say, history: s.turns.slice(Math.max(0, j - 2), j).map((x) => x.say) }))).filter((t) => t.text);
-    let same = 0; const diff = [];
+    let same = 0, both = 0; const diff = [];
     for (const t of turns) {
       const a = await judgeRetry(t.text, t.history, base, 'base'), b = await judgeRetry(t.text, t.history, cand, 'cand');
-      if (a?.j?.intent === b?.j?.intent) same++; else diff.push({ text: t.text, base: a?.j?.intent ?? null, cand: b?.j?.intent ?? null });
+      if (!a?.j || !b?.j) continue; // 有一份失敗就不算（兩份都失敗不是「一致」）
+      both++;
+      if (a.j.intent === b.j.intent) same++; else diff.push({ text: t.text, base: a.j.intent, cand: b.j.intent });
     }
-    scen = { n: turns.length, agree: same / turns.length, diff };
-    console.log(`情境集 ${turns.length} 句：兩份指示判斷一致 ${f(scen.agree)}`);
+    scen = { n: turns.length, compared: both, agree: both ? same / both : null, diff };
+    console.log(`情境集 ${turns.length} 句（兩份都有回答 ${both} 句）：判斷一致 ${scen.agree == null ? '—' : f(scen.agree)}`);
   }
   const out = {
     engine: st.engine, date: new Date().toISOString().slice(0, 10), n: items.length, identical: base === cand,
