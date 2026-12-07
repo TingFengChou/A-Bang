@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  不備份、不搬資料（F9，2026-12-07 Austin 決定關掉備份）。
+  WebView 的 localStorage 有常用地點座標、發票號碼；Android 12 以上 allowBackup="false"
+  只關雲端備份，換手機時的裝置對裝置轉移另外由這份規則排除。
+  代價：換手機要重新設定常用地點與設定。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>
