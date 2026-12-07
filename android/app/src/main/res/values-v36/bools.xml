@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppFunctions（M16-03）：Android 16 以上啟用，系統 AI 叫得到阿幫 -->
+    <bool name="abang_app_functions">true</bool>
+</resources>

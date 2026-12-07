@@ -1,4 +1,6 @@
 apply plugin: 'com.android.application'
+// AppFunctions（M16-03）：產生 AppFunctionService 與功能說明（assets 的 XML）。AGP 9 內建 Kotlin，不另套 kotlin-android
+apply plugin: 'com.google.devtools.ksp'
 
 android {
     namespace = "tw.abang.app"
@@ -33,7 +35,7 @@ android {
         release {
             if (releaseKeystore) signingConfig signingConfigs.release
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' // AGP 9 不再支援 proguard-android.txt；minify 沒開，行為不變
         }
     }
 }
@@ -57,6 +59,9 @@ dependencies {
     implementation "com.google.mlkit:barcode-scanning:17.3.0"
     // 健康與運動（ADR-0018）：Health Connect（只讀步數與運動時間；產品負責人同意加這個依賴）
     implementation "androidx.health.connect:connect-client:1.1.0"
+    // 系統叫得到阿幫（M16-03，ADR-0021）：Android AppFunctions（Android 16 以上才註冊；產品負責人 2026-12-07 同意加 Kotlin＋KSP 與這個依賴）
+    implementation "androidx.appfunctions:appfunctions:1.0.0"
+    ksp "androidx.appfunctions:appfunctions-compiler:1.0.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

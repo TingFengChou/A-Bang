@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- ML Kit GenAI、Health Connect 需要 API 26；App 仍支援 24，外掛在 26 以下直接回不可用（AbangEdgeAIPlugin.osOk、AbangHealthPlugin.unavailableReason） -->
@@ -76,6 +77,28 @@
         <service android:name=".AbangWatchService" android:exported="false" android:foregroundServiceType="dataSync" />
         <!-- 下車提醒常駐服務：App 關著也每 20 秒問阿幫伺服器我這台還要多久到下車站，通知列常駐、快到時響鈴（AbangAlightService） -->
         <service android:name=".AbangAlightService" android:exported="false" android:foregroundServiceType="dataSync" />
+
+        <!-- 系統 AI 叫得到阿幫（M16-03，ADR-0021）：KSP 由 BaseAbangAppFunctionService 產生這個服務與 assets/abang_app_functions.xml。
+             只有系統（持有 BIND_APP_FUNCTION_SERVICE）能連；Android 16 以上才啟用（values-v36/bools.xml），較舊的版本不註冊 -->
+        <service
+            android:name="tw.abang.app.AbangAppFunctionService"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            android:enabled="@bool/abang_app_functions"
+            android:exported="true"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="abang_app_functions.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/app_metadata" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

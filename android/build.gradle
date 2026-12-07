@@ -1,13 +1,18 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
 buildscript {
-    
+    ext.kotlin_version = '2.3.21'
+    ext.ksp_version = '2.3.15'
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.0'
+        // AppFunctions（M16-03，ADR-0021）：androidx.appfunctions 1.0.0 要求 AGP 9.1 以上、compileSdk 37。
+        // AGP 9 內建 Kotlin（不另套 kotlin-android）；Kotlin 與 KSP 版本在這裡統一，Capacitor 外掛共用同一份
+        classpath 'com.android.tools.build:gradle:9.1.1'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+        classpath "com.google.devtools.ksp:symbol-processing-gradle-plugin:$ksp_version"
         classpath 'com.google.gms:google-services:4.4.4'
 
         // NOTE: Do not place your application dependencies here; they belong

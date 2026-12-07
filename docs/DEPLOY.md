@@ -48,7 +48,7 @@
 | 4. 確認 `https://<網址>/healthz` | 任何電腦 | 應回 `"mode":"live","agent":"nomodel"` |
 | 5. 打包並安裝 App（第 3 節） | 原本的開發 Mac | 只要帶回第 4 步的網址 |
 
-另一台電腦如果也要打包 App：Node.js ≥ 20、`npm ci`；Android 要 Android Studio（附 JDK 與 SDK，跑 gradlew 前設 `JAVA_HOME`、`ANDROID_HOME`）；iPhone 只能在 Mac 上用 Xcode 建置。正式版簽章金鑰檔在哪台產生，就要從那台備份（之後每次更新都要用同一個金鑰檔）。
+另一台電腦如果也要打包 App：Node.js ≥ 20、`npm ci`；Android 要 Android Studio（附 JDK 21 與 SDK，跑 gradlew 前設 `JAVA_HOME`、`ANDROID_HOME`；2026-12-07 起是 AGP 9.1、Gradle 9.3、compileSdk 37，Android Studio 要支援 AGP 9.1 的版本，SDK Platform 37 第一次建置時會自動下載）；iPhone 只能在 Mac 上用 Xcode 建置。正式版簽章金鑰檔在哪台產生，就要從那台備份（之後每次更新都要用同一個金鑰檔）。
 
 ## 2. Google Cloud Run（建議）
 

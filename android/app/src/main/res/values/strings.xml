@@ -11,4 +11,6 @@
     <!-- 主畫面小工具 -->
     <string name="widget_today_name">阿幫・今天</string>
     <string name="widget_today_desc">今天要帶傘嗎、怎麼去公司：上次打開阿幫時的建議，點一下看最新的</string>
+    <!-- AppFunctions（M16-03）：系統 AI 的設定畫面給使用者看的說明 -->
+    <string name="app_functions_display_description">讓手機的 AI 助理把問題、可疑訊息或要開的頁面交給阿幫；阿幫打開後照原本的流程查，任何動作都由您在 App 裡確認。</string>
 </resources>
