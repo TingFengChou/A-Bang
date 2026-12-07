@@ -61,8 +61,10 @@ export function classifyVector(v, params) {
   const mx = Math.max(...sims.map((x) => x[1]));
   const e = sims.map(([k, s]) => [k, Math.exp((s - mx) / params.tau)]);
   const total = e.reduce((a, [, x]) => a + x, 0);
-  const [intent, p] = e.map(([k, x]) => [k, x / total]).sort((a, b) => b[1] - a[1])[0];
-  return { intent, confidence: p, states: Object.keys(params.states).filter((k) => sig(dot(params.states[k].w, v) + params.states[k].b) > 0.5) };
+  const ranked = e.map(([k, x]) => [k, x / total]).sort((a, b) => b[1] - a[1]);
+  const [intent, p] = ranked[0];
+  // top：前三名（分流訊號用，ADR-0025「像是範圍內」看前兩名；core/agent/escalate.js）
+  return { intent, confidence: p, top: ranked.slice(0, 3).map(([k, c]) => ({ intent: k, confidence: c })), states: Object.keys(params.states).filter((k) => sig(dot(params.states[k].w, v) + params.states[k].b) > 0.5) };
 }
 
 /** 存檔用：數字取 6 位小數（約 10 萬字元；判斷結果與未取整相同，測試比對） */

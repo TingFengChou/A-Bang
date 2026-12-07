@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { runDemo } from '../core/agent/run.js';
+import { runDemo, escalationFor, validateRequest } from '../core/agent/run.js';
 import { createServices } from '../core/index.js';
 import { createJudge } from '../core/agent/judge.js';
 import { check } from '../scripts/eval/scenario-check.js';
@@ -25,6 +25,16 @@ async function turn(svc, messages, located = true, now = Date.now(), saved = und
   return es;
 }
 
+/**
+ * 分流訊號（ADR-0025，HY-08）：這一句該不該提議交給伺服器大模型。手機判斷（device）與 A 的前幾名（embed）照情境模擬（CI 不下載嵌入模型）；
+ * 有模型、額度還有；請求與 runDemo 同一套驗證（pendingAsk 接不回 → U3）。
+ */
+async function escalateOf(t, messages, now, saved, pendingAsk) {
+  const embed = t.embed ? async () => ({ intent: t.embed[0][0], confidence: t.embed[0][1], top: t.embed.map(([intent, confidence]) => ({ intent, confidence })), states: [] }) : null;
+  const req = validateRequest({ messages, ...(saved && { savedPlaces: saved }), ...(pendingAsk && { pendingAsk }), ...(t.device && { deviceJudge: { intent: t.device, states: [], engine: 'gemini-nano' } }) });
+  return escalationFor(createJudge({ ...(embed && { embed }) }), req, { now, model: true, budgetLeft: 5 });
+}
+
 for (const sc of sets.flatMap((st) => st.scenarios.map((x) => ({ ...x, here: x.here || st.here })))) {
   test(`${sc.id} ${sc.title}`, { todo: sc.todo || sc.known || false }, async () => { // known：跟其他決定衝突、等產品負責人決定（期望不改）
     const svc = createServices({ forceMock: true, ...(sc.demo && { demo: sc.demo }) });
@@ -33,6 +43,11 @@ for (const sc of sets.flatMap((st) => st.scenarios.map((x) => ({ ...x, here: x.h
     for (const [i, t] of sc.turns.entries()) {
       messages.push({ role: 'user', content: t.say });
       const es = await turn(svc, messages, sc.location !== false, atTW(sc.at), sc.saved, sc.profile, sc.here || set.here, pendingAsk); // profile：情境指定的 agent（例 antifraud），沒指定是生活
+      if (t.expect && 'escalate' in t.expect) {
+        const e = await escalateOf(t, messages, atTW(sc.at), sc.saved, pendingAsk);
+        assert.equal(e.offer, t.expect.escalate, `第 ${i + 1} 輪「${t.say}」分流：${e.reason}`);
+        if (t.expect.escalateReason) assert.equal(e.reason, t.expect.escalateReason, `第 ${i + 1} 輪「${t.say}」分流理由`);
+      }
       const ask = es.find((e) => e.type === 'ask');
       pendingAsk = ask?.pending ? { id: ask.id, ...ask.pending } : undefined;
       const bad = check(es, t.expect);

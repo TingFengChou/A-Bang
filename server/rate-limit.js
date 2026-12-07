@@ -9,7 +9,7 @@ export function createRateLimiter({ limit, windowMs = 60_000, maxKeys = MAX_KEYS
   let lastSweep = clock();
   const sweepEvery = Math.min(windowMs, 60_000); // 每日限流的視窗是 24 小時：原本一天才清一次
 
-  return function check(key) {
+  function check(key) {
     const now = clock();
     if (now - lastSweep > sweepEvery) { // 定期清掉過期的 key，避免記憶體成長
       for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
@@ -29,7 +29,13 @@ export function createRateLimiter({ limit, windowMs = 60_000, maxKeys = MAX_KEYS
       remaining: Math.max(0, limit - h.count),
       retryAfterSec: Math.ceil((h.resetAt - now) / 1000),
     };
+  }
+  /** 還剩幾次（不計一次）：要先知道額度夠不夠才決定做不做時用（例：要不要提議交給伺服器 AI，ADR-0025） */
+  check.peek = (key) => {
+    const h = hits.get(key);
+    return !h || h.resetAt <= clock() ? limit : Math.max(0, limit - h.count);
   };
+  return check;
 }
 
 /**

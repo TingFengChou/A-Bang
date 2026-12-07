@@ -52,7 +52,8 @@
   "clientTools": ["device_location"],           // 客戶端支援的裝置端工具（ADR-0008）
   "clientToolResults": [{ "id": "c1", "ok": true, "result": { "lat": 25.04, "lon": 121.51 } }], // 選填
   "context": "使用者在卡片上選了『從西門站出發』",    // 選填，來自 host.setContext()
-  "clientCaps": { "edgeWrite": true, "engine": "gemini-nano" }, // 選填：手機自己寫回答（§3.5、ADR-0017）
+  "clientCaps": { "edgeWrite": true, "engine": "gemini-nano", "escalate": true }, // 選填：手機自己寫回答（§3.5、ADR-0017）；escalate＝看得懂「交給伺服器 AI」的同意按鈕（§3.7）
+  "escalate": { "consent": true, "mode": "ask", "reason": "U1", "scope": "thread" }, // 選填：使用者同意交給伺服器大模型（§3.7、ADR-0025）
   "deviceActions": { "can": ["addCalendar", "share"], "trip": true }, // 選填：這個客戶端做得到的裝置動作、畫面上有沒有行程卡片（ADR-0021）
   "deviceJudge": { "intent": "bus_route", "states": [], "engine": "gemini-nano", "ask": { "slot": "route", "question": "您在等哪一路公車？", "options": ["307", "附近公車"] } } // 選填：手機判斷（ADR-0014）；ask＝手機上的 AI 提議的一題（§5.3.1、ADR-0020）
 }
@@ -64,14 +65,14 @@
 
 | type | 欄位 | 畫面（UX.md） |
 |---|---|---|
-| `status` | `mode: 'claude'\|'local'\|'demo'\|'rules'\|'edge'`, `model?`, `profile`, `lang?: 'en'\|'zh'` | 頂部標示模式（並說明對話送到哪裡）；`lang`＝這一輪用哪種語言回答（S12g，前端卡片與討論串照這個） |
+| `status` | `mode: 'claude'\|'local'\|'demo'\|'rules'\|'edge'`, `model?`, `profile`, `lang?: 'en'\|'zh'`, `escalate?: { reason }` | 頂部標示模式（並說明對話送到哪裡）；`lang`＝這一輪用哪種語言回答（S12g，前端卡片與討論串照這個）；`escalate`＝這一輪經同意交給伺服器大模型（§3.7） |
 | `agent_note` | `text`（≤ 30 字，可含 `@角色`） | 討論串中阿幫的一句話 |
 | `tool_start` | `id`, `name`, `title`, `role`（公車、YouBike…）, `server`（`abang`、`tdx-official`…）, `pack`, `tier`, `input` | 被點名的小幫手出現「輸入中…」 |
 | `tool_result` | `id`, `ok`, `speak`, `card?`, `data?`, `metrics: { calls, cacheHits, cacheHit, scanned, ms }`（即 `callTool` 的 `metrics`）, `error?`, `impact?: { tone: 'bad'\|'good'\|'neutral', text }` | 小幫手說出 `speak`；`impact` 是這筆資料對決策的影響（`core/agent/impact.js`，不經模型）；決策圖的資料膠囊 |
 | `data_note` | `parent`（那次工具呼叫的 id）, `role`（天氣、空品、路況）, `source`, `text`, `impact: { tone, text }`, `effect`（`none`／`score`／狀態 key）, `available`, `mode: 'demo'\|'live'` | 工具內部用到的一項資料＋對這次判斷的影響（目前是 `plan_trip` 查的天氣、空品、國道路況；`core/services/trip-considered.js` 產生，不經模型）。以工具發言樣式排在 `parent` 的發言前面；`mode: 'demo'` 標「示範資料」；同一輪已點名該角色的工具（看 `tool_start`；工具平行，結果可能比 data_note 晚到；示範模式另外查過）時客戶端不重複顯示（2026-11-21） |
 | `discussion_end` | `tools`, `servers` | 討論收合成一行摘要 |
 | `decision` | `states: [{ key, source: 'auto'\|'user'\|'picked'\|'usual', from?, detail? }]`, `arriveBy?`, `best`, `options`, `ranked`, `excluded`, `weights`, `reason`, `habit?`, `habitOn?`, `considered`（同 `plan_trip.considered`）, `single?: { text, textEn, suggest: [{ label, ask }] }` | 決策圖動畫；前端可用同一引擎即時重算；`considered`＝「資料」欄每個來源一個節點；`single`＝只有一種方式時的說明與「接下來可以」的建議 |
-| `ask` | `id`, `question`, `key?`（同一題的鍵，客戶端 24 小時內不重問）, `options: [{ label, kind: 'state'\|'reply'\|'store'\|'dismiss'\|'action', state?\|say?\|value?\|action?, guess? }]`, `why?`, `about?`, `pending?: { slot, state?, intent? }`, `askSource: 'device'\|'rule'` | 阿幫問您（ADR-0016）：一輪最多一個；題目由手機上的 AI 提議、程式驗證後採用（`device`，ADR-0020），否則由程式產生（`rule`）。state＝加狀態即時重算（`say` 給不能重算的客戶端）、reply＝送出 `say`（完整的一句）、store＝存手機偏好（`value`）、action＝手機做事（`openLink`／`watchArrival`／`remind`，L2 先確認；`navigate`＝App 內的頁面 `#/…`、`focusInput`＝游標放到輸入框；`addCalendar`／`share`＝用畫面上最近的行程卡片開系統畫面，事件不帶內容，ADR-0021）、dismiss＝不改。直接打字回答時前端先比對按鈕文字，對不上就把 `pending` 當 `pendingAsk` 帶回，`validateRequest` 用 `resolvePending` 把短答改寫成完整的一句 |
+| `ask` | `id`, `question`, `key?`（同一題的鍵，客戶端 24 小時內不重問）, `options: [{ label, kind: 'state'\|'reply'\|'store'\|'dismiss'\|'action'\|'escalate', state?\|say?\|value?\|action?\|scope?＋reason?, guess? }]`, `why?`, `about?`, `pending?: { slot, state?, intent? }`, `askSource: 'device'\|'rule'` | 阿幫問您（ADR-0016）：一輪最多一個；題目由手機上的 AI 提議、程式驗證後採用（`device`，ADR-0020），否則由程式產生（`rule`）。state＝加狀態即時重算（`say` 給不能重算的客戶端）、reply＝送出 `say`（完整的一句）、store＝存手機偏好（`value`）、action＝手機做事（`openLink`／`watchArrival`／`remind`，L2 先確認；`navigate`＝App 內的頁面 `#/…`、`focusInput`＝游標放到輸入框；`addCalendar`／`share`＝用畫面上最近的行程卡片開系統畫面，事件不帶內容，ADR-0021）、dismiss＝不改、escalate＝同意交給伺服器大模型（§3.7，打字只認整個選項）。直接打字回答時前端先比對按鈕文字，對不上就把 `pending` 當 `pendingAsk` 帶回，`validateRequest` 用 `resolvePending` 把短答改寫成完整的一句 |
 | `aside` | `parent`（那次到站工具呼叫的 id）, `kind: 'drama'`, `text`, `waitMin`, `mode`, `data: { id, title, ep, freeEpisodes, appLink, store }`, `labels: { watch, dismiss, note }` | 卡片下方的小提示（不進回答文字）：目前只有等車推短劇（ADR-0019，§5.4）；一輪最多一個；連結在事件建立時再檢查一次 |
 | `guardrail` | `tier`, `rule` | 套用的護欄（L2 以上） |
 | `client_tool_call` | `id`, `name`, `input` | 請客戶端執行裝置端工具（`device_location`、`notify_at`） |
@@ -122,7 +123,7 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 - **手機**：`AbangEdgeAI.write({ draft, prompt, lang, instructions })` 改寫成約 80 字內的一兩句（指示 `WRITE_INSTRUCTIONS`）；JS 等 2.5 秒。回來後由程式護欄 `checkRewrite`（`core/edge-write.js`，經 `/core/edge-write.js` 給前端）檢查（細節見 ADR-0017 第 4 點）：數字＋單位要在草稿或事實清單出現過同樣的組合、其他方案的數字只能用在提到它的那一句、關鍵數字不能少且順序一樣、國字英文數量與時段不能多、不能說已經叫車訂票預約設提醒付款（ADR-0011）、L2 輸出護欄直接重用 `core/output-guards.js`、重要提醒要留也不能被否定、名稱（引號裡與以站路線出口結尾的）要在資料裡、網址網域 markdown、語言與長度。不過、逾時、上一題還在寫（busy）、失敗、草稿太長或數字太多 → 用程式版總結，頁底與回答上方照實說。送回伺服器的前文用程式版總結（規則路徑讀得懂「剛剛那班」），畫面顯示改寫。
 - **畫面**：思考動畫「在手機上寫回答」（`answer_draft` 後、改寫完成前）；回答上方只有一行，把手機判斷與寫回答合在一起照實說：手機判斷被採用且寫好回答 →「手機上的 Gemini Nano 聽懂您的問題，也寫了這次的回答。」；只有寫回答 →「這次的回答由手機上的 Gemini Nano 寫。」；沒通過檢查或逾時 →「手機上的 Gemini Nano 聽懂您的問題；回答用阿幫的固定說法（沒通過檢查／逾時）。」（沒有手機判斷時「這次的回答用阿幫的固定說法（…）。」）；英文同理，iPhone 照實寫 Apple Intelligence（`writeLine`）；頁底模式說明「回答在手機上寫；伺服器只查資料、用程式排序，不經伺服器的 AI 模型。」
 - **網頁版與不支援的手機**：不帶 `clientCaps`，行為完全不變（伺服器的模型或規則寫回答）。
-- **規則聽不懂的開放式問題**：edge 模式一律不退回伺服器模型（產品負責人 2026-11-21），改用「阿幫問您」的 `ask`（`core/agent/ask.js` `unknownAsk`，`about: 'unknown'`）給 4 個查得到的選項（怎麼去台北101、附近公車站、現在天氣、發票對獎；英文另一組），都是 `reply`：按了就把規則聽得懂的完整一句送出；`answer_draft` 只留一句短的（`UNKNOWN_SHORT`），不再列一串例句。道謝、道歉、重來不算聽不懂。
+- **規則聽不懂的開放式問題**：edge 模式不自動退回伺服器模型（產品負責人 2026-11-21；2026-12-07 起經使用者同意可交給伺服器大模型，見 §3.7），改用「阿幫問您」的 `ask`（`core/agent/ask.js` `unknownAsk`，`about: 'unknown'`）給 4 個查得到的選項（怎麼去台北101、附近公車站、現在天氣、發票對獎；英文另一組），都是 `reply`：按了就把規則聽得懂的完整一句送出；`answer_draft` 只留一句短的（`UNKNOWN_SHORT`），不再列一串例句。道謝、道歉、重來不算聽不懂。
 
 ### 3.6 試判斷（「阿幫的腦袋」#/ai，2026-11-22）
 
@@ -132,6 +133,16 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 - 客戶端（`public/js/ai-trial.js` `runTrial`）組四段：手機判斷 → agent 事件（`trial`、工具、`decision`、`ask`、`answer_draft`）→ 手機改寫（`edgeWrite`，沒通過也回被擋的改寫 `candidate` 與原因）→ 動態建議（`trialSuggest`：同 §5.5，手機猜＋`/api/v1/suggest/check` 只送句子，不能用就規則；試判斷不用常用地點）。第 4 段另外用 `askerOf` 標這題是手機上的 AI 決定還是規則保底，手機提議但被擋的題目照列（在手機上就擋／伺服器 `askCheck` 沒採用，含原因，ADR-0020）。
 - 第 5 段「阿幫可以幫您做」由客戶端從同一輪事件推出（`public/js/ai-actions.js`；`summarizeRun` 另外保留 `ask` 動作選項的 `action.name` 與安全情境），伺服器不多送事件、試判斷不執行任何行動。
 - log 只多記 `trial: true`（不記句子）；限流與一般問阿幫相同（一次試判斷約 2 個請求：請定位＋不給定位的重送）。
+
+### 3.7 聽不懂時經同意交給伺服器大模型（ADR-0025 第 1 點，HY-08／HY-09，2026-12-07）
+
+只在 edge 模式（§3.5）、生活 agent、伺服器有設定模型時。**沒有 `escalate.consent: true`，伺服器一律不呼叫模型**（`test/escalate-consent.test.js` 守住呼叫次數 0）。
+
+- **分流訊號**（`core/agent/escalate.js` `escalation()`，純函式）：先看不提議（安全情境、防詐、行動類〔訂票、叫車、加行事曆、分享〕、明確範圍外〔`OUT_OF_SCOPE`、規則的 `noData`：「幫我訂台北車站附近的餐廳」有地名也不提議〕、這一輪提議過〔請求帶了 `escalate`〕、沒有模型、額度用完），再看「聽不懂」——U1 最後意圖 unknown（不含道謝、問能做什麼…）、U2 規則沒十足把握且手機／A／規則沒有兩方一致（或手機與 A 都說 unknown、規則沒抽到槽位卻選了意圖）、U3 問過缺的欄位、回答仍接不回、U4 規則只接得起一部分（剩下 > 24 字，或有接續詞、規則沒拆出第二件且剩下 > 16 字）——與「像是範圍內」（規則有槽位、A 前兩名信心 ≥ 0.5、手機的意圖在 A 前兩名），兩者都符合才提議，回 `{ offer, reason }`。輸入由 `escalationOf`／`escalationFor`（`run.js`）組，提議與同意後的核對同一套。判斷層結果帶 `signals`（規則、手機、A 前三名、規則是否十足把握），不送前端。
+- **提議**：請求帶 `clientCaps.escalate: true`（設定「聽不懂時」＝每次問我，預設）時，這一輪照現行規則回答，另外送 `ask`（`about: 'escalate'`，選項 `kind: 'escalate'` 帶 `scope: 'thread'|'sentence'` 與理由碼 `reason`，加一個 `dismiss`）；文字依模型照實寫送到哪裡（Claude（Anthropic 的 AI）／阿幫伺服器上的 AI 模型，地端多說「可能要十幾秒」），並說會送這句與最近幾則對話。提議時不放 `unknownAsk`；U3 時取代再問一次欄位。網頁版、舊版 App、設定「不要交給」不帶 `clientCaps.escalate`，行為不變。
+- **同意**：按了之後手機重送同一句（前文退回到這一句之前，沿用那一輪的 `deviceJudge`），帶 `escalate: { consent: true, mode: 'ask', reason, scope }`，不帶 `context`、`savedPlaces`；「只送這一句」時 `messages` 只有這一句。設定「直接交給」時每一輪都帶 `escalate: { consent: true, mode: 'auto', scope: 'thread' }`。zod `.strict()`；`mode: 'ask'` 一定要有理由碼。伺服器（`server/agent.js`）用同一組輸入再算一次：`ask` 的理由碼對不上、或已經聽得懂 → 不升級，回答上方說「這題阿幫用內建規則就回答得了」；額度用完 → 說次數用完；`auto` 不符合就照 T1 回答、不說明。
+- **升級那一輪**：`runModel(..., { escalated: { reason, tools, rounds: 3 } })`；請求經 `escalationBody` 只留對話文字（thread 最多 10 則、每則 500 字；sentence 只有這一句）、定位結果（照 `device_location` 流程，需要時再問一次）、不含地點的偏好；手機的情境、常用地點座標、手機判斷、健康資料都不送。工具只給候選意圖（A 前三名、手機、規則、最後的判斷；抽到地名加找地點與行程）用得到的 L1 查資料工具（`escalationTools`），模型叫白名單外的工具（叫車、訂票…）一律不執行；工具迴圈 3 輪；`status` 帶 `escalate: { reason }`，回答上方 `agent_note`「這題交給伺服器的 AI（Claude）再看一次」；回答經 L2 輸出護欄、行程照樣由 `decide.js` 計分。超過 `AGENT_ESCALATE_MS`（預設 20 秒）或模型出錯 → 中止，改回規則版（edge 模式、不再提議），回答上方照實說。log 記 `mode: 'escalate:local'|'escalate:claude'`、`escalate: 理由碼`，不記句子。
+- **同意文案**：照 ADR-0025 寫的版本，**上線前要 Austin／法務確認**（App Store 5.1.2(i)）。
 
 ## 4. 模型模式（✅ M5-05，ADR-0012）
 
@@ -398,12 +409,15 @@ states = unique(auto ∪ user ∪ picked)（同 key 保留先出現的來源）�
 | 每 IP 每分鐘 | `AGENT_RPM` | 10 |
 | 每 IP 每日 | `AGENT_RPD` | 100 |
 | 全站每日模型呼叫 | `AGENT_DAILY_BUDGET` | 5000；超過降級示範模式並以 `agent_note` 提示「今天的 AI 額度用完了」 |
+| 每 IP 每日升級到伺服器大模型（ADR-0025） | `AGENT_ESCALATE_RPD` | 20；只算真的交給模型的（提議不算），與全站每日模型呼叫共用，任一用完就不提議、同意了也照實說用完 |
+| 升級那一輪最多多久 | `AGENT_ESCALATE_MS` | 20000；超過就中止模型、改用規則版回答並照實說 |
+| 升級那一輪的工具迴圈 | `ESCALATE_ROUNDS`（程式常數） | 3；工具只給候選的 L1 查資料工具（§3.7） |
 | 一輪最多多久 | `AGENT_TURN_MS` | 60000；超過送 `error`（「這一題查太久了」）＋`done` 並中止；使用者斷線也中止（之後不再開始新的工具或模型呼叫） |
 | 一次最多幾個工具 | `MAX_CALLS_PER_ROUND`（程式常數） | 4；模型一次要求更多時，多的回 `isError` 請它分次查 |
 | 單則訊息 | — | 500 字 |
 | 工具迴圈 | — | 5 輪 |
 
-✅ M5-06：`server/agent.js`（`createAgentHandler`）；限流 key＝`agent:{id}:{m|d}:{ip}`；計量 `usage(agentId)` → `{ requests, toolCalls, modelCalls, budget }`（只保留當天）；預算降級已接上（M5-05：每次模型呼叫計 1）。log 只記 `{ agent, mode, ms, toolCalls, modelCalls, tokens?, error: 類型:狀態碼 }`。端點不加 CORS。
+✅ M5-06：`server/agent.js`（`createAgentHandler`）；限流 key＝`agent:{id}:{m|d}:{ip}`；計量 `usage(agentId)` → `{ requests, toolCalls, modelCalls, budget }`（只保留當天）；預算降級已接上（M5-05：每次模型呼叫計 1）。log 只記 `{ agent, mode, ms, toolCalls, modelCalls, tokens?, error: 類型:狀態碼 }`；升級那一輪（ADR-0025）`mode: 'escalate:claude'|'escalate:local'` 另記 `escalate`（理由碼 U1～U4）與 `escalateMs`，不記句子；`usage()` 多 `escalations`、`siteEscalations`、`escalateRpd`。升級的延遲與 tokens 用 `scripts/eval-escalate.js` 量（`docs/research/escalate-latency.md`）。端點不加 CORS。
 
 ## 7. 隱私
 

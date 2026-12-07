@@ -2,6 +2,7 @@
 // 建立函式只組欄位並檢查必要欄位，不做假延遲；數字一律由呼叫端傳入真實資料（ADR-0009）。
 import { getTool } from '../tools/index.js';
 import { ASK_KINDS, ASK_ACTIONS } from './ask.js';
+import { OFFER_REASONS } from './escalate.js';
 import { isAppLink, isStoreLink } from '../drama-say.js';
 
 export const EVENT_TYPES = ['status', 'agent_note', 'tool_start', 'tool_result', 'data_note', 'discussion_end', 'decision', 'ask', 'aside', 'guardrail', 'client_tool_call', 'text', 'answer_draft', 'trial', 'done', 'error'];
@@ -23,7 +24,7 @@ const need = (type, obj, keys) => {
 };
 
 export const ev = {
-  status: ({ mode, model, profile, judge, lang }) => need('status', { mode, ...(model && { model }), profile, ...(judge && { judge }), ...(lang && { lang: lang === 'en' ? 'en' : 'zh' }) }, ['mode', 'profile']), // lang：這一輪用哪種語言回答（S12g：前端照這個，不自己猜） // judge：判斷層結果（意圖、來源、信心；不含對話內容）
+  status: ({ mode, model, profile, judge, lang, escalate }) => need('status', { mode, ...(model && { model }), profile, ...(judge && { judge }), ...(lang && { lang: lang === 'en' ? 'en' : 'zh' }), ...(escalate && { escalate: { reason: String(escalate.reason) } }) }, ['mode', 'profile']), // escalate：這一輪經使用者同意交給伺服器大模型（ADR-0025；只有理由碼） // lang：這一輪用哪種語言回答（S12g：前端照這個，不自己猜） // judge：判斷層結果（意圖、來源、信心；不含對話內容）
   agentNote: (text) => need('agent_note', { text: String(text).slice(0, 60) }, ['text']),
   /** tool_start：title／role／pack／tier 由 registry 帶入 */
   toolStart: ({ id, name, input, server = 'abang' }) => {
@@ -67,6 +68,7 @@ export const ev = {
       const base = { label: String(o.label).slice(0, 20), kind: o.kind, ...(o.guess && { guess: true }) };
       if (o.kind === 'state') { if (!o.state) throw new Error('事件 ask 的 state 選項要有 state'); return { ...base, state: String(o.state), ...(o.source === 'usual' && { source: 'usual' }), ...(o.say && { say: String(o.say).slice(0, 200) }) }; }
       if (o.kind === 'reply') { if (!o.say) throw new Error('事件 ask 的 reply 選項要有 say（完整的一句）'); return { ...base, say: String(o.say).slice(0, 200), ...(['家', '公司', '學校'].includes(o.saved) && { saved: o.saved }) }; } // saved：手機有設定這個常用地點才顯示
+      if (o.kind === 'escalate') { if (!['thread', 'sentence'].includes(o.scope) || !OFFER_REASONS.includes(o.reason)) throw new Error('事件 ask 的 escalate 選項要有 scope（thread／sentence）與理由碼'); return { ...base, scope: o.scope, reason: o.reason }; }
       if (o.kind === 'store') { if (!o.value) throw new Error('事件 ask 的 store 選項要有 value'); return { ...base, value: String(o.value).slice(0, 100) }; }
       if (o.kind === 'action') {
         const a = o.action;

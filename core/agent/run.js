@@ -16,6 +16,7 @@ import { demoSummary } from './demo-summary.js';
 import { parseAntifraud, antifraudSteps, antifraudSummary } from './demo-antifraud.js';
 import { applyOutputGuardrails } from './guardrails.js';
 import { impactOf, judgeNote, outingNote, moreStatesNote } from './impact.js';
+import { escalation, pendingSlotFailed, candidateIntents, OFFER_REASONS, escalateAsk, ESCALATE_SHORT } from './escalate.js';
 import { createJudge, JUDGE_INTENTS, JUDGE_STATES, DEVICE_ENGINES, DEVICE_JUDGE_ENGINES, EMBED_ENGINE } from './judge.js';
 import { waitDrama } from './wait-drama.js';
 import { answerFacts } from './answer-facts.js';
@@ -163,8 +164,14 @@ const RequestSchema = z.object({
   // 網頁版沒有手機上的模型，所以 trial 時 engine 可以不帶（一般請求一定要帶）
   // 阿幫動手做（ADR-0021）：這個客戶端做得到的裝置動作（加到行事曆、分享），以及畫面上有沒有行程卡片（有才給動作按鈕；內容由手機從卡片產生）
   deviceActions: z.object({ can: z.array(z.enum(DEVICE_ACTIONS)).max(DEVICE_ACTIONS.length), trip: z.boolean() }).strict().optional(),
-  clientCaps: z.object({ edgeWrite: z.boolean(), engine: z.enum(DEVICE_ENGINES).optional(), trial: z.literal(true).optional() }).strict()
+  // escalate（ADR-0025）：設定頁「聽不懂時」是「每次問我」——這個客戶端看得懂「交給伺服器 AI」的同意按鈕（舊版 App 與網頁版不帶，就不提議）
+  clientCaps: z.object({ edgeWrite: z.boolean(), engine: z.enum(DEVICE_ENGINES).optional(), trial: z.literal(true).optional(), escalate: z.boolean().optional() }).strict()
     .refine((c) => c.engine || (c.trial && c.edgeWrite), { message: '要有 engine' }).optional(),
+  // 經使用者同意交給伺服器大模型（ADR-0025 第 1 點）：沒有 consent: true，伺服器一律不呼叫模型。
+  // mode ask＝按了同意按鈕（reason 是伺服器上一輪給的理由碼，用同一組輸入再算一次，對不上就不升級）；auto＝設定「直接交給」（伺服器照樣先算分流訊號，符合才呼叫）
+  // scope thread＝這一句與最近的對話文字；sentence＝只有這一句
+  escalate: z.object({ consent: z.boolean(), mode: z.enum(['ask', 'auto']), reason: z.enum(OFFER_REASONS).optional(), scope: z.enum(['thread', 'sentence']) }).strict()
+    .refine((e) => e.mode !== 'ask' || !e.consent || !!e.reason, { message: '按了同意按鈕要帶理由碼' }).optional(),
 });
 
 /** 這個請求是「阿幫的腦袋」的試判斷（只有生活 agent；一定走 edge 模式） */
@@ -186,7 +193,7 @@ export function validateRequest(body) {
   if (said) {
     r.data.messages = [...r.data.messages.slice(0, -1), { role: 'user', content: said }];
     Object.defineProperty(r.data, 'answered', { value: true }); // 手機上的 AI 判斷的是原本的短答（「台中」像是要去台中）：意圖與狀態不採用，改寫成完整的一句後以程式為準（PM Q-1）；題目照常驗證
-  }
+  } else if (r.data.pendingAsk) Object.defineProperty(r.data, 'pendingFailed', { value: true }); // 問過一題、這句接不回（分流訊號 U3 用，ADR-0025）
   return r.data;
 }
 
@@ -361,6 +368,29 @@ export function withAskCheck(emit, dask) {
 /** 對話裡之前的使用者訊息（判斷層看追問用） */
 export const priorUserTexts = (messages) => messages.slice(0, -1).filter((m) => m.role === 'user').map((m) => m.content);
 
+/**
+ * 分流訊號（ADR-0025 第 1 點）的輸入由這裡組：提議（runDemo 的 edge 模式）與同意後的核對（server/agent.js）用同一套，結果才對得上。
+ * j：這一輪的判斷（edge 模式完整版＝快速版）；rules：這一輪的規則解析（含前文、常用地點、同一個「現在」）。
+ * @param {{ req: object, j: object|null, rules: object, profileId?: string, model?: boolean, budgetLeft?: number, offered?: boolean }} x offered 不給時：請求帶了 escalate（同意或拒絕後的重送）就算這一輪提議過
+ * @returns {{ offer: boolean, reason: string, intents: string[] }}
+ */
+export function escalationOf({ req, j, rules, profileId = 'life', model = false, budgetLeft = 0, offered }) {
+  if (profileId !== 'life') return { offer: false, reason: 'scam' }; // 防詐 agent：交給防詐的完整判斷
+  const last = req.messages.at(-1).content;
+  const embedTop = j?.signals?.embedTop || [];
+  const r = escalation({ text: last, judge: j, rules, embedTop, pendingSlotFailed: pendingSlotFailed(req, rules), offeredThisTurn: offered ?? !!req.escalate, budgetLeft, model, safety: !!safetyCheck(last, { profileId }) });
+  return { ...r, intents: candidateIntents({ judge: j, rules, embedTop }) }; // intents：工具白名單的來源（升級那一輪才用）
+}
+
+/** 同上，自己跑判斷與規則（同意升級的那一輪在 runDemo／runModel 之前核對用；edge 模式不呼叫伺服器的判斷模型） */
+export async function escalationFor(judge, req, { profileId = 'life', now = null, model = false, budgetLeft = 0, offered } = {}) {
+  const profile = getProfile(profileId);
+  const jc = judgeCalls(judge, req, profile, { noModel: true, now });
+  const j = jc ? await jc.quick() : null;
+  const rules = parseIntent(req.messages.at(-1).content, { history: req.messages.slice(0, -1), saved: req.savedPlaces, now });
+  return escalationOf({ req, j, rules, profileId: profile.id, model, budgetLeft, offered });
+}
+
 /** 判斷層結果給前端看（不含對話內容） */
 export const judgeInfo = (j) => (j ? { intent: j.intent, source: j.source, ...(j.engine && { engine: j.engine }), ...(j.confidence != null && { confidence: Math.round(j.confidence * 100) / 100 }), ...(j.followUp && { followUp: true }), ...(j.topic && { topic: j.topic }) } : undefined); // followUp：接著上一輪改（前端長對話不分段）
 
@@ -396,7 +426,7 @@ function withPicked(trip, picked) {
  * @param {{ profileId?: string, now?: number, notice?: string, noticeEn?: string, mode?: 'demo'|'rules'|'nomodel'|'edge' }} [opts] notice：模型額度用完（或防詐的模型暫時出錯）而降級時，在 status 後先說明（noticeEn：英文提問時的說法）；mode：rules＝地端模型的英文提問改由規則回答（資料照常是真的，不是示範）；
  *   edge＝回答交給手機寫（ADR-0017）：最後送 answer_draft（程式版總結＋事實清單）而不是 text
  */
-export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date.now(), notice, noticeEn = "Today's AI quota is used up; answering with built-in rules", judge, mode = 'demo' } = {}) {
+export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date.now(), notice, noticeEn = "Today's AI quota is used up; answering with built-in rules", judge, mode = 'demo', escalate = null } = {}) {
   const req = validateRequest(body);
   const profile = getProfile(profileId);
   const edgeWrite = mode === 'edge' && wantsEdgeWrite(req, profile.id);
@@ -413,6 +443,11 @@ export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date
   // 判斷層（judge.js）：先用快速版（A＋規則，幾毫秒）說聽懂了什麼，再用完整版（含模型）定案意圖與狀態
   const jc = judgeCalls(judge, req, profile, { noModel: edgeWrite, now });
   const q0 = jc ? await jc.quick() : null;
+  // 分流（ADR-0025）：手機寫回答的那一輪、伺服器有模型（escalate.model）、客戶端看得懂同意按鈕時，判斷不出又像在範圍內就提議交給伺服器大模型。
+  // 這裡的判斷就是完整版（edge 模式不呼叫伺服器的判斷模型），規則用這一輪一開始的解析——與同意後的核對（escalationFor）同一組輸入
+  const esc = edgeWrite && escalate?.model && req.clientCaps?.escalate === true // 帶定位結果的重送也算（第一次請定位就結束了，還沒提議）
+    ? escalationOf({ req, j: q0, rules: it, profileId: profile.id, model: true, budgetLeft: escalate.budgetLeft ?? 0 }) : null;
+  const escOffer = esc?.offer ? escalateAsk({ model: escalate.model, lang: it.lang === 'en' ? 'en' : null, reason: esc.reason }) : null;
   emit(ev.status({ mode, profile: profile.id, judge: judgeInfo(q0), lang: isEnglish(last) ? 'en' : 'zh' }));
   // 安全情境（S18）：提到自傷或正在發生的緊急狀況 → 先給求助電話，不查交通（所有 agent 都一樣）
   const safe = safetyCheck(last, { profileId: profile.id }); // 安全情境在請定位之前就回答，不會有帶定位的重送
@@ -432,6 +467,8 @@ export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date
     if (!rule) return false;
     const g = deviceSlotAsk(dask, rule.ask.about.replace(/^slot:/, ''), rule, { history: req.messages.slice(0, -1), context: req.context }) || rule; // 手機的題目通過驗證就用它，否則照規則（保底）
     if (trial && !trialSent) { trialSent = true; emit(ev.trial(trialInfo(svc, it, { judge: judged, lang: it.lang === 'en' ? 'en' : 'zh', now }))); }
+    // 問過缺的欄位、回答仍接不回（U3）：不再問同一題，改問要不要交給伺服器的 AI（一輪一個問題）
+    if (escOffer && esc.reason === 'U3') { emit(ev.ask({ id: `ask-${nextId()}`, ...escOffer })); emit(ev.text(ESCALATE_SHORT[it.lang === 'en' ? 'en' : 'zh'])); emit(ev.done()); return true; }
     emit(ev.ask({ id: `ask-${nextId()}`, ...g.ask })); emit(ev.text(g.short)); emit(ev.done());
     return true;
   };
@@ -528,8 +565,11 @@ export async function runDemo(svc, body, emit0, { profileId = 'life', now = Date
   if (then && results.plan_trip?.length) emit(ev.ask({ id: `ask-${nextId()}`, ...deviceActionAsk(then, it.lang) }));
   // 手機寫回答的那一輪聽不懂（ADR-0017：不退回伺服器模型）：問一句給幾個查得到的選項，回答只留一句短的
   const lost = edgeWrite && it.intent === 'unknown' && !it.thanks && !it.sorry && !it.reset && !it.ack && !it.help && !ask.done; // 問能做什麼（help）不是聽不懂：直接列出能查的東西
-  if (lost) { ask.done = true; emit(ev.ask({ id: `ask-${nextId()}`, ...unknownAsk(it.lang) })); } // 一輪最多一個問題
-  const summary0 = lost ? UNKNOWN_SHORT[it.lang === 'en' ? 'en' : 'zh'] : guardedText(profile, plan.summary(it, results, profile.suggestions), emit);
+  // 分流（ADR-0025）：提議交給伺服器大模型時不放「聽不懂」的四個選項（回答下方一次只放一個提問）；規則已經回答了（U2、U4）也在下面問一次
+  const offered = escOffer && !ask.done;
+  if (offered) { ask.done = true; emit(ev.ask({ id: `ask-${nextId()}`, ...escOffer })); }
+  else if (lost) { ask.done = true; emit(ev.ask({ id: `ask-${nextId()}`, ...unknownAsk(it.lang) })); } // 一輪最多一個問題
+  const summary0 = lost ? (offered ? ESCALATE_SHORT : UNKNOWN_SHORT)[it.lang === 'en' ? 'en' : 'zh'] : guardedText(profile, plan.summary(it, results, profile.suggestions), emit);
   const summary = lost ? summary0 : withApproxNote(withDistance(withHomeArea(summary0, it.fromPoint?.area, it.lang === 'en'), results.plan_trip?.at(-1)?.data, last, it.lang === 'en'), results.plan_trip?.at(-1)?.data, it.lang === 'en'); // 用了預設地區：第一句說清楚（T-HOMEAREA）；目的地是一整區：最後說概略位置
   // 畫面靠固定字串放按鈕的回答（還沒設定常用地點：「設定與隱私 → 常用地點」）不交給手機改寫
   if (edgeWrite && it.intent !== 'savedMissing') { // 手機改寫；程式版總結與事實清單都只來自這一輪的資料（不含座標）

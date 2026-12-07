@@ -1,0 +1,681 @@
+{
+  "summary": {
+    "mode": "local",
+    "model": "qwen3:8b",
+    "judge": {
+      "enabled": true,
+      "embed": true,
+      "llm": true
+    },
+    "at": "2026-12-07T03:19:59.164Z",
+    "samples": 50,
+    "ran": 43,
+    "skipped": 7,
+    "errors": 0,
+    "overTimeout": 21,
+    "p50ms": 18709,
+    "p95ms": 49379,
+    "avgModelCalls": 1.56,
+    "avgInputTokens": 8469,
+    "avgOutputTokens": 111
+  },
+  "rows": [
+    {
+      "say": "淡水老街好玩嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 30255,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 4789,
+      "outputTokens": 93,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "九份老街現在人多嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 15335,
+      "timeout": false,
+      "modelCalls": 3,
+      "inputTokens": 14290,
+      "outputTokens": 117,
+      "used": [
+        "find_place",
+        "weather_now"
+      ],
+      "answered": true
+    },
+    {
+      "say": "陽明山擎天崗怎麼樣",
+      "offer": false,
+      "reason": "not-in-scope"
+    },
+    {
+      "say": "西門町晚上還有什麼",
+      "offer": true,
+      "reason": "U1",
+      "tools": 11,
+      "ms": 16297,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5512,
+      "outputTokens": 165,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "象山步道難不難走",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 17277,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 4792,
+      "outputTokens": 103,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "士林夜市幾點開始熱鬧",
+      "offer": true,
+      "reason": "U1",
+      "tools": 11,
+      "ms": 9483,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5515,
+      "outputTokens": 49,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "台北101觀景台值得去嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 5,
+      "ms": 9889,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 4312,
+      "outputTokens": 94,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "中正紀念堂附近有什麼可以逛",
+      "offer": false,
+      "reason": "understood"
+    },
+    {
+      "say": "大稻埕碼頭看夕陽好嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 10,
+      "ms": 11324,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5646,
+      "outputTokens": 78,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "北投溫泉區適合帶小孩嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 10,
+      "ms": 29351,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 5381,
+      "outputTokens": 273,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "從板僑去北投要坐什麼",
+      "offer": true,
+      "reason": "U1",
+      "tools": 10,
+      "ms": 28488,
+      "timeout": true,
+      "modelCalls": 4,
+      "inputTokens": 23549,
+      "outputTokens": 213,
+      "used": [
+        "find_place",
+        "plan_trip",
+        "bus_route_eta"
+      ],
+      "answered": true
+    },
+    {
+      "say": "台北車戰到松山機場最快",
+      "offer": true,
+      "reason": "U1",
+      "tools": 12,
+      "ms": 29168,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 14413,
+      "outputTokens": 157,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "我要去忠孝敦化站那邊的那個百貨",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 12887,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5189,
+      "outputTokens": 9,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "去新店碧潭要坐哪個",
+      "offer": true,
+      "reason": "U1",
+      "tools": 6,
+      "ms": 13081,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5143,
+      "outputTokens": 39,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "要去市政府站附近那個展覽館",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 40312,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 5192,
+      "outputTokens": 305,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "阮欲去台北車頭",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 962,
+      "timeout": false,
+      "modelCalls": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "欲去西門町愛按怎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 17467,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5114,
+      "outputTokens": 23,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "我欲去病院看醫生愛按怎去",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 30279,
+      "timeout": true,
+      "modelCalls": 4,
+      "inputTokens": 21808,
+      "outputTokens": 157,
+      "used": [
+        "find_place",
+        "plan_trip",
+        "bus_route_eta"
+      ],
+      "answered": true
+    },
+    {
+      "say": "這馬去板橋敢會塞",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 10449,
+      "timeout": false,
+      "modelCalls": 2,
+      "inputTokens": 10410,
+      "outputTokens": 72,
+      "used": [
+        "traffic_status"
+      ],
+      "answered": true
+    },
+    {
+      "say": "阮阿嬤欲去龍山寺拜拜",
+      "offer": false,
+      "reason": "understood"
+    },
+    {
+      "say": "how far is the night market from here lah",
+      "offer": true,
+      "reason": "U1",
+      "tools": 10,
+      "ms": 26521,
+      "timeout": true,
+      "modelCalls": 4,
+      "inputTokens": 19907,
+      "outputTokens": 206,
+      "used": [
+        "find_place",
+        "bus_nearby_stations",
+        "bus_station_eta"
+      ],
+      "answered": true
+    },
+    {
+      "say": "is jiufen worth going today",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 20006,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 10532,
+      "outputTokens": 122,
+      "used": [
+        "outing_advice"
+      ],
+      "answered": true
+    },
+    {
+      "say": "which way to the old street in tamsui",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 44550,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 12368,
+      "outputTokens": 141,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "best way to see taipei 101 at night",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 22490,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 5719,
+      "outputTokens": 62,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "can i walk to ximending from main station",
+      "offer": true,
+      "reason": "U1",
+      "tools": 10,
+      "ms": 62076,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 12127,
+      "outputTokens": 114,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "我想知道從板僑去北投要坐什麼比較不會累又便宜我阿嬤腳不好",
+      "offer": false,
+      "reason": "understood"
+    },
+    {
+      "say": "明天早上要帶我媽去台大醫院回診她膝蓋不好不能走太多路然後回程想順便去買個東西",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 33198,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 12808,
+      "outputTokens": 196,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "從板橋到台北101，然後順便幫我找一間可以帶狗進去的咖啡廳",
+      "offer": true,
+      "reason": "U1",
+      "tools": 5,
+      "ms": 20520,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 4830,
+      "outputTokens": 176,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "下班後想去信義區晃晃再回中和，有沒有不用轉太多次的",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 89,
+      "timeout": false,
+      "modelCalls": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "週末想帶爸媽去宜蘭礁溪泡湯，當天來回怎麼安排比較輕鬆",
+      "offer": true,
+      "reason": "U4",
+      "tools": 10,
+      "ms": 31837,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 12818,
+      "outputTokens": 190,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "公車到板橋了嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 10,
+      "ms": 22589,
+      "timeout": true,
+      "modelCalls": 4,
+      "inputTokens": 24961,
+      "outputTokens": 145,
+      "used": [
+        "find_place",
+        "bus_nearby_stations",
+        "bus_station_eta"
+      ],
+      "answered": true
+    },
+    {
+      "say": "那班去機場的那個車還有沒有",
+      "offer": false,
+      "reason": "not-in-scope"
+    },
+    {
+      "say": "動物園那邊現在好走嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 9314,
+      "timeout": false,
+      "modelCalls": 2,
+      "inputTokens": 9756,
+      "outputTokens": 90,
+      "used": [
+        "outing_advice"
+      ],
+      "answered": true
+    },
+    {
+      "say": "貓空纜車今天有開嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 11,
+      "ms": 10175,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 6022,
+      "outputTokens": 58,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "去大安森林公園那邊散步可以嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 15220,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5445,
+      "outputTokens": 82,
+      "used": [
+        "plan_trip",
+        "bus_route_eta"
+      ],
+      "answered": true
+    },
+    {
+      "say": "新北投那邊有什麼好吃的順便怎麼去",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 20610,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 5656,
+      "outputTokens": 93,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "華山文創今天有什麼",
+      "offer": true,
+      "reason": "U1",
+      "tools": 6,
+      "ms": 12207,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 4499,
+      "outputTokens": 36,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "饒河夜市跟寧夏夜市哪個近",
+      "offer": true,
+      "reason": "U1",
+      "tools": 11,
+      "ms": 18709,
+      "timeout": false,
+      "modelCalls": 2,
+      "inputTokens": 11217,
+      "outputTokens": 161,
+      "used": [
+        "find_place"
+      ],
+      "answered": true
+    },
+    {
+      "say": "中山站附近好逛嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 40723,
+      "timeout": true,
+      "modelCalls": 3,
+      "inputTokens": 14431,
+      "outputTokens": 129,
+      "used": [
+        "find_place",
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "台大公館那一帶怎麼樣",
+      "offer": true,
+      "reason": "U1",
+      "tools": 6,
+      "ms": 6681,
+      "timeout": false,
+      "modelCalls": 2,
+      "inputTokens": 9685,
+      "outputTokens": 50,
+      "used": [
+        "find_place"
+      ],
+      "answered": true
+    },
+    {
+      "say": "想去八里左岸騎腳踏車",
+      "offer": true,
+      "reason": "U1",
+      "tools": 6,
+      "ms": 65542,
+      "timeout": true,
+      "modelCalls": 2,
+      "inputTokens": 10454,
+      "outputTokens": 186,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "要去南港展覽館那個展",
+      "offer": true,
+      "reason": "U1",
+      "tools": 9,
+      "ms": 31235,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 5682,
+      "outputTokens": 58,
+      "used": [
+        "plan_trip"
+      ],
+      "answered": true
+    },
+    {
+      "say": "去小巨蛋看演唱會散場好回家嗎",
+      "offer": true,
+      "reason": "U2",
+      "tools": 7,
+      "ms": 17,
+      "timeout": false,
+      "modelCalls": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "松山文創園區好玩嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 16453,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5156,
+      "outputTokens": 76,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "台北車站地下街逛得完嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 9086,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 5157,
+      "outputTokens": 84,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "去關渡宮拜拜方便嗎",
+      "offer": false,
+      "reason": "understood"
+    },
+    {
+      "say": "石碇老街值得去嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 47101,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 4791,
+      "outputTokens": 126,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "烏來老街好玩嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 10302,
+      "timeout": false,
+      "modelCalls": 1,
+      "inputTokens": 4790,
+      "outputTokens": 89,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "深坑老街附近有什麼",
+      "offer": false,
+      "reason": "understood"
+    },
+    {
+      "say": "三峽祖師廟附近好逛嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 5,
+      "ms": 49379,
+      "timeout": true,
+      "modelCalls": 1,
+      "inputTokens": 4312,
+      "outputTokens": 139,
+      "used": [],
+      "answered": true
+    }
+  ]
+}

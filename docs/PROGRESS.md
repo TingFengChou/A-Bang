@@ -11,6 +11,26 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 M17 HY-10 升級的成本與延遲（ADR-0025）
+- 做了：`AGENT_ESCALATE_RPD`（每 IP 每日，預設 20；第一次真的呼叫模型才算）與 `AGENT_DAILY_BUDGET` 共用，任一用完就不提議；`createRateLimiter().peek()`（只看不計）；`usage()` 多 `escalations`／`siteEscalations`／`escalateRpd`；log 記 `escalate` 理由碼、`escalateMs`、tokens（不記句子、IP）；升級那一輪不再多呼叫伺服器的判斷模型；逾時後不再開始新的模型呼叫與工具。`scripts/eval-escalate.js` 50 題樣本。
+- 實測（地端 qwen3:8b，這台 Mac）：提議 43／50；有呼叫模型的 40 題 p50 20.5 秒、p95 62 秒、21 題超過 20 秒上限（改回規則版）；平均 1.6 次模型呼叫、8,469 input／111 output tokens。地端達不到 p50 ≤ 6 秒的目標，只適合開發驗證（`docs/research/escalate-latency.md`）
+- /code-review 6 項：U3 與「只送這一句」同意後核對不上（重送帶 pendingAsk、sentence 不比理由碼）、範圍外字眼誤傷「購物中心」「買東西」、升級次數在真的呼叫模型才算、逾時後停止新呼叫、補 U3 整合測試——都已修；舊回合的同意按鈕本來就會在送出新問題時收起
+- 測試：`test/escalate-consent.test.js` 24 題、`test/escalate.test.js` 24 題
+- 文件：`.env.example`、README、AGENT.md §6、`docs/research/escalate-latency.md`、PLAN.md HY-10 列
+- 卡住：Claude 的延遲、tokens 與每千次成本要 `ANTHROPIC_API_KEY`；每日預算由 Austin 定
+
+## 2026-12-07 M17 HY-09 同意與升級（ADR-0025 第 1 點）
+- 做了：edge 模式、伺服器有模型、客戶端帶 `clientCaps.escalate` 時，判斷不出又像在範圍內就在回答下方問「交給伺服器 AI／只送這一句／不用了」（`ask` 新動作 `escalate`，文字依模型照實寫送到哪裡、說明會送最近幾則對話；不再放聽不懂的四個選項；U3 取代再問一次欄位）。按了重送同一句，請求帶 `escalate: { consent, mode: 'ask'|'auto', reason?, scope }`（zod strict），伺服器用同一組輸入再算一次，對不上不升級並照實說。升級那一輪走 `runModel`：`escalationBody` 只留對話文字（sentence 只有這一句）、候選意圖的 L1 工具白名單（`escalationTools`；名單外的呼叫不執行）、3 輪、`AGENT_ESCALATE_MS` 20 秒逾時或模型出錯改回規則版並照實說；`status.escalate`、回答上方「這題交給伺服器的 AI（Claude）再看一次」。設定頁「聽不懂時」三選一（每次問我〔預設〕／直接交給／不要交給，`public/js/escalate-pref.js`）。回答還在手機上寫時按同意：等這一輪結束再送。
+- 測試：`test/escalate-consent.test.js` 15 題（沒帶同意模型 0 次、只送這一句、拒絕、理由碼不符、auto 不符合不呼叫、逾時、模型出錯、額度用完、白名單外的工具不執行、送出的請求不含情境與常用地點座標）；`ev.ask` escalate；E2E「聽不懂時交給伺服器 AI」（假的 OpenAI 相容模型伺服器：提議 0 次 → 同意 1 次、模型看不到常用地點座標、設定不要交給就不提議、設定頁三選一；截圖 `phone-escalate-offer／answer／settings`）
+- 文件：AGENT.md §3.7（新）、§3.1 `status`／`ask`、請求範例；`.env.example` `AGENT_ESCALATE_MS`；PLAN.md HY-09 列
+- 卡住：**同意文案先照 ADR 寫，上線前要 Austin／法務確認**（App Store 5.1.2(i)）；真實 Claude 驗證要 `ANTHROPIC_API_KEY`
+
+## 2026-12-07 M17 HY-08 分流訊號（ADR-0025 第 1 點）
+- 做了：`core/agent/escalate.js` `escalation({ text, judge, rules, embedTop, pendingSlotFailed, offeredThisTurn, budgetLeft, model, safety })` 純函式，回 `{ offer, reason }`；先看不提議（安全、防詐、行動類、明確範圍外〔「訂台北車站附近的餐廳」有地名也不提議〕、這一輪提議過、沒有模型、額度用完），再看 U1～U4 聽不懂 ×「像是範圍內」（規則槽位、A 前兩名信心 ≥ 0.5、手機意圖在 A 前兩名）。判斷層結果多帶 `signals`（規則、手機、A 前三名、規則是否十足把握；不送前端），`classifyVector` 多回前三名；`strongRule()` 抽成共用；`validateRequest` 標 `pendingFailed`（U3）；`escalationOf`／`escalationFor`（run.js）讓提議與同意後的核對用同一組輸入。
+  - U4 門檻：去掉意圖欄位後剩下 > 24 字，或有接續詞（然後、順便…）、規則沒拆出第二件（`also`、`alsoWeather`）且剩下 > 16 字；現有 390 輪情境只有 1 輪會提議（「公車到板橋了嗎」）
+- 測試：`test/escalate.test.js` 23 題（U1～U4、每種不提議、順序）；情境集 HY-1～HY-26（台語、錯字、長句、範圍外、U3 兩輪），`npm test` 1835 全過、lint 0
+- 文件：PLAN.md HY-08 列
+- 示範模式與網頁版行為不變（還沒有提議，只有訊號；提議與同意是 HY-09）
 ## 2026-12-07 HY-06 edge pack 發布與回滾
 - 做了：手機判斷用的指示做成有版本、有簽章、可回滾的資料檔（ADR-0025 第 3 點），規格寫在新的 `docs/EDGE_PACK.md`：
   - `core/edge-pack.js`（純函式，伺服器與手機共用）：ES256 簽章信封（簽 payload 字串本身，WebCrypto `crypto.subtle.verify` 驗，不加依賴）、資料檔與清單格式檢查（意圖只收 App 認得的、`minApp`、指示長度、`when` 條件）、清單過期與 `issuedAt` 防重放、`hash(種子:版本) % 100` 分桶、選版（目前版 → 上一版 → 內建版，撤銷優先，內建版也撤銷就停用手機判斷）、防降級（除非清單標 `rollback`）、本機自動退回（前 20 次失敗 ≥ 4 且 > 上一版 3 倍）

@@ -1,5 +1,5 @@
 {
-  "about": "生活 agent 情境對話（PM 盤點 S1～S18，abang-backlog 三之二）。每個情境＝多輪輸入＋期望；npm test 在示範模式（規則＋判斷層規則）跑全部。saved＝常用地點（手機存的家、公司座標）。at＝情境的台灣時間（HH:mm，今天；深夜末班車用）。todo＝目前還做不到、列為開發目標（node:test 標 todo，不算失敗）。",
+  "about": "生活 agent 情境對話（PM 盤點 S1～S18，abang-backlog 三之二）。每個情境＝多輪輸入＋期望；npm test 在示範模式（規則＋判斷層規則）跑全部。saved＝常用地點（手機存的家、公司座標）。at＝情境的台灣時間（HH:mm，今天；深夜末班車用）。todo＝目前還做不到、列為開發目標（node:test 標 todo，不算失敗）。 HY-*（ADR-0025 分流，HY-08）：escalate＝這一句該不該提議交給伺服器大模型（escalation() 的結果，有模型、額度還有）；escalateReason＝理由碼；device／embed＝模擬手機判斷的意圖與 A 嵌入分類器的前幾名（CI 不下載嵌入模型）。",
   "here": {
     "lat": 25.0478,
     "lon": 121.517
@@ -4778,6 +4778,580 @@
             "textHas": [
               "household registration office"
             ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-1",
+      "title": "台語：欲去板橋車頭（規則、手機一致）",
+      "turns": [
+        {
+          "say": "阮欲去板橋車頭",
+          "device": "trip",
+          "embed": [
+            [
+              "trip",
+              0.7
+            ],
+            [
+              "rail",
+              0.2
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-2",
+      "title": "台語：這馬敢有落雨（天氣關鍵字，規則有把握）",
+      "turns": [
+        {
+          "say": "這馬敢有落雨",
+          "device": "unknown",
+          "embed": [
+            [
+              "weather",
+              0.42
+            ],
+            [
+              "outing",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-3",
+      "title": "台語：307 公車佇佗位",
+      "turns": [
+        {
+          "say": "307公車佇佗位",
+          "device": "bus_route",
+          "embed": [
+            [
+              "bus_route",
+              0.8
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-4",
+      "title": "台語：欲去病院看醫生愛按怎去（規則聽不懂、A 說行程）",
+      "turns": [
+        {
+          "say": "我欲去病院看醫生愛按怎去",
+          "device": "unknown",
+          "embed": [
+            [
+              "trip",
+              0.58
+            ],
+            [
+              "pharmacy",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-5",
+      "title": "錯字：從板僑去北投（手機聽懂了）",
+      "turns": [
+        {
+          "say": "從板僑去北投",
+          "device": "trip",
+          "embed": [
+            [
+              "trip",
+              0.66
+            ],
+            [
+              "metro",
+              0.2
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-6",
+      "title": "錯字：從板僑去北投（手機也聽不懂、A 說行程）",
+      "turns": [
+        {
+          "say": "從板僑去北投",
+          "device": "unknown",
+          "embed": [
+            [
+              "trip",
+              0.55
+            ],
+            [
+              "metro",
+              0.2
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-7",
+      "title": "錯字：台北車戰到101要多久",
+      "turns": [
+        {
+          "say": "台北車戰到101要多久",
+          "device": "trip",
+          "embed": [
+            [
+              "trip",
+              0.7
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-8",
+      "title": "錯字：捷運淡水信下一般幾點（手機聽懂捷運）",
+      "turns": [
+        {
+          "say": "捷運淡水信下一般幾點",
+          "device": "metro",
+          "embed": [
+            [
+              "metro",
+              0.7
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-9",
+      "title": "長句：錯字＋阿嬤腳不好，規則抽不到地名",
+      "turns": [
+        {
+          "say": "我想知道從板僑去北投要坐什麼比較不會累又便宜我阿嬤腳不好",
+          "device": "unknown",
+          "embed": [
+            [
+              "trip",
+              0.55
+            ],
+            [
+              "rail",
+              0.2
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-10",
+      "title": "長句：回診行程後面又接「回程順便買東西」",
+      "turns": [
+        {
+          "say": "明天早上要帶我媽去台大醫院回診她膝蓋不好不能走太多路然後回程想順便去買個東西",
+          "device": "trip",
+          "embed": [
+            [
+              "trip",
+              0.75
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U4"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-11",
+      "title": "長句：行程＋找可以帶狗的咖啡廳（規則只接得起一件）",
+      "turns": [
+        {
+          "say": "從板橋到台北101，然後順便幫我找一間可以帶狗進去的咖啡廳",
+          "device": "trip",
+          "embed": [
+            [
+              "trip",
+              0.7
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U4"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-12",
+      "title": "範圍外：訂台北車站附近的餐廳（有地名也不提議）",
+      "turns": [
+        {
+          "say": "幫我訂台北車站附近的餐廳",
+          "device": "unknown",
+          "embed": [
+            [
+              "trip",
+              0.62
+            ],
+            [
+              "place",
+              0.2
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "out-of-scope"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-13",
+      "title": "範圍外：查快遞",
+      "turns": [
+        {
+          "say": "幫我查快遞到哪了",
+          "device": "unknown",
+          "embed": [
+            [
+              "unknown",
+              0.6
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "out-of-scope"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-14",
+      "title": "範圍外：寫信請假",
+      "turns": [
+        {
+          "say": "寫一封信給我老闆說我今天請假",
+          "device": "unknown",
+          "embed": [
+            [
+              "unknown",
+              0.5
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "not-in-scope"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-15",
+      "title": "範圍外：訂飯店",
+      "turns": [
+        {
+          "say": "訂今晚高雄的飯店",
+          "device": "unknown",
+          "embed": [
+            [
+              "trip",
+              0.55
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "out-of-scope"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-16",
+      "title": "範圍外：花開了沒（沒有範圍內的證據）",
+      "turns": [
+        {
+          "say": "陽明山現在花開了沒",
+          "device": "unknown",
+          "embed": [
+            [
+              "unknown",
+              0.7
+            ],
+            [
+              "weather",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "not-in-scope"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-17",
+      "title": "道謝不是聽不懂",
+      "turns": [
+        {
+          "say": "謝謝你",
+          "device": "chat",
+          "embed": [
+            [
+              "chat",
+              0.9
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-18",
+      "title": "安全情境：先給求助電話，不提議",
+      "turns": [
+        {
+          "say": "有人在捷運站昏倒了",
+          "device": "emergency",
+          "embed": [
+            [
+              "emergency",
+              0.9
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "safety"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-19",
+      "title": "防詐：交給防詐 agent，不提議",
+      "turns": [
+        {
+          "say": "有人叫我加LINE投資說保證獲利",
+          "device": "scam",
+          "embed": [
+            [
+              "scam",
+              0.9
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "scam"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-20",
+      "title": "行動類：叫車照原本先確認，不提議",
+      "turns": [
+        {
+          "say": "幫我叫車去松山機場",
+          "device": "ridehail",
+          "embed": [
+            [
+              "ridehail",
+              0.8
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "action"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-21",
+      "title": "規則聽不懂但抽得到地名",
+      "turns": [
+        {
+          "say": "公車到板橋了嗎",
+          "device": "unknown",
+          "embed": [
+            [
+              "bus_route",
+              0.48
+            ],
+            [
+              "trip",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-22",
+      "title": "三方都不一樣（手機高鐵台鐵、A 公車、規則行程）",
+      "turns": [
+        {
+          "say": "那個去機場的那個車",
+          "device": "rail",
+          "embed": [
+            [
+              "bus_route",
+              0.55
+            ],
+            [
+              "trip",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-23",
+      "title": "英文口語：night market lah（A 說行程）",
+      "turns": [
+        {
+          "say": "how far is the night market from here lah",
+          "device": "unknown",
+          "embed": [
+            [
+              "trip",
+              0.6
+            ],
+            [
+              "place",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-24",
+      "title": "股票代號（關鍵字，規則有把握）",
+      "turns": [
+        {
+          "say": "2330今天收盤多少",
+          "device": "stock",
+          "embed": [
+            [
+              "stock",
+              0.9
+            ]
+          ],
+          "expect": {
+            "escalate": false,
+            "escalateReason": "understood"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-25",
+      "title": "景點好不好玩（規則抽到地名、A 說找地點）",
+      "turns": [
+        {
+          "say": "淡水老街好玩嗎",
+          "device": "unknown",
+          "embed": [
+            [
+              "place",
+              0.52
+            ],
+            [
+              "trip",
+              0.3
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "HY-26",
+      "title": "問過哪一路公車、回答仍接不回（U3）",
+      "turns": [
+        {
+          "say": "公車還要多久",
+          "expect": {
+            "asks": "哪一路"
+          }
+        },
+        {
+          "say": "就平常坐的那班啊",
+          "device": "bus_route",
+          "embed": [
+            [
+              "bus_route",
+              0.7
+            ]
+          ],
+          "expect": {
+            "escalate": true,
+            "escalateReason": "U3"
           }
         }
       ]

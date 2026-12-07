@@ -53,6 +53,14 @@ export const JUDGE_STATES = ['rush', 'luggage', 'budget', 'lessWalk', 'rain', 'b
 export const CONFIDENT = 0.8;
 /** 規則靠明確關鍵字認出的意圖：判斷層（手機、模型、嵌入分類器）說是別的也照規則（腦袋審查 #3） */
 export const KEYWORD_INTENTS = new Set(['weather', 'aqi', 'quake', 'pharmacy', 'garbage', 'fuel', 'invoice', 'stock', 'youbike', 'nearby_bus', 'metro', 'reminder', 'settings', 'scam', 'drama', 'calendar', 'share', 'gov']);
+/**
+ * 規則有十足把握（判斷層說是別的也照規則）：句子有明確關鍵字的生活查詢，或寫了公車路線號碼問的就是那一路（腦袋審查 #3、真實資料健檢 d10）。
+ * 貼上的整段簡訊、一句問好幾件事不算（可能夾著真正要問的事，PR #127 審查）。分流訊號（ADR-0025 U2）也用這個。
+ */
+export function strongRule(rules) {
+  const ruled = rules?.intent && rules.intent !== 'unknown' && Object.hasOwn(JUDGE_INTENTS, rules.intent);
+  return !!ruled && !(rules.also || []).length && !rules.pasted && ((rules.intent === 'bus_route' && !!rules.route) || KEYWORD_INTENTS.has(rules.intent));
+}
 /** A 沒把握、規則也聽不懂時：A 信心低於這個值就當作 unknown（不亂選；「我在等939」0.27、詐騙簡訊 0.42） */
 export const UNSURE_FLOOR = 0.5;
 /** 裝置端判斷的引擎（ADR-0014）：Apple Intelligence（Foundation Models）、Gemini Nano（ML Kit GenAI） */
@@ -136,7 +144,7 @@ export function createJudge({ embed = null, llm = null, threshold = CONFIDENT } 
     // 腦袋審查 #3（2026-11-23）：句子有明確關鍵字的生活查詢（天氣、空品、藥局、油價、發票、股票代號、地震、垃圾車、YouBike、附近站牌、捷運）也一樣：
     // 手機看了前文（剛剛在排行程）判成行程、或把「2330 收盤多少」判成天氣時，照規則（路況、行程、聽不懂的句子仍可由手機或模型更正）
     // 貼上的整段簡訊（pasted）可以由手機或模型更正（裡面可能夾著真正要問的事，PR #127 審查）：不算十足把握
-    const strong = ruled && !(rules.also || []).length && !rules.pasted && ((rules.intent === 'bus_route' && !!rules.route) || KEYWORD_INTENTS.has(rules.intent));
+    const strong = strongRule(rules);
     const pick = meta ? [rules.help && !rules.greet ? 'help' : 'chat', 'rules'] : rules.followUp ? [rules.intent === 'trip' || !Object.hasOwn(JUDGE_INTENTS, rules.intent) ? 'trip' : rules.intent, 'rules'] : strong && ((b && b.intent !== rules.intent) || (sure && a.intent !== rules.intent)) ? [rules.intent, 'rules'] : sure ? [a.intent, 'embed'] : b ? [b.intent, dev ? 'device' : 'llm']
       : ruled || !a ? [rules.intent, 'rules'] : a.confidence >= UNSURE_FLOOR ? [a.intent, 'embed'] : ['unknown', 'embed'];
     const [intent0, source] = pick;
@@ -145,7 +153,9 @@ export function createJudge({ embed = null, llm = null, threshold = CONFIDENT } 
     const states = meta ? [] : [...new Set([...rules.states.filter((k) => JUDGE_STATES.includes(k)), ...agree])];
     // 範圍外（unknown）：手機或伺服器模型寫的主題（使用者想做什麼）帶著，回答時說得出聽懂了什麼（2026-11-23）
     const topic = intent === 'unknown' && !meta ? b?.topic || null : null;
-    return { intent, states, confidence: a?.confidence ?? null, source, llmUsed: Boolean(b && !dev), ...(topic && { topic }), ...(dev && { engine: device.engine }), ...(devEmbed && source === 'embed' && { engine: EMBED_ENGINE }), ...(rules.followUp && { followUp: true, states: [...new Set([...rules.states, ...states])] }), ...(rules.mode && { mode: rules.mode }) };
+    // signals：分流訊號的原料（ADR-0025；core/agent/escalate.js）——三方各自說什麼、規則有沒有十足把握；不含對話內容，不送前端
+    const signals = { rules: rules.intent, strong, meta, device: dev ? dev.intent : null, embedTop: a ? (a.top || [{ intent: a.intent, confidence: a.confidence }]).slice(0, 3) : [] };
+    return { intent, states, confidence: a?.confidence ?? null, source, llmUsed: Boolean(b && !dev), signals, ...(topic && { topic }), ...(dev && { engine: device.engine }), ...(devEmbed && source === 'embed' && { engine: EMBED_ENGINE }), ...(rules.followUp && { followUp: true, states: [...new Set([...rules.states, ...states])] }), ...(rules.mode && { mode: rules.mode }) };
   };
   const judge = (text, history, opts = {}) => run(text, history, opts);
   /** 快速版：只用 A＋規則（幾毫秒；有裝置端提示也一起用），讓阿幫一送出就能說聽懂了什麼；完整版（含模型）之後再補狀態 */

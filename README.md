@@ -83,6 +83,8 @@ npm run app:sync          # 手機 App：打包 dist/app 並同步到 android/�
 
 台鐵／高鐵導訂票需另在 TDX 會員中心申請「臺鐵訂票導訂」「高鐵訂票導訂」權限。
 
+問阿幫的用量上限（環境變數，預設值見 `.env.example`、細節見 `docs/AGENT.md` §6）：`AGENT_RPM`／`AGENT_RPD`（每 IP 每分鐘／每日）、`AGENT_DAILY_BUDGET`（全站每日模型呼叫）、`AGENT_TURN_MS`（一輪最久多久）；手機聽不懂時經使用者同意交給伺服器大模型（ADR-0025）另有 `AGENT_ESCALATE_RPD`（每 IP 每日升級次數，預設 20，與 `AGENT_DAILY_BUDGET` 共用）與 `AGENT_ESCALATE_MS`（升級那一輪最久多久，預設 20000 毫秒，超過改用內建規則回答）。
+
 ## 用 Claude 連阿幫（MCP）
 
 ### Claude 自訂連接器（遠端）

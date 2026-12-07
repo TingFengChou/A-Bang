@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, devices } from 'playwright';
 import { generateKeyPairSync } from 'node:crypto';
@@ -2592,7 +2593,7 @@ test('回答在手機上寫：思考動畫出現「在手機上寫回答」→ �
     await page.fill('.chat-form input', '從西門町去台北101');
     await page.press('.chat-form input', 'Enter');
     await page.waitForSelector('.bubble.final', { timeout: 20000 });
-    assert.deepEqual(bodies[0].clientCaps, { edgeWrite: true, engine: 'gemini-nano' });
+    assert.deepEqual(bodies[0].clientCaps, { edgeWrite: true, engine: 'gemini-nano', escalate: true }); // escalate：設定「聽不懂時」預設每次問我（ADR-0025）
     const r = await page.evaluate(() => window.__think);
     assert.ok(r.texts.some((x) => /在手機上寫回答/.test(x)), r.texts.join(' | '));
     const w = await page.evaluate(() => window.__writes);
@@ -2620,6 +2621,72 @@ test('回答在手機上寫：思考動畫出現「在手機上寫回答」→ �
     assert.match(card, /[12] 次（只記在這支手機）/); // 第二題的程式版太長時不改寫（不算）
     assert.match(card, /([12])／\1 次（100%）/);
   }, { init: THINK_RECORDER + FAKE_EDGE_WRITE('ok'), motion: true, ignore: /not in test/ });
+});
+
+// ───── 聽不懂時交給伺服器 AI（ADR-0025，HY-09）：假的模型伺服器（OpenAI 相容），手機判斷說聽不懂 ─────
+const FAKE_EDGE_UNKNOWN = FAKE_EDGE_WRITE('ok').replace('{"intent":"trip","states":[]}', '{"intent":"unknown","states":[]}');
+test('聽不懂時交給伺服器 AI：提議三個選項（模型 0 次）→ 按「交給伺服器 AI」→ 伺服器 AI 回答並照實說；不送情境與常用地點；設定「不要交給」就不提議；截圖', async () => {
+  const reqs = [];
+  const fake = createServer((req, res) => {
+    let b = '';
+    req.on('data', (d) => { b += d; });
+    req.on('end', () => {
+      reqs.push(JSON.parse(b || '{}'));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '淡水老街在新北市淡水區，搭捷運淡水信義線到淡水站，走路約 5 分鐘就到。' }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20 } }));
+    });
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  const { proc, base: b2 } = await startServer({ DEMO_MODE: '', DEMO_CLOCK: '', AGENT_PROVIDER: 'local', LOCAL_LLM_URL: `http://127.0.0.1:${fake.address().port}/v1`, LOCAL_LLM_MODEL: 'fake-8b' });
+  try {
+    await withPage(DEVICES.phone, '#/agent', async (page) => {
+      const bodies = agentBodies(page);
+      await page.evaluate(() => localStorage.setItem('abang.places', JSON.stringify({ 家: { name: '家', lat: 25.0123, lon: 121.4567 } })));
+      await page.fill('.chat-form input', '淡水老街好玩嗎');
+      await page.press('.chat-form input', 'Enter');
+      await page.waitForSelector('.ask[data-about="escalate"] .ask-opt', { timeout: 20000 });
+      assert.deepEqual(await page.locator('.ask[data-about="escalate"] .ask-opt').allTextContents(), ['交給伺服器 AI', '只送這一句', '不用了']);
+      assert.match(await page.textContent('.ask[data-about="escalate"] .ask-q'), /伺服器上的 AI 模型.*最近幾則/);
+      assert.equal(bodies[0].clientCaps.escalate, true, '設定預設「每次問我」');
+      assert.equal(bodies[0].escalate, undefined, '沒按之前不帶同意');
+      assert.equal(reqs.length, 0, '沒同意：模型呼叫 0 次');
+      await shot(page, 'phone-escalate-offer');
+      await page.click('.ask[data-about="escalate"] .ask-opt:text-is("交給伺服器 AI")');
+      await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length >= 2, null, { timeout: 20000 });
+      const b = bodies.at(-1);
+      assert.deepEqual(b.escalate, { consent: true, mode: 'ask', reason: 'U1', scope: 'thread' });
+      assert.equal(b.context, undefined, '不送情境');
+      assert.equal(b.savedPlaces, undefined, '不送常用地點');
+      assert.deepEqual(b.messages.map((m) => m.content), ['淡水老街好玩嗎'], '重送同一句（前文不重複）');
+      assert.equal(reqs.length, 1, '同意後呼叫一次模型');
+      const sent = JSON.stringify(reqs[0]);
+      assert.ok(!sent.includes('25.0123') && !sent.includes('121.4567'), '模型看不到常用地點座標');
+      assert.match(await page.locator('.bubble.final').last().textContent(), /淡水老街在新北市淡水區/);
+      assert.ok(await page.locator('text=這題交給阿幫伺服器上的 AI 模型再看一次').count(), '回答上方照實說交給了誰');
+      await shot(page, 'phone-escalate-answer');
+      // 設定「不要交給」：不提議（照舊放聽不懂的選項）
+      await page.evaluate(() => localStorage.setItem('abang.escalate', 'never'));
+      await page.fill('.chat-form input', '公車到板橋了嗎');
+      await page.press('.chat-form input', 'Enter');
+      await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length >= 3, null, { timeout: 20000 });
+      assert.equal(bodies.at(-1).clientCaps.escalate, undefined);
+      assert.equal(await page.locator('.ask[data-about="escalate"]:not(.answered)').count(), 0);
+      assert.equal(reqs.length, 1);
+    }, { init: FAKE_EDGE_UNKNOWN, origin: b2, ignore: /not in test/ });
+    // 設定頁：「聽不懂時」三選一，預設每次問我
+    await withPage(DEVICES.phone, '#/settings', async (page) => {
+      await page.waitForSelector('.esc-seg');
+      assert.deepEqual(await page.locator('.esc-seg button').allTextContents(), ['每次問我', '直接交給', '不要交給']);
+      assert.equal(await page.getAttribute('.esc-seg [data-esc-pref="ask"]', 'aria-checked'), 'true');
+      await page.click('.esc-seg [data-esc-pref="auto"]');
+      assert.equal(await page.evaluate(() => localStorage.getItem('abang.escalate')), 'auto');
+      await page.locator('.esc-seg').scrollIntoViewIfNeeded();
+      await shot(page, 'phone-escalate-settings');
+    }, { origin: b2 });
+  } finally {
+    proc.kill();
+    fake.close();
+  }
 });
 
 test('回答在手機上寫：數字被改 → 顯示程式版並標示；截圖', async () => {
@@ -2671,7 +2738,7 @@ test('回答在手機上寫：聽不懂時不用伺服器模型，阿幫問您�
     await ask.locator('.ask-opt', { hasText: '現在天氣' }).click();
     await page.waitForFunction(() => document.querySelectorAll('.bubble.final').length >= 2, null, { timeout: 20000 });
     assert.equal(bodies.at(-1).messages.at(-1).content, '現在天氣如何');
-    assert.deepEqual(bodies.at(-1).clientCaps, { edgeWrite: true, engine: 'gemini-nano' });
+    assert.deepEqual(bodies.at(-1).clientCaps, { edgeWrite: true, engine: 'gemini-nano', escalate: true }); // escalate：設定「聽不懂時」預設每次問我（ADR-0025）
   }, { init: FAKE_EDGE_WRITE('ok'), ignore: /not in test/ });
 });
 

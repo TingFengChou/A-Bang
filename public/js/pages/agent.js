@@ -42,6 +42,7 @@ import { looksLikeMessage } from '../../../core/vision-text.js';
 const SCAM_Q = /詐騙|是不是騙|騙人的|\bscam\b|\bfraud\b/i;
 import { mountDramaHint, dramaHintOn } from '../drama-hint.js';
 import { hasCar, hasScooter } from '../my-car.js';
+import { escalateFields } from '../escalate-pref.js';
 import { createRounds } from '../agent/collapse.js';
 import { linkReminders } from '../agent/chat-links.js';
 
@@ -309,6 +310,8 @@ export default {
       disclaimerZh = data.disclaimer;
     }).catch(() => {});
     let lastView = null;
+    let latestView = null; // 最近送出的那一輪（「交給伺服器 AI」只對最新一輪有效）
+    let escQueued = null; // 回答還在寫時按了「交給伺服器 AI」：這一輪結束後再送（ADR-0025）
     // 在卡片或公車頁設定／取消到站提醒後，下一步建議跟著更新（已提醒就不再建議）
     const onWatch = () => { if (busy) return; if (lastView && (dynamic ? !pinnedDefaults : chips.classList.contains('next'))) showNext(lastView); }; // 送出中不換（答完會依新的一輪重算）
     window.addEventListener('abang:arrival-watch', onWatch);
@@ -440,7 +443,11 @@ export default {
     takeQuery(query);
     if (dynamic) refreshSuggest(); // 帶問題進來時只放規則（holdEdge），不請手機猜
 
-    async function send(raw, { pageContext = '', voice: spoken = false, follow = false } = {}) {
+    /**
+     * @param {{ pageContext?: string, voice?: boolean, follow?: boolean, escalate?: object|null, deviceJudge?: object|null }} [opts]
+     *   escalate：按了「交給伺服器 AI」重送同一句（ADR-0025；deviceJudge 沿用那一輪的，伺服器才核對得上理由碼）
+     */
+    async function send(raw, { pageContext = '', voice: spoken = false, follow = false, escalate: consent = null, deviceJudge: judged = null } = {}) {
       const q = String(raw || '').trim().slice(0, 500);
       if (!q) return;
       let pendingAsk = null;
@@ -464,31 +471,41 @@ export default {
       if (dynamic) pruneAfterSend(chips, q); // 先拿掉跟這句相同的建議、綁上一輪的動作（答完再換新的）
       pageRow.hidden = true;
       history.push({ role: 'user', content: q });
+      const histAt = history.length; // 這一句在前文的位置（交給伺服器 AI 重送時退回到這裡）
       if (!pendingAsk && !follow && agentId === 'life') recordAsk(q); // 您問過的問題（首頁短選項用；只在手機，core/ask-log.js 只記短問句）
       const turn = el('div', 'turn');
       const round = el('div', 'round', el('div', `msg user${spoken ? ' spoken' : ''}`, q), turn); // 一輪＝提問＋回答（用說的：泡泡上一個小麥克風）
       log.append(round);
       const view = turnView(turn, /[A-Za-z]{2,}/.test(q) && !/[一-鿿]/.test(q) ? 'en' : null, (e) => rounds.progress(round, e)); // 先猜（第一個畫面用）；伺服器的 status 事件會說這一輪真正的語言
       view.round = round;
+      Object.assign(view, { q, histAt, pendingAsk: pendingAsk || consent?.pendingAsk || null }); // pendingAsk：交給伺服器 AI 重送時一起帶（伺服器核對「問過仍接不回」U3）
+      latestView = view;
       rounds.start(round, { q, view, follow, keepPrev: !!pendingAsk }); // 可能在回答「阿幫問你」（對不上按鈕）：上一輪先留著（collapse.js 答完再看）
       try {
         // 手機 App：先在裝置上判斷意圖與狀態（最多等 1.8 秒；不可用就不帶，伺服器照常判斷）
         // 同一次呼叫也決定要不要先問一題（ADR-0020）：情境只在手機上組、只給手機上的模型看（不含座標、地址、健康資料）
         const asked = askedLast;
         askedLast = [];
-        const judgeOpts = agentId === 'life' && edgeJudgeReady() ? { context: judgeContext({ summary: contextText(suggestCtx()), located: await locationGranted().catch(() => null), saved: Object.keys(loadPlaces()), asked }), asked } : {};
-        const deviceJudge = agentId === 'life' ? await edgeJudge(q, history.slice(0, -1).filter((m) => m.role === 'user').map((m) => m.content), judgeOpts) : null;
-        const clientCaps = agentId === 'life' ? await edgeWriteCaps() : null; // 回答也在手機上寫（ADR-0017）：伺服器不呼叫模型
+        // 交給伺服器 AI 重送（consent）：不再請手機判斷，沿用那一輪的（伺服器用同一組輸入核對理由碼）
+        const judgeOpts = !consent && agentId === 'life' && edgeJudgeReady() ? { context: judgeContext({ summary: contextText(suggestCtx()), located: await locationGranted().catch(() => null), saved: Object.keys(loadPlaces()), asked }), asked } : {};
+        const deviceJudge = consent ? judged : agentId === 'life' ? await edgeJudge(q, history.slice(0, -1).filter((m) => m.role === 'user').map((m) => m.content), judgeOpts) : null;
+        // 回答也在手機上寫（ADR-0017）：伺服器不呼叫模型；設定「聽不懂時」決定要不要提議或直接交給伺服器 AI（ADR-0025）
+        const { clientCaps, escalate: autoEscalate } = agentId === 'life' ? escalateFields(await edgeWriteCaps()) : { clientCaps: null };
+        const { pendingAsk: pendingAgain, ...consentBody } = consent || {}; // 重送時帶回那一輪的 pendingAsk（不在 escalate 欄位裡）
+        if (pendingAgain) pendingAsk = pendingAgain;
+        const escalate = consent ? consentBody : autoEscalate;
         view.writeEngine = clientCaps?.engine;
+        view.deviceJudge = deviceJudge;
         view.device(deviceJudge); // 「阿幫在想」：手機上聽懂了什麼（沒有就改由伺服器判斷）
-        // 常用地點：只送這段對話提到的（「回家」才送家）
-        const savedPlaces = agentId === 'life' ? placesFor(history.slice(-10).filter((m) => m.role === 'user').map((m) => m.content)) : undefined;
-        const ctxText = [context, pageContext].filter(Boolean).join('；').slice(0, 200);
+        // 常用地點：只送這段對話提到的（「回家」才送家）；交給伺服器 AI 的重送不送常用地點與情境（ADR-0025）
+        const savedPlaces = agentId === 'life' && !consent ? placesFor(history.slice(-10).filter((m) => m.role === 'user').map((m) => m.content)) : undefined;
+        const ctxText = consent ? '' : [context, pageContext].filter(Boolean).join('；').slice(0, 200);
+        const messages = consent?.scope === 'sentence' ? history.slice(-1) : history.slice(-10); // 只送這一句：前文不送
         const habitState = agentId === 'life' ? habitRequest() : null; // 同意過的偏好比例、說過的預設狀況、可以問的候選（只有方式與次數；habits.js）
         const userState0 = agentId === 'life' && !dramaHintOn() ? { ...habitState, dramaHint: false } : habitState; // 設定關掉等車推短劇：伺服器就不查也不推（ADR-0019）
         const vehicles = agentId === 'life' ? { ...(hasCar() && { car: true }), ...(hasScooter() && { scooter: true }) } : {}; // 我有車、我有機車：行程比較加入自己開車、騎機車
         const userState = Object.keys(vehicles).length ? { ...userState0, ...vehicles } : userState0; // 都沒有：照原本（沒有 userState 就不送）
-        await runAgent({ messages: history.slice(-10), ...(ctxText && { context: ctxText }), ...(deviceJudge && { deviceJudge }), ...(clientCaps && { clientCaps }), ...(savedPlaces && { savedPlaces }), ...(userState && { userState }), ...(pendingAsk && { pendingAsk }), ...(agentId === 'life' && { turn: turnNo, deviceActions: { can: deviceActionsCan(), trip: !!lastTrip } }) }, (e) => { // turn：這段對話第幾輪（等車推劇輪替用）
+        await runAgent({ messages, ...(ctxText && { context: ctxText }), ...(deviceJudge && { deviceJudge }), ...(clientCaps && { clientCaps }), ...(savedPlaces && { savedPlaces }), ...(userState && { userState }), ...(pendingAsk && { pendingAsk }), ...(escalate && { escalate }), ...(agentId === 'life' && { turn: turnNo, deviceActions: { can: deviceActionsCan(), trip: !!lastTrip } }) }, (e) => { // turn：這段對話第幾輪（等車推劇輪替用）
           // 隱私：防詐頁貼上的內容只送給本站伺服器分析，不保存（AGENT_ANTIFRAUD.md §1）
           if (e.type === 'status' && MODE_TEXT[e.mode]) modeLine.textContent = modeText(e);
           if (e.type === 'status' && agentId === 'life') noteAgentStatus(e); // 「阿幫的腦袋」（#/ai）顯示最近一輪由誰回答、誰先聽懂（只記模式與來源，不含內容）
@@ -511,6 +528,7 @@ export default {
         view.finish?.();
         busy = false; sendBtn.disabled = false; context = '';
         if (pendingQ) { const p = pendingQ; pendingQ = null; queueMicrotask(() => send(p.q, { pageContext: p.pageContext, voice: p.voice, follow: p.follow })); }
+        else if (escQueued) { const x = escQueued; escQueued = null; queueMicrotask(() => escalateAgain(x.view, x.o)); } // 回答途中按了「交給伺服器 AI」
         if (!matchMedia('(pointer: coarse)').matches) input.focus(); // 手機不自動聚焦：鍵盤會跳出來蓋住回答
         if (myGen === gen) rounds.end(round); // 摘要、目錄（清除本機資料後不再寫）
       }
@@ -698,7 +716,7 @@ export default {
             openAsk?.skip();
             const mine = loadPlaces(); // 常用地點的選項（回家、從公司出發）：這支手機有設定才顯示
             const shown = { ...e, options: (e.options || []).filter((o) => !o.saved || mine[o.saved]) };
-            const ctl = mountAsk(shown, { lang: turnLang, onAnswer: (o) => answerAsk(o, view, turnLang) });
+            const ctl = mountAsk(shown, { lang: turnLang, onAnswer: (o) => answerAsk(o, view, turnLang, shown) });
             openAsk = ctl;
             view.ask = ctl;
             view.askOpen = () => ctl.open(); // 長對話：問題還開著，這一輪先不收
@@ -802,14 +820,28 @@ export default {
       if (view === lastView && !busy && (dynamic ? !pinnedDefaults : chips.classList.contains('next'))) showNext(view); // 「接下來可以」也跟著換（改推叫車就不給公車到站提醒）；使用者切到「其他問題」就不蓋掉
     }
 
-    function answerAsk(o, view, lang) {
+    /** 交給伺服器 AI：前文退回到這一句之前，帶同意重送同一句（沿用那一輪的手機判斷） */
+    function escalateAgain(view, o) {
+      if (view !== latestView || busy) return;
+      if (history[view.histAt - 1]?.content === view.q) history.length = view.histAt - 1;
+      const consent = { consent: true, mode: 'ask', reason: o.reason, scope: o.scope === 'sentence' ? 'sentence' : 'thread' };
+      send(view.q, { escalate: { ...consent, ...(view.pendingAsk && { pendingAsk: view.pendingAsk }) }, deviceJudge: view.deviceJudge, follow: true });
+    }
+    function answerAsk(o, view, lang, ask = null) {
       const en = lang === 'en';
+      if (o.kind === 'dismiss' && ask?.about === 'escalate') return en ? "OK, I won't send it." : '好，不交給伺服器。';
       if (o.kind === 'state') {
         if (view.dg) { view.dg.addState(o.state, o.source === 'usual' ? 'usual' : 'picked'); return en ? `Recalculated: ${o.label}.` : `好，照「${o.label}」重算了。`; } // 「這次也帶東西嗎？」→ 是＝你說過：常帶東西
         if (o.say) queueMicrotask(() => send(o.say)); // 沒有決策圖可以即時重算：說成一句送出
         return '';
       }
       if (o.kind === 'reply') { queueMicrotask(() => send(o.say)); return ''; }
+      if (o.kind === 'escalate') { // 交給伺服器 AI（ADR-0025）：重送同一句、帶同意；前文退回到這一句之前（不重複）
+        if (view !== latestView || !view.q) return en ? 'Ask it again, then tap to send it to the server AI.' : '請再問一次，再按「交給伺服器 AI」。';
+        if (busy) escQueued = { view, o }; // 手機還在寫這一輪的回答：寫完再送（前文要先有這一輪的回答才退得回去）
+        else queueMicrotask(() => escalateAgain(view, o));
+        return o.scope === 'sentence' ? (en ? 'OK, sending just this message to the server AI…' : '好，只把這一句交給伺服器的 AI…') : (en ? 'OK, sending it to the server AI…' : '好，交給伺服器的 AI 再看一次…');
+      }
       if (o.kind === 'action') { // 沿用卡片的 host 動作；連結類由 host 先確認（ADR-0011）
         const a = o.action || {};
         if (a.name === 'openLink') host.openLink(a.url, a.confirm ? { confirm: a.confirm } : {});
@@ -861,7 +893,7 @@ export default {
       voiceRelease: () => voice?.release(),
       voiceCancel: () => voice?.cancel(),
       /** 設定頁清除本機資料：畫面上的對話也一起清掉 */
-      clear() { gen++; clearChat(); opening = null; history.length = 0; pendingQ = null; openAsk = null; askedLast = []; turnNo = 0; seenCards.clear(); context = ''; lastTripTo = null; lastTrip = null; lastDecision = null; pastWrap = null; cards.forEach((c) => c.destroy?.()); cards.length = 0; log.replaceChildren(); rounds.clear(); clearLinks(); turnsLog.length = 0; lastView = null; edgeMemo = { text: '', asks: null }; pinnedDefaults = false; if (dynamic) refreshSuggest(); else showDefaults(); },
+      clear() { gen++; clearChat(); opening = null; history.length = 0; pendingQ = null; openAsk = null; askedLast = []; turnNo = 0; seenCards.clear(); context = ''; lastTripTo = null; lastTrip = null; lastDecision = null; pastWrap = null; cards.forEach((c) => c.destroy?.()); cards.length = 0; log.replaceChildren(); rounds.clear(); clearLinks(); turnsLog.length = 0; lastView = null; edgeMemo = { text: '', asks: null }; pinnedDefaults = false; latestView = null; escQueued = null; if (dynamic) refreshSuggest(); else showDefaults(); },
       /** 從哪一頁打開（浮動阿幫）：那一頁可以問的問題；點了才把這一頁的說明一起送（自己打的問題不帶）；null＝清掉 */
       setPage(hint) {
         const pc = String(hint?.context || '');
