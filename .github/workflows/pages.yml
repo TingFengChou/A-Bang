@@ -1,10 +1,10 @@
 # 文件網站（M6-07）：把 docs/（index.html、規格、原型）發布到 GitHub Pages。
 # 需要在 repo Settings → Pages 把 Source 設為「GitHub Actions」（只需設定一次）。
+# 2026-12-07 Austin 決定先停用（F3）：repo 沒開 Pages，推 main 時每次都失敗。
+# 現在只能在 Actions 頁面手動執行；開了 Pages 後再把 push 觸發加回來：
+#   push: { branches: [main], paths: ['docs/**', '.github/workflows/pages.yml'] }
 name: pages
 on:
-  push:
-    branches: [main]
-    paths: ['docs/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
