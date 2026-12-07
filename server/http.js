@@ -26,6 +26,8 @@ import { edgeModelFile, EDGE_VENDOR } from './edge-model.js';
 import { checkRequest } from '../core/agent/suggest-check.js';
 import { createLogger, routeOf } from './log.js';
 import { hasProfile } from '../core/agents/index.js';
+import { createReportStore } from '../core/answer-report.js';
+import { createReportHandler } from './report.js';
 
 const log = createLogger(); // 一行一個 JSON（M6-02）
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -48,6 +50,9 @@ const agent = createAgentHandler({ svc, judge: judgeSetup.judge, log: ({ agent: 
 // /api/v1/status 的 agent：由誰回答（claude／local／demo、模型名稱）與判斷層成員（嵌入分類器、伺服器模型有沒有）；「阿幫的腦袋」頁（#/ai）照實顯示。不含金鑰與網址
 const routes = restRoutes(svc, { agentInfo: () => { const j = judgeSetup.info(); return { ...agent.mode, judge: { embed: Boolean(j.embed), llm: Boolean(j.llm) } }; } });
 const OPENAPI = JSON.stringify(buildOpenApi(svc));
+// 回報這個回答（HY-11）：每天一個 NDJSON 檔（預設 .cache/reports/；ANSWER_REPORT_DIR=off 只留在記憶體）
+const reportDir = process.env.ANSWER_REPORT_DIR === 'off' ? null : process.env.ANSWER_REPORT_DIR || fileURLToPath(new URL('../.cache/reports/', import.meta.url));
+const reports = createReportHandler({ store: createReportStore({ dir: reportDir }), log: (m, o) => log.info(m, o) });
 // Swagger UI：只提供這幾個檔（白名單，不開放整個 node_modules）
 const SWAGGER_DIR = fileURLToPath(new URL('../node_modules/swagger-ui-dist/', import.meta.url));
 const SWAGGER_FILES = { 'swagger-ui.css': 'text/css; charset=utf-8', 'swagger-ui-bundle.js': 'text/javascript; charset=utf-8' };
@@ -184,6 +189,18 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { data: checkRequest(body, { log: (m, o) => log.info(m, o) }) }, cors); // log 只記數量，不記句子
     }
 
+    // 回報這個回答（HY-11）：只收原因、意圖、回答來源、版本（zod strict）；限流鍵是每天換鹽的雜湊，log 不記 IP
+    if (path === '/api/v1/report') {
+      const cors = appCors(req);
+      if (req.method === 'OPTIONS') return end(res, 204, cors);
+      if (req.method !== 'POST') return send(res, 405, { error: '請以 POST 呼叫' }, { ...cors, allow: 'POST' });
+      const bad = postGuard(req);
+      if (bad) return send(res, bad.status, { error: bad.error }, cors);
+      const lim = reports.limit(clientIp(req));
+      if (!lim.ok) return send(res, 429, { error: `回報太多次了，請 ${Math.ceil(lim.retryAfterSec / 60)} 分鐘後再試`, retryAfterSec: lim.retryAfterSec }, { ...cors, 'retry-after': String(lim.retryAfterSec) });
+      return send(res, 200, { data: await reports.handle(await readJson(req)) }, cors);
+    }
+
     // 短劇封面（伺服器代抓，ADR-0019 2026-11-23）：手機只跟阿幫拿圖，片庫的圖片伺服器看不到使用者；沒有封面回 404（畫面改用劇名第一個字）
     const dc = path.match(/^\/api\/v1\/drama\/cover\/([\w-]{1,64})$/);
     if (dc) {
@@ -229,7 +246,7 @@ const server = createServer(async (req, res) => {
     const status = e instanceof UserError ? e.status || 400 : e.status === 429 ? 429 : 502;
     if (!(e instanceof UserError)) log.error('request failed', e, { method: req.method, route: routeOf(path) });
     // API 與 MCP 的錯誤也要帶 CORS，跨網域的 client 才讀得到錯誤訊息；413 回完就關連線（剩下的 body 不讀）
-    const appOnly = path.startsWith('/api/v1/agent') || path === '/api/v1/suggest/check'; // 只給本站與 App：錯誤也不帶 *（V8-1）
+    const appOnly = path.startsWith('/api/v1/agent') || path === '/api/v1/suggest/check' || path === '/api/v1/report'; // 只給本站與 App：錯誤也不帶 *（V8-1）
     const headers = { ...(!appOnly && (path.startsWith('/api/') || path.startsWith('/mcp')) ? CORS : {}), ...(appOnly && appCors(req)), ...(status === 413 && { connection: 'close' }) };
     if (!res.headersSent) send(res, status, { error: publicMessage(e) }, headers);
   }

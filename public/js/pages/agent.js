@@ -43,6 +43,7 @@ const SCAM_Q = /詐騙|是不是騙|騙人的|\bscam\b|\bfraud\b/i;
 import { mountDramaHint, dramaHintOn } from '../drama-hint.js';
 import { hasCar, hasScooter } from '../my-car.js';
 import { escalateFields } from '../escalate-pref.js';
+import { mountReport, answerSource } from '../agent/report.js';
 import { createRounds } from '../agent/collapse.js';
 import { linkReminders } from '../agent/chat-links.js';
 
@@ -514,6 +515,7 @@ export default {
         await view.flush();
         view.finish(); // 沒查工具的一輪（只問你一題…）：收掉「小幫手討論中」
         if (myGen !== gen) return; // 回答途中按了清除本機資料：不寫回、不存
+        if (view.textEl?.isConnected) view.textEl.after(reportFor(view)); // 回報這個回答（HY-11）：回答下面，只送原因、意圖、來源、版本
         if (view.text) history.push({ role: 'assistant', content: (view.draft ?? view.text).slice(0, 500) }); // 手機改寫的那一輪：前文用程式版（規則路徑讀得到「剛剛那班」「沒拿到你的位置」），畫面顯示改寫
         turnsLog.push({ q, results: view.results, decision: view.decision, lang: view.lang, round }); // round：建議跟著最新一輪（展開舊輪時也一樣）
         if (turnsLog.length > 3) turnsLog.shift();
@@ -567,6 +569,8 @@ export default {
         switch (e.type) {
           case 'status':
             turn.dataset.mode = e.mode;
+            view.mode = e.mode; // 回報這個回答（HY-11）：回答是誰寫的
+            if (e.escalate) view.escalated = true;
             view.judge = e.judge || null;
             if (e.lang) {
               turnLang = e.lang === 'en' ? 'en' : null; view.lang = turnLang; think.setLang(turnLang); chromeLang(turnLang); // 伺服器說這一輪用哪種語言（S12g）；送出前的猜測只用在「討論中」等第一個畫面
@@ -820,6 +824,14 @@ export default {
       if (view === lastView && !busy && (dynamic ? !pinnedDefaults : chips.classList.contains('next'))) showNext(view); // 「接下來可以」也跟著換（改推叫車就不給公車到站提醒）；使用者切到「其他問題」就不蓋掉
     }
 
+    /**
+     * 回報這個回答（HY-11）：意圖（防詐頁＝scam）、回答是誰寫的、用到的手機模型；不帶問題與回答文字
+     */
+    function reportFor(view) {
+      const source = answerSource({ writer: view.textEl?.closest('.turn')?.dataset.writer || null, mode: view.mode, escalated: !!view.escalated });
+      const engine = source === 'edge' ? view.writeEngine : view.judge?.engine;
+      return mountReport({ intent: agentId === 'antifraud' ? 'scam' : view.judge?.intent, source, engine, lang: view.lang });
+    }
     /** 交給伺服器 AI：前文退回到這一句之前，帶同意重送同一句（沿用那一輪的手機判斷） */
     function escalateAgain(view, o) {
       if (view !== latestView || busy) return;

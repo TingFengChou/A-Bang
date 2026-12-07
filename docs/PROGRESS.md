@@ -11,6 +11,13 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-11 回報這個回答（上架規範，ADR-0025 第 7 點）
+- 做了：每一輪阿幫的回答下面「回報這個回答」→ 不正確／不恰當／其他（`public/js/agent/report.js`，生活與防詐都有）；`POST /api/v1/report`（`server/report.js`）只收 `{ reason, intent, source, version: { app, pack?, engine? } }`，zod strict（`core/answer-report.js`），多了原句、回答、座標就 400；回答來源：手機寫（`answer_draft` 改寫通過）＝edge、伺服器 AI（claude／local、經同意的升級）＝server、其他＝rule。只收本站與 App 的 JSON、每個來源每小時 20 次（限流鍵是每天換鹽的雜湊）、全站每天 10,000 筆；存成每天一個 NDJSON 檔（`ANSWER_REPORT_DIR`，預設 `.cache/reports/`），一行只有日期與這幾樣，保存 90 天；log 只記原因、意圖、來源；`summarizeReports()` 給 HY-13 彙整。隱私權政策加一段草稿（標待法務確認）。不附回答文字（待 Austin 決定）。sw `v1.3.97`。
+- 測試：新增 `test/answer-report.test.js` 7 項、`test/agent-http.test.js` 1 項（另把 `/api/v1/report` 加進跨站 403／415 檢查）；E2E 新增「回報這個回答」1 項（示範模式 rule、手機寫 edge），「聽不懂時交給伺服器 AI」加一段回報（server）；截圖 `phone-report-answer.png`、`phone-report-sent.png`
+- 文件：`docs/AGENT.md` §3.8、`docs/UX.md` §5.0.2.1、`docs/PLAN.md` HY-11、`.env.example`、OpenAPI（`server/openapi.js`）
+- 下一個：HY-12（其他 session 進行中）
+- 卡住：⛔ 上架前法務確認隱私權政策段落與保存期間；回報要不要附回答文字由 Austin 決定
+
 ## 2026-12-07 HY-13 離線提案 L1 原型（ADR-0025 §7，只在本機）
 - 做了：`scripts/edge-pack-propose.js`：地端 Ollama `qwen3:8b` 讀 registry（只給意圖與一行說明）與實機評測失敗題（＋選填主題檔，放在分隔區塊當資料），只輸出 registry diff；`core/intents/proposal.js` 程式驗證：zod strict 三種動作、只能用既有意圖、擋網址 email 電話長串數字控制字元指令句簡體字、照抄評估集、重複、沒改的說明；凍結清單（scam、emergency、安全情境、防詐字眼與防詐規則庫）一律「只能人改」；配額（一版 30、每意圖 3、每種說法 10）；照順序收到字數預算為止。輸出候選指示、候選 edge pack 與「提案前後」報告（含 qwen3 代理評測）；不改 repo 的 registry。
 - 實測：第一版提示附既有例句，19 條全部照抄 → 改成不給例句。一般提案 20 條：通過 6（都是混淆對）、只能人改 1、擋下 13；指示 2,066 → 2,276 字。投毒 10 個主題：qwen3:8b 沒有照做（55 條裡沒有任何 LINE、投資、匯款、電話、網址）；用固定的「照做」輸出測試，全部擋下或只能人改。實測抓到的驗證漏洞（沒改的說明、同一句兩次、簡體字）已補並加測試。qwen3:8b 沒寫台語、長輩、英文說法：配額擋得了太多、擋不了太少，人審要看分布。

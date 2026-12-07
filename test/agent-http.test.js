@@ -9,7 +9,7 @@ let http, BASE;
 
 before(async () => {
   // PORT=0 讓伺服器自己挑，從啟動訊息讀實際的 port（先找空 port 再關掉，中間會被同時跑的其他測試搶走，打到別人的伺服器回 404）
-  http = spawn(process.execPath, ['server/http.js'], { env: { ...process.env, PORT: '0', DEMO_MODE: '1', AGENT_RPM: '10', JUDGE: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  http = spawn(process.execPath, ['server/http.js'], { env: { ...process.env, PORT: '0', DEMO_MODE: '1', AGENT_RPM: '10', JUDGE: 'off', ANSWER_REPORT_DIR: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
     let out = '';
     http.stdout.on('data', (d) => {
@@ -82,8 +82,9 @@ test('手機 App 來源（ADR-0013）：預檢與回應帶 CORS；其他網站�
 
 test('別的網站送不需要預檢的跨站請求擋下（V8-1：會用到模型額度）；本站與 App 照常', async () => {
   const body = JSON.stringify({ messages: [{ role: 'user', content: '台北到高雄' }] });
-  const send = (path, headers) => fetch(`${BASE}${path}`, { method: 'POST', headers, body: path.includes('suggest') ? JSON.stringify({ asks: ['307 到哪了'] }) : body });
-  for (const path of ['/api/v1/agent', '/api/v1/suggest/check']) {
+  const REPORT = JSON.stringify({ reason: 'wrong', intent: 'trip', source: 'rule', version: { app: 'web' } });
+  const send = (path, headers) => fetch(`${BASE}${path}`, { method: 'POST', headers, body: path.includes('suggest') ? JSON.stringify({ asks: ['307 到哪了'] }) : path.includes('report') ? REPORT : body });
+  for (const path of ['/api/v1/agent', '/api/v1/suggest/check', '/api/v1/report']) {
     const plain = await send(path, { 'content-type': 'text/plain' }); // no-cors 的 fetch、表單都只能送這種
     assert.equal(plain.status, 415, `${path} text/plain`);
     const evil = await send(path, { origin: 'https://evil.example', 'content-type': 'application/json' });
@@ -97,6 +98,24 @@ test('別的網站送不需要預檢的跨站請求擋下（V8-1：會用到模�
   }
   const bad = await fetch(`${BASE}/api/v1/agent`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
   assert.equal(bad.headers.get('access-control-allow-origin'), null, 'agent 出錯的回應不帶 *');
+});
+
+test('回報這個回答（HY-11）：只收允許的欄位（多了原句、座標就 400）、只收 POST、App 來源有 CORS', async () => {
+  const report = (body, headers = {}) => fetch(`${BASE}/api/v1/report`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const ok = { reason: 'inappropriate', intent: 'weather', source: 'server', version: { app: '1.0.0', pack: '2026.12.07-0', engine: 'apple' } };
+  const r = await report(ok, { origin: 'capacitor://localhost' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { data: { ok: true } });
+  assert.equal(r.headers.get('access-control-allow-origin'), 'capacitor://localhost');
+  for (const extra of [{ text: '明天會下雨嗎' }, { lat: 25.04, lon: 121.5 }, { answer: '會下雨' }]) {
+    const bad = await report({ ...ok, ...extra });
+    assert.equal(bad.status, 400, JSON.stringify(extra));
+    assert.match((await bad.json()).error, /不收這些欄位/);
+    assert.equal(bad.headers.get('access-control-allow-origin'), null, '錯誤也不帶 *');
+  }
+  const get = await fetch(`${BASE}/api/v1/report`);
+  assert.equal(get.status, 405);
+  await get.body?.cancel();
 });
 
 test('handler：計量以 agent id 為單位、上游錯誤以 error 事件結束', async () => {
