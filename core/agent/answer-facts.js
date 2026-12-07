@@ -29,7 +29,7 @@ export function answerFacts(it, results = {}, { lang = 'zh' } = {}) {
   if (trip?.options?.length) {
     const opt = (o) => ({ name: o.name, minutes: o.minutes, cost: o.cost, arriveAt: o.arriveAt });
     const best = trip.options.find((o) => o.id === trip.best);
-    const ranked = (trip.ranking?.ranked || []).map((r) => trip.options.find((o) => o.id === r.id)).filter((o) => o && o.id !== trip.best);
+    const ranked = (trip.ranking?.ranked || []).filter((r) => !r.dominated).map((r) => trip.options.find((o) => o.id === r.id)).filter((o) => o && o.id !== trip.best); // 各方面都被比下去的不當備案（Pareto，ADR-0010 2026-12-07）
     out.trip = {
       departAt: trip.departAt,
       ...(best && { best: opt(best) }),

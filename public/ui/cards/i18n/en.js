@@ -208,6 +208,7 @@ export const MESSAGES = {
   'trip.title': '{from} → {to}',
   'trip.best': 'Best',
   'trip.alternatives': 'Alternatives',
+  'trip.dominated': 'No better than {name} on any count',
   'trip.arrive': 'Arrive {time}',
   'trip.wait': 'Wait {n} min',
   'trip.walk': 'Walk {n} min',

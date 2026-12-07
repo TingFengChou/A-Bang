@@ -66,6 +66,35 @@ const notWorthLast = (a, b) => (a.notWorth && b.unsure ? 1 : b.notWorth && a.uns
 export const effMinutes = (o) => Number(o?.minutes ?? 0) + Number(o?.longWait?.extra ?? 0);
 const effWait = (o) => Number(o?.waitMin ?? 0) + Number(o?.longWait?.extra ?? 0);
 
+/** 估的那一部分（UNCERTAIN）：est[k] 為 true＝整個值、數字＝估的那幾分／幾元（不含 longWait 多等的時間：那是班表算的） */
+function estPart(o, k) {
+  const e = o.est?.[k];
+  const own = Number(o[k] ?? 0);
+  return e === true ? own : Number(e) > 0 ? Math.min(Number(e), own) : 0;
+}
+
+/** 計分項目的原始值（越小越好）：總時間、等車用真正要等的（effMinutes）；0–1 程度值夾在 0～1（與計分相同） */
+function critVal(o, c) {
+  const v = c.key === 'minutes' ? effMinutes(o) : c.key === 'waitMin' ? effWait(o) : Number(o[c.key] ?? 0);
+  return c.scale === 'abs' ? Math.min(1, Math.max(0, v)) : v;
+}
+
+/** Pareto 支配（ADR-0010 2026-12-07）：a 在七個計分項目都不比 b 差、至少一項比較好 → b 被 a 支配，任何權重下都不該推 b。
+ *  保守看：a 估算的部分（est）照 UNCERTAIN 放大後仍不比 b 差才算（估的數字可能不準，不拿來把別人比下去）；
+ *  到站時間不明的公車（etaUnknown，等車是用 10 分估的）不比也不被比，交給既有的 unsure 規則；
+ *  叫車（PREMIUM_ROLES）時間與車資本來就是估算、多人時還是每人分攤（沒有標 est），不拿來把別人比下去（它自己可以被比下去）。差距小於 1e-9 視為相同（平手不算支配）。 */
+export function dominates(a, b) {
+  if (a === b || a.etaUnknown || b.etaUnknown || PREMIUM_ROLES.has(a.role)) return false;
+  let better = false;
+  for (const c of CRITERIA) {
+    const va = critVal(a, c) + estPart(a, c.key) * (UNCERTAIN[c.key] ?? 0);
+    const vb = critVal(b, c);
+    if (va > vb + 1e-9) return false;
+    if (va < vb - 1e-9) better = true;
+  }
+  return better;
+}
+
 /** 轉乘次數：有 transfers 就用；否則看分段（走路以外的段數 − 1）＋捷運本身的轉乘 */
 function transfersOf(o) {
   if (Number.isFinite(o.transfers)) return o.transfers;
@@ -106,8 +135,8 @@ export function decide(options, ctx = {}) {
   // 帶長輩、帶小孩、行動不便已包含少走路：不再疊加 lessWalk（權重會重複放大；PR #36 審查）
   if (states.some((k) => STATES[k].exclude)) states = states.filter((k) => k !== 'lessWalk');
 
-  // 1. 權重：基本權重 × 狀態倍數，再正規化成總和 1
-  const raw = Object.fromEntries(CRITERIA.map((c) => [c.key, c.base]));
+  // 1. 權重：基本權重 × 狀態倍數，再正規化成總和 1（ctx.base：只給敏感度報表試算用，scripts/decision-sensitivity.js；產品流程不帶）
+  const raw = Object.fromEntries(CRITERIA.map((c) => [c.key, Number(ctx.base?.[c.key] ?? c.base)]));
   for (const s of states) for (const [k, m] of Object.entries(STATES[s].boost)) raw[k] *= m;
   const sum = Object.values(raw).reduce((a, b) => a + b, 0);
   const weights = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v / sum]));
@@ -134,30 +163,43 @@ export function decide(options, ctx = {}) {
     return true;
   });
 
-  // 3. 各項正規化（越小越好 → 分數越高），乘上權重；習慣另外小幅加分（breakdown.habit）
-  // 總時間、等車用真正要等的（effMinutes：深夜等首班的方案照抵達時間比）
+  // 3. Pareto 排除（ADR-0010 2026-12-07）：各方面都不比另一個方案好的（dominates），任何權重下都不該推，不參與正規化、領域規則與習慣加分。
+  //    注意：比例正規化只看最低值，被支配的方案本來就不會改變別人的正規化分數；它的作用是不當「不划算」「太慢太便宜」等規則的參照、
+  //    習慣分不能讓它勝出、理由句不拿它當第二名。沒被支配的不會勝出的方案（0 元但很久的步行）造成的排序反轉，這裡解決不了。
+  //    照樣列在 ranked 最後面（dominated.vs、breakdown.dominated），使用者看得到、點得到。
+  //    使用者指定方式（mode）時不做：照他選的方式、分數照舊。ctx.pareto === false：只給報表比較前後用。
+  const dominators = new Map(); // 被支配的方案 → 支配它的方案
+  if (!ctx.mode && ctx.pareto !== false) {
+    for (const o of pool) {
+      const by = pool.filter((p) => dominates(p, o));
+      if (by.length) dominators.set(o, by);
+    }
+  }
+  const live = pool.filter((o) => !dominators.has(o));
+
+  // 4. 各項正規化（越小越好 → 分數越高），乘上權重；習慣另外小幅加分（breakdown.habit）
+  // 總時間、等車用真正要等的（effMinutes：深夜等首班的方案照抵達時間比）；最低值只看沒被支配的方案
   const val = (o, k) => (k === 'minutes' ? effMinutes(o) : k === 'waitMin' ? effWait(o) : Number(o[k] ?? 0));
   const habitOn = !!ctx.habit && !ctx.mode && !ctx.said;
   const fastest = Math.min(...pool.map((p) => val(p, 'minutes')));
-  const scored = pool.map((o) => {
+  const scoredAll = pool.map((o) => {
     const breakdown = {};
     for (const c of CRITERIA) {
       let norm;
       if (c.scale === 'abs') norm = 1 - Math.min(1, Math.max(0, val(o, c.key)));
-      else { const lo = Math.min(...pool.map((p) => val(p, c.key))); norm = (lo + c.k) / (val(o, c.key) + c.k); }
+      else { const lo = Math.min(...live.map((p) => val(p, c.key))); norm = (lo + c.k) / (val(o, c.key) + c.k); }
       breakdown[c.key] = norm * weights[c.key];
       // 估算值保守看（UNCERTAIN）：同一個最低值，但自己的值放大後再算一次，差額記在 uncertain
-      const e = o.est?.[c.key];
-      const own = Number(o[c.key] ?? 0); // 估的只有方案自己的值（不含 longWait 多等的時間：那是班表算的）
-      const part = e === true ? own : Number(e) > 0 ? Math.min(Number(e), own) : 0; // 估的那一部分
+      const part = estPart(o, c.key); // 估的那一部分（只有方案自己的值）
       if (c.scale === 'ratio' && UNCERTAIN[c.key] && part > 0) {
-        const lo = Math.min(...pool.map((q) => val(q, c.key)));
+        const lo = Math.min(...live.map((q) => val(q, c.key)));
         const less = ((lo + c.k) / (val(o, c.key) + part * UNCERTAIN[c.key] + c.k)) * weights[c.key] - breakdown[c.key];
         if (less < 0) breakdown.uncertain = (breakdown.uncertain ?? 0) + less;
       }
     }
     return { o, breakdown, base: Object.values(breakdown).reduce((a, b) => a + b, 0) };
   });
+  const scored = scoredAll.filter((x) => !dominators.has(x.o)); // 下面的領域規則只在沒被支配的方案之間做
   const pt = (x) => Math.round(x.base * 100);
   const top = (list) => list.reduce((a, x) => (!a || x.base > a.base ? x : a), null);
   /** 把 x 排到 ref 後面 1 分（顯示的分數剛好少 1 分），扣的分記在 breakdown[key]（負數，決策圖畫得出來） */
@@ -223,14 +265,25 @@ export function decide(options, ctx = {}) {
       }
     }
   }
-  const ranked = scored.map(({ o, breakdown, notWorth, tooLong, unsure, slowCheap }) => {
-    const bonus = habitOn ? habitBonus(o, ctx.habit, fastest) : 0;
+  // 被支配的方案：排到最後一個沒被支配的方案後面（breakdown.dominated），標支配它的方案裡分數最高的（dominated.vs）；不加習慣分（習慣不能讓各方面都比較差的勝出）
+  if (dominators.size) {
+    const last = scored.reduce((a, x) => (!a || x.base < a.base ? x : a), null);
+    for (const x of scoredAll) {
+      const by = dominators.get(x.o);
+      if (!by) continue;
+      const ref = top(scored.filter((y) => by.includes(y.o))) || scoredAll.find((y) => y.o === by[0]); // 支配關係會傳遞，一定有沒被支配的支配者；保險起見退回第一個
+      lower(x, last, 'dominated');
+      x.dominated = { vs: ref.o.id, why: `各方面都不比${ref.o.name}好` };
+    }
+  }
+  const ranked = scoredAll.map(({ o, breakdown, notWorth, tooLong, unsure, slowCheap, dominated }) => {
+    const bonus = habitOn && !dominated ? habitBonus(o, ctx.habit, fastest) : 0;
     if (bonus > 0) breakdown.habit = bonus;
     const score = Object.values(breakdown).reduce((a, b) => a + b, 0);
-    return { ...o, score: Math.round(score * 100), breakdown, ...(notWorth && { notWorth }), ...(tooLong && { tooLong }), ...(unsure && { unsure }), ...(slowCheap && { slowCheap }) };
-  }).sort((a, b) => b.score - a.score || notWorthLast(a, b) || effMinutes(a) - effMinutes(b));
+    return { ...o, score: Math.round(score * 100), breakdown, ...(notWorth && { notWorth }), ...(tooLong && { tooLong }), ...(unsure && { unsure }), ...(slowCheap && { slowCheap }), ...(dominated && { dominated }) };
+  }).sort((a, b) => !!a.dominated - !!b.dominated || b.score - a.score || notWorthLast(a, b) || effMinutes(a) - effMinutes(b));
 
-  // 4. 使用者指定交通方式（「改坐公車」）：分數與排名照算，建議改成該方式裡分數最高的（沒有這種方式就照分數）
+  // 5. 使用者指定交通方式（「改坐公車」）：分數與排名照算，建議改成該方式裡分數最高的（沒有這種方式就照分數）
   const picked = ctx.mode ? ranked.find((o) => o.role === ctx.mode) : null;
   if (picked) {
     const top = ranked[0];
@@ -242,7 +295,9 @@ export function decide(options, ctx = {}) {
   // 習慣不同時先說為什麼不建議（2026-12-07 Austin）：「您平常開車，這次不建議：沿途塞車、多花 12 分。」放在建議前面
   const whyNot = ctx.mode ? null : habitWhyNot(best, ranked, excluded, ctx.habitMode, states, ctx);
   const said = whyNot?.kind === 'excluded' ? excluded.filter((e) => e.role !== whyNot.role) : excluded; // 平常的方式被排除：前面已說原因，後面不重複
-  const reason = (whyNot ? whyNot.text : '') + explain(best, ranked[1], states, said, ranked);
+  // 理由句跟沒被支配的第二名比（被支配的不當第二名）；其他方案都被比下去時才跟被比下去的比（它各方面都輸給第一名，數字照實；Pareto，2026-12-07）
+  const second = ranked.find((o) => o !== best && !o.dominated) || ranked[1];
+  const reason = (whyNot ? whyNot.text : '') + explain(best, second, states, said, ranked);
   const extra = { ...(habitOn && { habitOn }), ...(whyNot && { whyNot }) };
   // 指定的交通方式沒有可行方案：照分數建議，但要明說（使用者才不會以為已經改成功）
   if (ctx.mode) return { weights, ranked, excluded, best, ...extra, modeUnavailable: ctx.mode, reason: `${MODE_NAME[ctx.mode] || '您指定的方式'}這次沒有可行的方案；${reason}` };
@@ -299,7 +354,8 @@ export function habitWhyNot(best, ranked = [], excluded = [], habitMode = null, 
   if (!items.length) return null;
   const top = items.slice(0, 2);
   const ruled = h.notWorth || h.tooLong || h.unsure || h.slowCheap; // 規則刻意排到後面 1 分的：不是「差一點點」
-  const close = !ruled && Number.isFinite(best.score) && Number.isFinite(h.score) && best.score - h.score < CLOSE_SCORE;
+  const hScore = h.score - Math.round((h.breakdown?.dominated ?? 0) * 100); // 被比下去（Pareto，2026-12-07）扣的分不算：只慢 1 分的仍說「稍差一點」，照數字項目說
+  const close = !ruled && Number.isFinite(best.score) && Number.isFinite(hScore) && best.score - hScore < CLOSE_SCORE;
   const zh = top.map(([z]) => z).join('、'), en = top.map(([, e]) => e).join(', ');
   return {
     role: habitMode, vs: best.id, kind: close ? 'close' : 'worse', items: top.map(([z]) => z), itemsEn: top.map(([, e]) => e),
@@ -362,8 +418,8 @@ function explain(best, second, states, excluded, ranked = []) {
     const diffs = CRITERIA.map((c) => ({ c, d: best.breakdown[c.key] - second.breakdown[c.key] })).sort((a, b) => b.d - a.d);
     const top = diffs.filter((x) => x.d > 0.01).slice(0, 2).map((x) => PHRASE[x.c.key](best, second, states));
     if (often.length || top.length) why.push([...often, ...top].join('、'));
-    // 一般比較、只差一點點：不要讓人以為第二名差很多（PM 第二輪 #6）；叫車讓位、到站不明、走太久是刻意排後面，不說差不多
-    if (Number.isFinite(best.score) && Number.isFinite(second.score) && best.score - second.score < CLOSE_SCORE) why.push(`「${second.name}」也差不多，看您習慣`);
+    // 一般比較、只差一點點：不要讓人以為第二名差很多（PM 第二輪 #6）；叫車讓位、到站不明、走太久是刻意排後面，被支配的各方面都比較差（Pareto），都不說差不多
+    if (!second.dominated && Number.isFinite(best.score) && Number.isFinite(second.score) && best.score - second.score < CLOSE_SCORE) why.push(`「${second.name}」也差不多，看您習慣`);
   } else if (often.length) why.push(often[0]);
   const said = excluded.filter((e) => e.why.startsWith('您說不要')), unfit = excluded.filter((e) => e.why.includes('不建議')), late = excluded.filter((e) => e.why.includes('超過'));
   if (said.length) why.push(`${said.map((e) => e.name).join('、')}照您說的不列入`);

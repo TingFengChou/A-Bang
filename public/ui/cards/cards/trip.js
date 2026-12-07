@@ -265,7 +265,8 @@ function optionBlock(o, ctx, best) {
       h('span', { class: 'ab-name' }, name),
       h('span', { class: 'ab-big' }, t('common.minutes', { n: o.minutes })),
       h('span', { class: 'ab-sub' }, t('trip.arrive', { time: o.arriveAt })),
-      h('span', { class: 'ab-sub' }, cost, o.estimated ? t('common.estimatedTag') : '')),
+      h('span', { class: 'ab-sub' }, cost, o.estimated ? t('common.estimatedTag') : ''),
+      !best && o.dominatedBy && h('span', { class: 'ab-sub ab-dominated' }, t('trip.dominated', { name: o.dominatedBy }))), // 各方面都不比另一個方案好（Pareto）
     best && leaveBlock(o, ctx),
     best && legsBar(o, t, ctx.locale),
     best && h('ul', { class: 'ab-legs-detail' }, o.legs.map((l) => h('li', {}, token(l.mode, { size: 'xs' }), ctx.locale === 'en' && l.detailEn ? l.detailEn : l.detail))),
@@ -294,7 +295,8 @@ export default {
     const best = byId.get(d.best);
     const warnTips = (d.tips || []).filter((x) => x.kind !== 'cost' && !zhOnly(x.text, ctx.locale)); // 時間很緊、帶傘：放在建議方案上面
     const costTips = (d.tips || []).filter((x) => x.kind === 'cost' && !zhOnly(x.text, ctx.locale));
-    const alts = d.ranking.ranked.filter((r) => r.id !== d.best).slice(0, MAX_ALT).map((r) => byId.get(r.id)).filter(Boolean);
+    // 備案；被支配的（ranking dominated，ADR-0010 2026-12-07）註明各方面都不比誰好
+    const alts = d.ranking.ranked.filter((r) => r.id !== d.best).slice(0, MAX_ALT).map((r) => byId.get(r.id) && { ...byId.get(r.id), ...(r.dominated && { dominatedBy: optName(byId.get(r.dominated.vs) || { name: r.dominated.vs }, t, ctx.locale) }) }).filter(Boolean);
     const en = ctx.locale === 'en';
     const notIn = d.missing || d.skipped || [];
     const night = d.night && ((en && d.night.textEn) || d.night.text); // 深夜：公車、捷運收班或末班快到了（第一行就說）

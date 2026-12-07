@@ -139,6 +139,7 @@ export function renderCard(el, payload, host) { /* 依 payload.card 分派 */ }
 // options[].transfers：轉乘次數（跨系統捷運每一段的轉乘也算；metro.vias＝依序的轉乘站）
 // limited：TDX 額度用完、這次沒列入的方式（{ roles, noTransit, text, textEn }）——真實模式下示範資料的方案不參加排名，missing 帶 fallback: 'tdx-limit'（ADR-0010 2026-11-22）
 // options[].est：估的部分（{ minutes?: true|分, cost?: true|元 }）；breakdown.uncertain：估算值保守看扣的分（負數，決策圖扣分列「估算」）
+// ranking.ranked[].dominated：{ vs, why }——各方面都不比 vs 好（Pareto 支配，ADR-0010 2026-12-07）：不參與正規化與排名、排在最後；breakdown.dominated（負數，決策圖扣分列「比下去」）；行程卡備案寫「各方面都不比{name}好」（i18n trip.dominated）
 // night：深夜的一句 { text, textEn, closed[], late[] }，卡片最上面橘底一行（.ab-night）
 // habitMode：使用者最常用的方式（選填，只有代碼）；ranking.whyNot：建議跟它不同時先說為什麼不建議（{ role, vs, kind, items, itemsEn, text, textEn }；reason 已以 text 開頭，英文卡片顯示 textEn；ADR-0010 2026-12-07）
 // habit：使用者同意過的常選比例（{ metro: 0.6 }，選填）；habitOn：這次有沒有加分；ranking.ranked[].breakdown.habit：習慣加分（ADR-0010 2026-11-21）；breakdown.premium：叫車多付的錢換不到夠多的時間時扣的分（負數，ADR-0010 2026-11-22），ranked[].notWorth：{ vs（對它不划算的大眾運輸 id）, extra（多付幾元）, worth（省下的時間值幾元） }；breakdown.tooLong、ranked[].tooLong：{ vs, cap }——步行超過 25 分、YouBike 超過 30 分排到大眾運輸後面
