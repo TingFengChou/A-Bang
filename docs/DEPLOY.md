@@ -107,7 +107,7 @@ keytool -genkeypair -v -keystore ~/abang-release.jks -alias abang -keyalg RSA -k
 
 ### 裝之前建議先決定
 
-- **F9**：Android `allowBackup="true"`：WebView 的 localStorage（常用地點座標、發票號碼）會跟著 Android 備份上傳到 Google。日常手機會存真實座標，建議排除 WebView 資料（代價：換手機要重設常用地點）。
+- **F9**（已處理 2026-12-07）：Android 關掉備份（`allowBackup="false"`＋`data_extraction_rules.xml` 排除雲端備份與裝置轉移），WebView 的 localStorage（常用地點座標、發票號碼）不會上傳到 Google；換手機要重設常用地點。
 
 ## 4. 上線後
 
