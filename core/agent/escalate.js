@@ -104,3 +104,83 @@ export function escalation({ text = '', judge = null, rules = {}, embedTop = [],
 }
 
 function no(reason) { return { offer: false, reason }; }
+
+// ───── HY-09 同意與升級 ─────
+
+/** 回答下方的同意按鈕（ADR-0016 的 ask，新動作 escalate）：文字依送到哪裡照實寫（AGENT.md §7）。上線前同意文案要 Austin／法務確認（ADR-0025 第 1 點、App Store 5.1.2(i)） */
+const ASK_TEXT = {
+  zh: {
+    claude: '這題阿幫在手機上聽不太懂。要交給 Claude（Anthropic 的 AI）再看一次嗎？這句話和這段對話最近幾則文字會送過去處理。',
+    local: '這題阿幫在手機上聽不太懂。要交給阿幫伺服器上的 AI 模型再看一次嗎？可能要十幾秒；這句話和這段對話最近幾則文字會送過去處理。',
+    thread: '交給伺服器 AI', sentence: '只送這一句', no: '不用了',
+  },
+  en: {
+    claude: "I couldn't follow this on your phone. Let Claude (Anthropic's AI) look again? This and recent messages will be sent.",
+    local: "I couldn't follow this on your phone. Let the AI on Abang's server look (10+ s)? This and recent messages will be sent.",
+    thread: 'Ask the server AI', sentence: 'Just this message', no: 'No thanks',
+  },
+};
+/** 提議升級那一輪、阿幫自己聽不懂時的簡短回答（選項在上面） */
+export const ESCALATE_SHORT = {
+  zh: '這句阿幫在手機上還聽不太懂；可以交給伺服器的 AI 再看一次，或換個說法問。',
+  en: "I couldn't quite follow that on your phone. You can let the server AI take another look, or try rephrasing.",
+};
+/** 升級那一輪回答上方的一句（ADR-0025 第 5 點「照實呈現」） */
+export const escalatedNote = (model, lang = null) => (lang === 'en'
+  ? (model === 'claude' ? 'Handed this one to the server AI (Claude)' : "Handed this one to the AI model on Abang's server")
+  : (model === 'claude' ? '這題交給伺服器的 AI（Claude）再看一次' : '這題交給阿幫伺服器上的 AI 模型再看一次'));
+/** 同意後伺服器核對沒過（這一句其實聽得懂、額度用完…）、或升級逾時改用規則時，回答上方照實說（agent_note 最多 60 字） */
+export const ESCALATE_NOTES = {
+  zh: { skip: '這題阿幫用內建規則就回答得了，沒有交給伺服器的 AI', budget: '今天交給伺服器 AI 的次數用完了，先用內建規則回答', timeout: '伺服器的 AI 太久沒回應，改用內建規則回答', error: '伺服器的 AI 暫時沒有回應，改用內建規則回答' },
+  en: { skip: 'Built-in rules can answer this; not sent to the server AI', budget: 'Server-AI quota used up today; using built-in rules', timeout: 'The server AI took too long; using built-in rules', error: "The server AI isn't responding; using built-in rules" },
+};
+
+/**
+ * 同意按鈕的 ask 內容（events.js ev.ask 驗證）。reason：伺服器這一輪的理由碼，按了之後手機帶回來核對。
+ * @param {{ model: 'claude'|'local', lang?: 'en'|null, reason: string }} o
+ */
+export function escalateAsk({ model, lang = null, reason }) {
+  const T = ASK_TEXT[lang === 'en' ? 'en' : 'zh'];
+  return {
+    about: 'escalate',
+    question: model === 'claude' ? T.claude : T.local,
+    options: [
+      { label: T.thread, kind: 'escalate', scope: 'thread', reason },
+      { label: T.sentence, kind: 'escalate', scope: 'sentence', reason },
+      { label: T.no, kind: 'dismiss' },
+    ],
+  };
+}
+
+/**
+ * 升級那一輪交給模型的請求：只留對話文字（thread＝最近 10 則、每則 500 字，與模型模式相同；sentence＝只有這一句）、
+ * 定位結果（照現行 device_location 流程，需要位置時再問一次）與不含地點的偏好（交通方式、我有車）。
+ * 手機組的情境（context）、常用地點座標、手機判斷、題目、健康資料都不送（ADR-0025 第 1 點）。
+ */
+export function escalationBody(req, scope = 'thread') {
+  const messages = scope === 'sentence' ? [req.messages.at(-1)] : req.messages;
+  const { picked, habit, car, scooter, dramaHint } = req.userState || {};
+  const userState = { ...(picked && { picked }), ...(habit && { habit }), ...(car && { car }), ...(scooter && { scooter }), ...(dramaHint === false && { dramaHint }) };
+  return {
+    messages: messages.map((m) => ({ role: m.role, content: m.content })),
+    ...(Object.keys(userState).length && { userState }),
+    ...(req.turn && { turn: req.turn }),
+    ...(req.clientTools && { clientTools: req.clientTools }),
+    ...(req.clientToolResults && { clientToolResults: req.clientToolResults }),
+    ...(req.escalate && { escalate: req.escalate }),
+  };
+}
+
+/**
+ * 候選意圖（工具白名單的來源，ADR-0025「T2 的界線」）：A 前三名、手機、規則、最後的判斷；抽得到地名時加上找地點與行程。
+ * @returns {string[]}
+ */
+export function candidateIntents({ judge = null, rules = {}, embedTop = [] } = {}) {
+  const out = new Set();
+  const add = (x) => { if (x && !['unknown', 'chat', 'help', 'emergency', 'scam', 'scamAsk'].includes(x)) out.add(x); };
+  for (const t of (embedTop?.length ? embedTop : judge?.signals?.embedTop || []).slice(0, 3)) add(t?.intent);
+  add(judge?.signals?.device); add(judge?.intent); add(rules.intent);
+  if ((rules.places || []).length || rules.to || rules.from) { add('place'); add('trip'); }
+  if (rules.route) add('bus_route');
+  return [...out];
+}

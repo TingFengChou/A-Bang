@@ -11,7 +11,7 @@
 //   pending：{ slot, state?, intent? }＝在等什麼答案；使用者直接打字回答時，客戶端把它當 pendingAsk 帶回來，
 //     validateRequest 先用 resolvePending 把「好」「台中」改寫成完整的一句（例「我趕時間」），再交給規則或模型。
 // 規則：一輪最多一個問題；使用者已經說過、或答案不會改變結果時不問；問了之後直接打別的話＝略過。
-export const ASK_KINDS = ['state', 'reply', 'store', 'dismiss', 'action'];
+export const ASK_KINDS = ['state', 'reply', 'store', 'dismiss', 'action', 'escalate']; // escalate：同意交給伺服器大模型（ADR-0025；scope＝送整段或只送這一句、reason＝伺服器的理由碼）
 export const ASK_ACTIONS = ['openLink', 'watchArrival', 'remind', 'navigate', 'focusInput', 'handOff', 'addCalendar', 'share']; // navigate：App 內的頁面（#/…，例：到防詐、發票）；focusInput：游標放到輸入框（請他貼上訊息）；addCalendar／share：用畫面上最近的行程卡片開系統畫面（ADR-0021）
 
 import { decide, keyQuestion } from '../decide.js';

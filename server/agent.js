@@ -2,8 +2,10 @@
 // 模式（ADR-0012）：pickProvider 依環境變數選 Claude／地端模型／示範；全站每日模型呼叫超過 AGENT_DAILY_BUDGET 時降級示範模式。
 // 只給本站網頁使用：不加 CORS（避免其他網站耗用模型預算）。
 import { createRateLimiter } from './rate-limit.js';
-import { runDemo, validateRequest, wantsEdgeWrite } from '../core/agent/run.js';
-import { runModel, isModelError } from '../core/agent/model-loop.js';
+import { runDemo, validateRequest, wantsEdgeWrite, escalationFor } from '../core/agent/run.js';
+import { runModel, isModelError, escalationTools } from '../core/agent/model-loop.js';
+import { escalationBody, ESCALATE_NOTES, ESCALATE_ROUNDS, ESCALATE_TIMEOUT_MS } from '../core/agent/escalate.js';
+import { isEnglish } from '../core/agent/demo-intent.js';
 import { pickProvider } from '../core/agent/provider.js';
 import { ev, toNdjson } from '../core/agent/events.js';
 import { getProfile } from '../core/agents/index.js';
@@ -30,6 +32,8 @@ export const TURN_TIMEOUT_MSG = '這一題查太久了，先停下來；可以�
 
 /** 模型出錯時給使用者看的話（不怪資料來源；細節只在伺服器 log 記錯誤類型） */
 export const MODEL_ERROR_MSG = '阿幫這次沒想出來（AI 模型沒有回應）；可以再問一次，或換個說法。';
+/** 升級那一輪（ADR-0025）超過時限：中止模型、改回規則版 */
+export class EscalateTimeout extends Error { constructor() { super('escalate timeout'); this.name = 'EscalateTimeout'; } }
 /** 防詐改用規則回答時，討論串先說明 */
 export const MODEL_DOWN_NOTE = 'AI 模型暫時無法使用，這次先用規則比對 165 資料回答';
 
@@ -38,6 +42,9 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
   const perDay = createRateLimiter({ limit: Number(env.AGENT_RPD) || 100, windowMs: 86_400_000 });
   const budget = Number(env.AGENT_DAILY_BUDGET) || 5000;
   const turnMs = Number(env.AGENT_TURN_MS) || 60_000; // 一輪最多跑多久（架構第二輪 #1）
+  const escalateMs = Number(env.AGENT_ESCALATE_MS) || ESCALATE_TIMEOUT_MS; // 升級那一輪最多跑多久（ADR-0025；測試可調短）
+  /** 今天還能升級幾次：全站每日模型額度剩下的（每 IP 上限見 HY-10） */
+  const escalateLeft = () => Math.max(0, budget - usageOf('*').modelCalls);
   const meter = new Map(); // `${date}|${agentId}` → { requests, toolCalls, modelCalls }；`${date}|*` 是全站（每日模型額度看全站，架構第三輪 #2）
 
   const usageOf = (agentId, date = nowTW().date) => {
@@ -71,7 +78,7 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
      * 處理一個請求：先驗證（錯誤丟 UserError，由呼叫端回 400），再以 NDJSON 串流事件。
      * @param {import('node:http').ServerResponse} res
      */
-    async handle(res, body, { agentId = 'life' } = {}) {
+    async handle(res, body, { agentId = 'life', ip = 'unknown' } = {}) { // eslint-disable-line no-unused-vars
       const req = validateRequest(body);
       const profile = getProfile(agentId);
       const edgeWrite = wantsEdgeWrite(req, profile.id); // 手機自己寫回答（ADR-0017）：伺服器不呼叫模型
@@ -85,7 +92,8 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
       let failed = null;
       let judgeSrc = null;
       let askSrc = null, askChk = null; // 這一輪的題目由誰出（device／rule）、手機提議的題目用了沒（ADR-0020；只記種類與原因代碼，不記題目文字）
-      const sent = { tools: 0, text: false, done: false }; // 模型出錯時判斷能不能改用規則重答（還沒查資料、還沒回答）
+      const sent = { tools: 0, text: false, done: false, status: false }; // 模型出錯時判斷能不能改用規則重答（還沒查資料、還沒回答）
+      let escalated = null; // 這一輪經同意交給伺服器大模型（ADR-0025）：{ reason }
       // 架構第二輪 #1：使用者斷線或整輪超過 TURN_MS 就中止——之後送任何事件都丟 TurnAborted，下一個工具、下一次模型呼叫就不會開始
       const ac = new AbortController();
       const onClose = () => { if (!res.writableEnded) ac.abort(new TurnAborted('client closed')); };
@@ -102,6 +110,7 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
         if (e.type === 'tool_start') sent.tools++;
         if (e.type === 'text') sent.text = true;
         if (e.type === 'done') sent.done = true;
+        if (e.type === 'status') sent.status = true;
         if (e.type === 'ask') askSrc = e.askSource;
         if (e.type === 'done' && e.askCheck) askChk = e.askCheck.verdict === 'used' ? 'used' : `rejected:${e.askCheck.reason}`;
         if (e.type === 'status' && e.judge) judgeSrc = e.judge.source; // 快速版的來源（完整版有伺服器模型時可能改由模型定案）
@@ -109,10 +118,56 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
         if (e.type === 'done' && e.usage) tokens = { in: e.usage.inputTokens, out: e.usage.outputTokens };
         if (!res.writableEnded) res.write(toNdjson(e));
       };
+      /**
+       * 升級那一輪（ADR-0025 第 1 點）：runModel＋候選工具白名單（只有 L1）、最多 3 輪；超過 escalateMs 就中止、改回規則版。
+       * 請求只留對話文字（escalationBody：不含情境、常用地點、手機判斷、健康資料）。回 'done'＝答完；'timeout'／'error'＝要改回規則版
+       */
+      const runEscalated = async ({ req: r0, emit: out, now, reason, tools }) => {
+        let stop = false, timer;
+        const guarded = (e) => { if (stop) throw new EscalateTimeout(); out(e); }; // 逾時後模型那邊還在跑：之後的事件一律丟掉
+        const run = runModel(svc, escalationBody(r0, r0.escalate.scope), guarded, { provider, profileId: profile.id, judge, now, escalated: { reason, tools, rounds: ESCALATE_ROUNDS }, onModelCall: () => { u.modelCalls++; usageOf('*').modelCalls++; } });
+        const limit = new Promise((_, rej) => { timer = setTimeout(() => { stop = true; rej(new EscalateTimeout()); }, escalateMs); timer.unref?.(); });
+        try {
+          await Promise.race([run, limit]);
+          return 'done';
+        } catch (e) {
+          if (e instanceof TurnAborted) throw e;
+          if (!(e instanceof EscalateTimeout) && !isModelError(e)) throw e;
+          stop = true;
+          failed = e instanceof EscalateTimeout ? 'EscalateTimeout' : `${e?.name || 'Error'}${e?.status ? `:${e.status}` : ''}`;
+          if (sent.done) return 'done'; // 已經答完（不會發生，保險）
+          return e instanceof EscalateTimeout ? 'timeout' : 'error';
+        } finally {
+          clearTimeout(timer);
+          run.catch(() => {}); // 逾時後模型那邊的結果或錯誤不再處理
+        }
+      };
       try {
         if (edgeWrite) {
           mode = 'edge';
-          await runDemo(svc, body, emit, { profileId: profile.id, judge, now: clock(), mode: 'edge' });
+          // 分流（ADR-0025）：伺服器有模型才提議；使用者同意（escalate.consent）才可能呼叫模型——沒帶同意一律不呼叫
+          const escModel = provider && profile.id === 'life' ? provider.mode : null;
+          const now = clock();
+          let notice = null;
+          if (req.escalate?.consent && escModel) {
+            const left = escalateLeft();
+            // 用同一組輸入再算一次（offered: false——這一輪就是同意的那一輪）；按鈕帶回的理由碼對不上就不升級；auto 也要符合訊號才送
+            const esc = await escalationFor(judge, req, { profileId: profile.id, now, model: true, budgetLeft: left, offered: false });
+            const tools = esc.offer ? escalationTools(profile, esc.intents) : [];
+            const go = esc.offer && tools.length > 0 && (req.escalate.mode === 'auto' || req.escalate.reason === esc.reason);
+            if (go) {
+              mode = `escalate:${provider.mode}`;
+              escalated = { reason: esc.reason };
+              const r = await runEscalated({ req, emit, now, reason: esc.reason, tools });
+              if (r === 'done') return;
+              notice = r; // 逾時或模型出錯：改回規則版，回答上方照實說
+            } else if (req.escalate.mode === 'ask') notice = esc.reason === 'budget' ? 'budget' : 'skip';
+          }
+          const en = isEnglish(req.messages.at(-1).content);
+          const said = notice ? ESCALATE_NOTES[en ? 'en' : 'zh'][notice] : null;
+          // 改回規則版時這一輪已經送過 status：不再送（客戶端接在同一輪）
+          const out = notice && sent.status ? (x) => { if (x.type !== 'status') emit(x); } : emit;
+          await runDemo(svc, body, out, { profileId: profile.id, judge, now, mode: 'edge', ...(said && { notice: said, noticeEn: said }), ...(escModel && { escalate: { model: escModel, budgetLeft: escalateLeft() } }) });
         } else if (provider && site.modelCalls < budget) {
           mode = provider.mode;
           await runModel(svc, body, emit, { provider, profileId: profile.id, judge, now: clock(), onModelCall: () => { u.modelCalls++; site.modelCalls++; } });
@@ -145,7 +200,7 @@ export function createAgentHandler({ svc, env = process.env, log = () => {}, pro
         res.off?.('close', onClose);
         res.end();
         // 隱私（AGENT.md §7）：只記模式、事件數量、耗時、token 與判斷來源（embed／llm／device:apple…），不記對話內容與座標；device＝有收到手機判斷（引擎名）
-        log({ agent: profile.id, mode, ms: Date.now() - t0, toolCalls: u.toolCalls, modelCalls: u.modelCalls, ...(tokens && { tokens }), ...(judgeSrc && { judge: judgeSrc }), ...(body?.deviceJudge && { device: body.deviceJudge.engine }), ...(askSrc && { ask: askSrc }), ...(askChk && { deviceAsk: askChk }), ...(edgeWrite && req.clientCaps?.trial && { trial: true }), ...(failed && { error: failed }) }); // trial：#/ai 的試判斷（只記有這件事，不記句子）
+        log({ agent: profile.id, mode, ms: Date.now() - t0, toolCalls: u.toolCalls, modelCalls: u.modelCalls, ...(tokens && { tokens }), ...(judgeSrc && { judge: judgeSrc }), ...(body?.deviceJudge && { device: body.deviceJudge.engine }), ...(askSrc && { ask: askSrc }), ...(askChk && { deviceAsk: askChk }), ...(edgeWrite && req.clientCaps?.trial && { trial: true }), ...(escalated && { escalate: escalated.reason }), ...(failed && { error: failed }) }); // trial：#/ai 的試判斷（只記有這件事，不記句子）
       }
     },
   };

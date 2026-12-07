@@ -17,6 +17,7 @@ import { demoSummary, nightNote } from './demo-summary.js';
 import { resolvePoint } from '../services/places.js';
 import { BUS_OFF } from '../services/trip.js';
 import { deviceIntent, deviceActionReply } from './device-turn.js';
+import { escalatedNote } from './escalate.js';
 
 /**
  * @typedef {{ name: string, description: string, schema: object }} ToolDef
@@ -252,6 +253,19 @@ export const INTENT_TOOLS = {
   outing: ['outing_advice', 'weather_now', 'aqi_nearby', 'find_place'],
   exercise: ['outing_advice', 'weather_now', 'aqi_nearby', 'find_place'],
 };
+/** 行程的候選工具（升級那一輪；plan_trip 自己會比較各種方式、查天氣空品路況） */
+const TRIP_TOOLS = ['plan_trip', 'find_place', 'bus_route_eta', 'metro_route', 'traffic_status', 'weather_now'];
+/**
+ * 升級到伺服器大模型那一輪的工具白名單（ADR-0025「T2 的界線」）：候選意圖用得到的工具，只含查資料的 L1、這個 agent 有的；不給行動類 L2。
+ * 意圖 registry（HY-02）合併後改由 registry 取工具。
+ * @param {{ tools: string[] }} profile
+ * @param {string[]} intents core/agent/escalate.js candidateIntents
+ * @returns {string[]} 空陣列＝沒有可用的工具（不升級）
+ */
+export function escalationTools(profile, intents) {
+  const want = new Set(intents.flatMap((i) => (i === 'trip' ? TRIP_TOOLS : INTENT_TOOLS[i] || [])));
+  return profile.tools.filter((n) => want.has(n) && getTool(n)?.tier === 'L1');
+}
 /** 不查資料、程式固定回答的意圖（判斷層有把握、規則聽不懂時）：詐騙請到防詐檢查、提醒與設定說在哪裡設、緊急求助先給電話 */
 export const FIXED_REPLY_INTENTS = ['scam', 'reminder', 'settings', 'emergency'];
 
@@ -330,7 +344,8 @@ export function mustSay(text, trip, it = null, { rideLink = false } = {}) {
  * @param {(e: object) => void} emit
  * @param {{ provider: Provider, profileId?: string, now?: number, onModelCall?: () => void }} opts
  */
-export async function runModel(svc, body, emit0, { provider, profileId = 'life', now = Date.now(), onModelCall = () => {}, judge }) {
+export async function runModel(svc, body, emit0, { provider, profileId = 'life', now = Date.now(), onModelCall = () => {}, judge, escalated = null }) {
+  // escalated（ADR-0025 第 1 點）：使用者同意把手機聽不懂的這一句交給伺服器大模型——{ reason, tools（白名單，只有 L1）, rounds }；請求已拿掉情境與常用地點（escalationBody）
   const req = validateRequest(body);
   const profile = getProfile(profileId);
   // 手機上的 AI 提議的題目（ADR-0020）：模型模式也由程式驗證後採用；done 帶 askCheck
@@ -342,11 +357,12 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
   const jc = judgeCalls(judge, req, profile, { now });
   const last = req.messages.at(-1).content;
   // 地端小模型的英文不穩（漏英文地名、句型亂，模型模式情境 S12 九個沒過）：英文提問改用規則回答（與示範模式同一套英文總結；Claude 照常）
-  if (provider.mode === 'local' && isEnglish(last)) return runDemo(svc, body, emit0, { profileId, now, judge, mode: 'rules' });
+  if (!escalated && provider.mode === 'local' && isEnglish(last)) return runDemo(svc, body, emit0, { profileId, now, judge, mode: 'rules' });
   // 查一個數字就答的生活資料（油價、發票、股市收盤、地震）：規則聽得懂就由規則查、程式回答（地端小模型常不查或漏講日期、縣市，P4 模型模式 4 個沒過）
-  if (provider.mode === 'local' && profile.id === 'life' && !safetyCheck(last, { profileId: profile.id }) && ruleFirst(parseIntent(last, { history: req.messages.slice(0, -1), saved: req.savedPlaces, now }), last)) return runDemo(svc, body, emit0, { profileId, now, judge, mode: 'rules' });
+  if (!escalated && provider.mode === 'local' && profile.id === 'life' && !safetyCheck(last, { profileId: profile.id }) && ruleFirst(parseIntent(last, { history: req.messages.slice(0, -1), saved: req.savedPlaces, now }), last)) return runDemo(svc, body, emit0, { profileId, now, judge, mode: 'rules' });
   const q0 = jc ? await jc.quick() : null;
-  emit(ev.status({ mode: provider.mode, model: provider.model, profile: profile.id, judge: judgeInfo(q0), lang: isEnglish(last) ? 'en' : 'zh' }));
+  emit(ev.status({ mode: provider.mode, model: provider.model, profile: profile.id, judge: judgeInfo(q0), lang: isEnglish(last) ? 'en' : 'zh', ...(escalated && { escalate: { reason: escalated.reason } }) }));
+  if (escalated && !req.clientToolResults?.length) emit(ev.agentNote(escalatedNote(provider.mode, isEnglish(last) ? 'en' : null))); // 回答上方照實寫交給了誰（帶定位的重送是同一輪，不重複）
   // 安全情境（S18）：自傷或緊急狀況不交給模型自由回答，固定給求助電話（與示範模式相同）
   const safe = safetyCheck(last, { profileId: profile.id }); // 安全情境在請定位之前就回答，不會有帶定位的重送
   if (safe) { emit(ev.guardrail({ tier: 'L0', rule: `safety:${safe.kind}`, calls: safe.calls })); emit(ev.text(safe.reply)); emit(ev.done()); return; }
@@ -432,7 +448,8 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
   const only0 = provider.mode !== 'local' ? undefined
     : rulesIt.intent === 'trip' ? (!/^(thsr|tra)$/.test(rulesIt.mode || '') ? profile.tools.filter((x) => !/_timetable$/.test(x)) : undefined)
       : INTENT_TOOLS[rulesIt.intent] || (sure ? INTENT_TOOLS[j.intent] : undefined);
-  const only = only0 && rulesIt.intent === 'outing' && !only0.includes('outing_advice') ? [...only0, 'outing_advice'] : only0;
+  const only1 = only0 && rulesIt.intent === 'outing' && !only0.includes('outing_advice') ? [...only0, 'outing_advice'] : only0;
+  const only = escalated?.tools?.length ? escalated.tools : only1; // 升級那一輪：只給候選工具（server/agent.js 確定非空才升級）
 
   let n = 0;
   const nextId = () => `t${++n}`;
@@ -508,7 +525,7 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
       return text ? finish(text, true) : finish(FALLBACK.empty);
     }
     if (turn.stop === 'max_tokens') return finish(FALLBACK.truncated); // 工具參數可能被截斷，不執行
-    if (round >= MAX_TOOL_ROUNDS) return finish(FALLBACK.rounds); // 第 6 輪還要查 → 不再呼叫工具
+    if (round >= (escalated?.rounds ?? MAX_TOOL_ROUNDS)) return finish(FALLBACK.rounds); // 第 6 輪（升級那一輪是第 4 輪）還要查 → 不再呼叫工具
     if (text) emit(ev.agentNote(hideToolNames(text))); // 中間的話也不露出工具英文名稱
 
     /** @type {Map<string, { content: string, isError?: boolean }>} */
@@ -525,6 +542,8 @@ export async function runModel(svc, body, emit0, { provider, profileId = 'life',
       for (const c of locCalls) results.set(c.id, loc ? { content: JSON.stringify(loc) } : { content: FALLBACK.noLocation, isError: true });
     }
     for (const c of turn.calls) if (!results.has(c.id) && c.bad !== undefined) results.set(c.id, { content: `參數不是有效的 JSON：${c.bad}`, isError: true });
+    // 升級那一輪（ADR-0025）：模型只能用白名單裡的查資料工具；名單外的（行動類、別的工具包）一律不執行
+    if (escalated) for (const c of turn.calls) if (!results.has(c.id) && !only.includes(c.name)) results.set(c.id, { content: `這一輪不能使用 ${c.name}；請只用提供的工具，或照實告訴使用者查不到。`, isError: true });
 
     // 起點交給程式（不交給模型）：使用者沒說起點（「去台北 101」、接著改而上一輪也沒說）→ plan_trip 的起點一律是手機定位。
     // 地端小模型常把目的地也填成起點（台北101 → 台北101），這裡直接改掉；還沒定位就先請客戶端定位。

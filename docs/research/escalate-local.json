@@ -1,0 +1,59 @@
+{
+  "summary": {
+    "mode": "local",
+    "model": "qwen3:8b",
+    "judge": {
+      "enabled": true,
+      "embed": true,
+      "llm": true
+    },
+    "at": "2026-12-07T02:51:03.710Z",
+    "samples": 3,
+    "ran": 2,
+    "skipped": 1,
+    "errors": 0,
+    "overTimeout": 2,
+    "p50ms": 26521,
+    "p95ms": 26521,
+    "avgModelCalls": 0,
+    "avgInputTokens": 0,
+    "avgOutputTokens": 0
+  },
+  "rows": [
+    {
+      "say": "淡水老街好玩嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 25332,
+      "timeout": true,
+      "modelCalls": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "used": [],
+      "answered": true
+    },
+    {
+      "say": "九份老街現在人多嗎",
+      "offer": true,
+      "reason": "U1",
+      "tools": 7,
+      "ms": 26521,
+      "timeout": true,
+      "modelCalls": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "used": [
+        "find_place",
+        "traffic_status",
+        "weather_now"
+      ],
+      "answered": true
+    },
+    {
+      "say": "陽明山擎天崗怎麼樣",
+      "offer": false,
+      "reason": "not-in-scope"
+    }
+  ]
+}

@@ -165,10 +165,11 @@ const server = createServer(async (req, res) => {
       if (req.method !== 'POST') return send(res, 405, { error: '請以 POST 呼叫' }, { ...cors, allow: 'POST' });
       const bad = postGuard(req);
       if (bad) return send(res, bad.status, { error: bad.error }, cors);
-      const lim = agent.limit(agentId, clientIp(req));
+      const ip = clientIp(req);
+      const lim = agent.limit(agentId, ip);
       if (!lim.ok) return send(res, 429, { error: `問太快了，請 ${lim.retryAfterSec} 秒後再試`, retryAfterSec: lim.retryAfterSec }, { ...cors, 'retry-after': String(lim.retryAfterSec) });
       for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
-      return await agent.handle(res, await readJson(req), { agentId });
+      return await agent.handle(res, await readJson(req), { agentId, ip }); // ip：每 IP 每日升級上限（ADR-0025，AGENT_ESCALATE_RPD）；不寫 log
     }
 
     // 動態「下一句」建議的驗證（core/agent/suggest-check.js）：只收候選句子，不收情境；規則解析，不呼叫模型

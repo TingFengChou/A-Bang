@@ -11,6 +11,12 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 M17 HY-09 同意與升級（ADR-0025 第 1 點）
+- 做了：edge 模式、伺服器有模型、客戶端帶 `clientCaps.escalate` 時，判斷不出又像在範圍內就在回答下方問「交給伺服器 AI／只送這一句／不用了」（`ask` 新動作 `escalate`，文字依模型照實寫送到哪裡、說明會送最近幾則對話；不再放聽不懂的四個選項；U3 取代再問一次欄位）。按了重送同一句，請求帶 `escalate: { consent, mode: 'ask'|'auto', reason?, scope }`（zod strict），伺服器用同一組輸入再算一次，對不上不升級並照實說。升級那一輪走 `runModel`：`escalationBody` 只留對話文字（sentence 只有這一句）、候選意圖的 L1 工具白名單（`escalationTools`；名單外的呼叫不執行）、3 輪、`AGENT_ESCALATE_MS` 20 秒逾時或模型出錯改回規則版並照實說；`status.escalate`、回答上方「這題交給伺服器的 AI（Claude）再看一次」。設定頁「聽不懂時」三選一（每次問我〔預設〕／直接交給／不要交給，`public/js/escalate-pref.js`）。回答還在手機上寫時按同意：等這一輪結束再送。
+- 測試：`test/escalate-consent.test.js` 15 題（沒帶同意模型 0 次、只送這一句、拒絕、理由碼不符、auto 不符合不呼叫、逾時、模型出錯、額度用完、白名單外的工具不執行、送出的請求不含情境與常用地點座標）；`ev.ask` escalate；E2E「聽不懂時交給伺服器 AI」（假的 OpenAI 相容模型伺服器：提議 0 次 → 同意 1 次、模型看不到常用地點座標、設定不要交給就不提議、設定頁三選一；截圖 `phone-escalate-offer／answer／settings`）
+- 文件：AGENT.md §3.7（新）、§3.1 `status`／`ask`、請求範例；`.env.example` `AGENT_ESCALATE_MS`；PLAN.md HY-09 列
+- 卡住：**同意文案先照 ADR 寫，上線前要 Austin／法務確認**（App Store 5.1.2(i)）；真實 Claude 驗證要 `ANTHROPIC_API_KEY`
+
 ## 2026-12-07 M17 HY-08 分流訊號（ADR-0025 第 1 點）
 - 做了：`core/agent/escalate.js` `escalation({ text, judge, rules, embedTop, pendingSlotFailed, offeredThisTurn, budgetLeft, model, safety })` 純函式，回 `{ offer, reason }`；先看不提議（安全、防詐、行動類、明確範圍外〔「訂台北車站附近的餐廳」有地名也不提議〕、這一輪提議過、沒有模型、額度用完），再看 U1～U4 聽不懂 ×「像是範圍內」（規則槽位、A 前兩名信心 ≥ 0.5、手機意圖在 A 前兩名）。判斷層結果多帶 `signals`（規則、手機、A 前三名、規則是否十足把握；不送前端），`classifyVector` 多回前三名；`strongRule()` 抽成共用；`validateRequest` 標 `pendingFailed`（U3）；`escalationOf`／`escalationFor`（run.js）讓提議與同意後的核對用同一組輸入。
   - U4 門檻：去掉意圖欄位後剩下 > 24 字，或有接續詞（然後、順便…）、規則沒拆出第二件（`also`、`alsoWeather`）且剩下 > 16 字；現有 390 輪情境只有 1 輪會提議（「公車到板橋了嗎」）

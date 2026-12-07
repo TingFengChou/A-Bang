@@ -72,9 +72,13 @@ test('不問：抵達時間會排除的方案不會被問（硬限制在前）',
 
 // ── 事件與題目（core/agent/ask.js）──
 
-test('ev.ask：格式、kind 只能是 state／reply／store／dismiss／action、依 kind 的欄位、選項 1～6 個、pending', () => {
+test('ev.ask：格式、kind 只能是 state／reply／store／dismiss／action／escalate、依 kind 的欄位、選項 1～6 個、pending', () => {
   assert.ok(EVENT_TYPES.includes('ask'));
-  assert.deepEqual(ASK_KINDS, ['state', 'reply', 'store', 'dismiss', 'action']);
+  assert.deepEqual(ASK_KINDS, ['state', 'reply', 'store', 'dismiss', 'action', 'escalate']);
+  // escalate（ADR-0025）：一定要有 scope 與理由碼
+  assert.deepEqual(ev.ask({ id: 'q9', question: 'x', about: 'escalate', options: [{ label: '交給伺服器 AI', kind: 'escalate', scope: 'thread', reason: 'U1' }] }).options[0], { label: '交給伺服器 AI', kind: 'escalate', scope: 'thread', reason: 'U1' });
+  assert.throws(() => ev.ask({ id: 'q10', question: 'x', options: [{ label: 'a', kind: 'escalate', scope: 'all', reason: 'U1' }] }), /scope/);
+  assert.throws(() => ev.ask({ id: 'q11', question: 'x', options: [{ label: 'a', kind: 'escalate', scope: 'thread' }] }), /理由碼/);
   const e = ev.ask({ id: 'q1', question: '您趕時間嗎？', options: [{ label: '趕', kind: 'state', state: 'rush', say: '我趕時間' }, { label: '不趕', kind: 'dismiss' }], about: 'state:rush', pending: { slot: 'state', state: 'rush' } });
   assert.deepEqual(e, { type: 'ask', id: 'q1', question: '您趕時間嗎？', options: [{ label: '趕', kind: 'state', state: 'rush', say: '我趕時間' }, { label: '不趕', kind: 'dismiss' }], about: 'state:rush', pending: { slot: 'state', state: 'rush' }, askSource: 'rule' }, '程式產生的題目標 askSource rule（ADR-0020）');
   const r = ev.ask({ id: 'q2', question: '要從哪一站出發？', options: [{ label: '台中', kind: 'reply', say: '高鐵台中到台北多少錢', guess: true }], pending: { slot: 'railFrom', intent: { intent: 'rail', to: '台北' } } });
