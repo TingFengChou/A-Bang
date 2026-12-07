@@ -11,6 +11,15 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-03 手機指示產生器（ADR-0025）
+- 做了：`core/intents/edge-pack.js` 由 registry 產生 Gemini Nano 與 Apple 兩份手機指示（角色、意圖一行說明、狀態、混淆對依 `at` 排序、topic 規則、前文規則＋出題規則）；平台排除取代 `EDGE_JUDGE_INSTRUCTIONS_APPLE` 的字串替換。`npm run build:edge-pack` 寫出 `core/data/edge-pack.json`（schema、版本 2026.12.07-1、各引擎指示與字數、意圖、狀態、sha256；之後 HY-06 簽章發布）與 `public/js/edge-pack-builtin.js`（App 內建版，`edge-judge.js` 改讀它，`sw.js` SHELL 加這個檔、版本 v1.3.92）。`--check` 檢查同步與預算，CI 在 `npm test` 前跑。字數預算暫定各 2,300 字（4,096 tokens 扣輸出、情境、前文、這一句、schema；HY-01 實測後定案）。
+- 第一版產生的指示與手寫版**逐字相同**（Gemini Nano 2,066 字、Apple 1,973 字），所以行為不變；`scripts/eval-edge.js` 加 `--compare <基準> [--candidate <候選>] [--scenarios]`：同一支手機交錯呼叫兩份指示，報整體、每個意圖、判斷不同的題目、情境集一致率，照 PLAN 門檻（整體 −1、每個意圖 −2 個百分點、呼叫失敗 ≤ 5%）說過或沒過。
+- Pixel 實機評測：新版 debug App 已裝到 Pixel 11 Pro XL；評測時手機鎖著（Gemini Nano 只在前景跑），結果見下一筆或 `docs/research/edge-pack-compare.md`。
+- 測試：npm test 全過（新增 `test/edge-pack.test.js` 5 項）；test:clock 抓到 `sw.js` SHELL 少了新檔，已補
+- 還沒做（列在 PLAN）：`judge-prompt.txt`（伺服器 B，由 `eval-optimize-prompt.js` 自動優化產生）與 `judge-train.json` 例句改由 registry 產生——改了會動到伺服器判斷層與分類器參數，要另外評測
+- 下一個：HY-13 離線提案原型
+- 卡住：Pixel 要解鎖、App 留在前景
+
 ## 2026-12-07 HY-02 意圖 registry（ADR-0025）
 - 做了：`core/intents/`：`define.js`（`defineIntent()` 與格式檢查）、`list.js`（32 個判斷層意圖＋6 個只有規則才細分的意圖：停車、車站清單、上班日、無障礙、做不到的代辦、常用地點沒設定）、`index.js`（產生 `JUDGE_INTENTS`、`EDGE_INTENTS`、`KEYWORD_INTENTS`、`INTENT_TOOLS`、`INTENT_SLOTS`）。`judge.js`、`model-loop.js`、`trial.js` 改從 registry 取；`INTENT_SLOTS` 搬出 `core/edge-ask.js`（前端沒用到）。手機的 `EDGE_INTENTS` 與 iOS `edgeIntents` 先照舊（測試比對；HY-03 改由產生器、HY-04 改動態清單）。每個意圖多了手機說明（`edge.describe`，現在指示裡的那一段）、混淆對（現在指示裡寫死的句子，含位置與 Apple 排除）、例句、`narrow`（trip、unknown、防詐不縮減工具）。
 - 行為不變：搬家前後五張表逐一比對相同；`eval-decision.js` 規則、嵌入分類器、混合三種方法的分數與搬家前完全相同（只有延遲不同）。

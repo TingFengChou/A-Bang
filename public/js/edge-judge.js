@@ -11,6 +11,7 @@ import { cleanTopic } from '../../core/topic.js';
 import { EMBED_ENGINE, embedJudge, embedReady, warmEmbed } from './edge-embed.js';
 import { selectEngine } from '../../core/edge-pack.js';
 import { activeEdgePack, noteEdgePackJudge } from './edge-pack.js';
+import { EDGE_PACK } from './edge-pack-builtin.js';
 
 // 外掛 AbangEdgeAI 有三個用模型的任務：judge（聽懂問題）、write（寫回答，edge-write.js）、suggest（猜下一句）。
 // 共用這裡的外掛存取與斷路器；優先順序 judge ＞ write ＞ suggest：judge、write 開始前先取消正在跑的 suggest（cancelSuggest），
@@ -24,9 +25,8 @@ export const edgeCap = () => {
 };
 const cap = edgeCap;
 
-/** 與 core/agent/judge.js 的 JUDGE_INTENTS、JUDGE_STATES 相同（test/edge-judge.test.js 比對） */
-export const EDGE_INTENTS = ['trip', 'bus_route', 'youbike', 'nearby_bus', 'metro', 'rail', 'weather', 'aqi', 'quake', 'pharmacy', 'garbage', 'fuel', 'invoice', 'stock', 'traffic',
-  'intercity', 'ridehail', 'booking', 'place', 'outing', 'drama', 'exercise', 'scam', 'reminder', 'settings', 'gov', 'calendar', 'share', 'help', 'chat', 'emergency', 'unknown'];
+/** 與 core/agent/judge.js 的 JUDGE_INTENTS、JUDGE_STATES 相同：意圖清單來自內建 edge pack（由意圖 registry 產生，ADR-0025；test/edge-judge.test.js 比對） */
+export const EDGE_INTENTS = EDGE_PACK.intents;
 export const EDGE_STATES = ['rush', 'luggage', 'budget', 'lessWalk', 'rain', 'badAir', 'elder', 'kids', 'mobility'];
 export const EDGE_ENGINES = ['apple', 'gemini-nano'];
 /** 送伺服器的 deviceJudge 可以帶的引擎：系統模型＋手機上的小模型（E3，只判斷、不寫回答） */
@@ -41,39 +41,27 @@ export const judgeFromDevice = (j) => j?.source === 'device' || (j?.source === '
 export const EDGE_REASON = { ok: '可以使用', unsupported: '這支手機不支援', disabled: '手機沒有開啟 Apple Intelligence', downloading: '模型下載中', 'needs-wifi': '連上 Wi-Fi 後會自動下載模型', 'os-too-old': '系統版本太舊', language: '目前不支援繁體中文', web: '網頁版不使用（只在手機 App）', 'no-plugin': '這個版本沒有裝置端 AI' };
 
 /**
- * 給裝置模型的指示（精簡版的 core/agent/judge-prompt.txt：手機模型的上下文小，越短越快）。
- * iOS 用結構化輸出（@Generable）不需要 JSON 格式說明；Android 要求只回 JSON。
+ * 給裝置模型的指示（精簡版的 core/agent/judge-prompt.txt：手機模型的上下文小，越短越快）：判斷＋要不要先問一題（ADR-0020）。
+ * 由意圖 registry 產生（core/intents/edge-pack.js，npm run build:edge-pack；ADR-0025），不再手寫：
+ * 每個意圖的說明、混淆對、平台排除都寫在 core/intents/list.js。iOS 用結構化輸出（@Generable）不需要 JSON 格式說明；Android 要求只回 JSON。
  */
-export const EDGE_INSTRUCTIONS = `你是交通與生活助理的「意圖與狀態判斷器」，只判斷，不回答問題。
-意圖（選一個）：trip 從 A 到 B 怎麼去、行程、比較交通方式（只說目的地也算）；bus_route 某條公車路線到哪、多久到、末班；youbike 借還 YouBike、站點車位；nearby_bus 附近公車站牌；metro 捷運下一班；rail 高鐵、台鐵班次車票；weather 天氣、會不會下雨；aqi 空氣品質、PM2.5、口罩；quake 地震；pharmacy 藥局、找有看診的診所；garbage 垃圾車；fuel 油價；invoice 發票對獎；stock 台股；traffic 國道路況、塞不塞車；intercity 國道客運；ridehail 叫車、計程車、Uber；booking 訂高鐵台鐵車票；place 某地方在哪、地址；outing 出門要注意什麼、帶傘外套；drama 短劇、追劇；exercise 走太少、散步運動；scam 可疑簡訊電話網址、加 LINE、投資群組、假冒檢警；reminder 提醒我、到站通知；settings 設定常用地點、我有車、語言、通知；gov 去政府辦事要帶什麼（身分證、戶籍謄本、護照、遷戶口、勞保）；calendar 把剛剛的行程加到行事曆；share 把剛剛的行程分享、傳給家人朋友；help 問阿幫能做什麼；chat 打招呼、道謝、閒聊；emergency 受傷急病、要叫救護車；unknown 阿幫沒有的服務。
-狀態（使用者明講才列，可為空）：rush 趕時間、快遲到；luggage 帶行李、大包小包；budget 要便宜、省錢；lessWalk 不想走路、腳不舒服；rain 正在下雨（問會不會下雨不算）；badAir 空氣很差；elder 帶長輩、老人家同行；kids 帶小孩、推嬰兒車；mobility 坐輪椅、行動不便。
-「307 到哪了」「藍15 還要多久」問某條公車在哪、多久到是 bus_route，不是 trip。「板南線下一班」「淡水信義線還要等多久」是 metro。「下一班高鐵到台中」「幾點有自強號」是 rail，不是 trip；「從板橋到台北車站」「從桃園火車站去台北101」沒說坐高鐵台鐵是 trip。「國道塞車嗎」「台北到新竹會不會塞」是 traffic。「這期發票」「中獎號碼」「我有沒有中」是 invoice。「改坐公車」「那叫車呢」這類接著改條件的話是 trip。「搭客運去台中」是 intercity；「幫我叫車去101」是 ridehail；「台北101在哪」是 place（問怎麼去才是 trip）。「有人叫我加 LINE」「這則簡訊是詐騙嗎」是 scam。「提醒我出門」「公車快到時提醒我」「到站叫我」要設提醒是 reminder；說了公車號碼（「307 快到時提醒我」）是 bus_route。「換身分證要帶什麼」「戶籍謄本怎麼申請」是 gov；「加到行事曆」「存到我的日曆」是 calendar；「傳給我媽」「分享這個路線」是 share。「你會做什麼」「你是誰」是 help；只有打招呼、道謝、閒聊才是 chat；請阿幫做它沒有的事（訂餐廳、寫信、翻譯、查快遞）是 unknown。intent 是 unknown 時一定要寫 topic：2～10 個字寫使用者想做的事（例：訂餐廳、寫信給老闆），不要放人名、電話、網址。前文只在這一句接著前面的事（改條件、補充）時參考；換了新話題就不沿用前文的意圖與狀態。`;
-/** 實際給模型的指示：判斷＋要不要先問一題（ADR-0020；prewarm 與 judge 要用同一份，iOS 才會用到預先載入的 session） */
-export const EDGE_JUDGE_INSTRUCTIONS = `${EDGE_INSTRUCTIONS}\n${EDGE_ASK_GUIDE}`;
+const builtinInstructions = (engine) => EDGE_PACK.engines.find((e) => e.engine === engine).instructions;
+export const EDGE_JUDGE_INSTRUCTIONS = builtinInstructions('gemini-nano');
+/** 判斷的部分（不含出題規則 EDGE_ASK_GUIDE） */
+export const EDGE_INSTRUCTIONS = EDGE_JUDGE_INSTRUCTIONS.endsWith(`\n${EDGE_ASK_GUIDE}`) ? EDGE_JUDGE_INSTRUCTIONS.slice(0, -(EDGE_ASK_GUIDE.length + 1)) : EDGE_JUDGE_INSTRUCTIONS;
 /**
- * Apple Intelligence 用的精簡版（2026-11-25 iOS 模擬器實測）：Apple 的安全護欄看到詐騙、急病、救護車這類描述會把整個請求擋掉
- * （LanguageModelError「May contain unsafe content」，連「明天會下雨嗎」也失敗）。這幾類拿掉說明（選項照留），由規則保底
- * （加 LINE、投資群組 → 防詐；急症先給求助電話，core/agent/safety.js）。Gemini Nano 沒有這個問題，照用完整版。
+ * Apple Intelligence 用的版本（2026-11-25 iOS 模擬器實測）：Apple 的安全護欄看到詐騙、急病、救護車這類描述會把整個請求擋掉
+ * （LanguageModelError「May contain unsafe content」，連「明天會下雨嗎」也失敗）。這幾類拿掉說明（選項照留；registry 的 platforms.apple），
+ * 由規則保底（加 LINE、投資群組 → 防詐；急症先給求助電話，core/agent/safety.js）。Gemini Nano 沒有這個問題，照用完整版。
  */
-export const EDGE_JUDGE_INSTRUCTIONS_APPLE = EDGE_JUDGE_INSTRUCTIONS
-  .replace('scam 可疑簡訊電話網址、加 LINE、投資群組、假冒檢警；', '')
-  .replace('emergency 受傷急病、要叫救護車；', '')
-  .replace('「有人叫我加 LINE」「這則簡訊是詐騙嗎」是 scam。', '')
-  .replace('，不要放人名、電話、網址', '');
+export const EDGE_JUDGE_INSTRUCTIONS_APPLE = builtinInstructions('apple');
 
 /**
  * App 內建的 edge pack（ADR-0025 第 3 點；格式 docs/EDGE_PACK.md）：下載的版本都不能用（沒有、驗證不過、被撤銷、本機退回）時用它。
- * HY-03 產生器（npm run build:edge-pack → core/data/edge-pack.json）合併後改由產生的檔案提供，這裡只留版本與組裝。
+ * 由 HY-03 產生器（npm run build:edge-pack）寫在 public/js/edge-pack-builtin.js。
  */
-export const BUILTIN_EDGE_PACK_VERSION = '2026.12.07-0';
-export const BUILTIN_EDGE_PACK = Object.freeze({
-  schema: 1, version: BUILTIN_EDGE_PACK_VERSION, minApp: '1.0.0',
-  engines: [
-    { engine: 'gemini-nano', id: 'nano-default', instructions: EDGE_JUDGE_INSTRUCTIONS },
-    { engine: 'apple', id: 'apple-default', instructions: EDGE_JUDGE_INSTRUCTIONS_APPLE },
-  ],
-  intents: EDGE_INTENTS, states: EDGE_STATES,
-});
+export const BUILTIN_EDGE_PACK_VERSION = EDGE_PACK.version;
+export const BUILTIN_EDGE_PACK = Object.freeze(EDGE_PACK);
 
 // 外掛 status() 回報的模型資訊（modelName、aicoreVersion、osVersion）：依它選 edge pack 裡的指示（HY-07）。只在這支手機的記憶體，不送伺服器。
 let modelInfo = {};
