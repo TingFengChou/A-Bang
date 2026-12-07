@@ -105,7 +105,7 @@ test('判斷層的意圖：每個都至少有兩句例句；例句不重複', ()
 });
 
 test('defineIntent 擋掉不完整或格式錯的定義', () => {
-  const ok = { id: 'x', pack: 'meta', rules: 'parseIntent', describe: '測試', edge: { describe: '測試' } };
+  const ok = { id: 'x', pack: 'meta', rules: 'parseIntent', describe: '測試', edge: { describe: '測試' }, prompt: { describe: '測試' } };
   assert.equal(defineIntent(ok).narrow, true);
   assert.throws(() => defineIntent({ ...ok, rules: undefined }), /缺少 rules/);
   assert.throws(() => defineIntent({ ...ok, pack: 'food' }), /pack/);

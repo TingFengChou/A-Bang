@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { INTENTS } from '../core/intents/index.js';
 import { buildEdgePack, edgeInstructions } from '../core/intents/edge-pack.js';
+import { judgeTrainItems } from '../core/intents/judge-files.js';
 import { validateProposals, applyProposals, fitBudget, proposalDiff, proposalPrompt, parseModelJson, textIssue, frozenReason, PROPOSAL_LIMITS } from '../core/intents/proposal.js';
 
 const fixture = async (f) => JSON.parse(await readFile(new URL(`./fixtures/propose/${f}`, import.meta.url), 'utf8'));
@@ -76,8 +77,9 @@ test('套用提案只改判斷層的資料：新的混淆對進手機指示、�
   const next = applyProposals(INTENTS, r.accepted);
   const g = edgeInstructions('gemini-nano', { intents: next });
   assert.ok(g.includes('「故宮佇佗位」是 place，不是 trip。intent 是 unknown 時'), '新混淆對排在最後');
-  assert.ok(!g.includes('307 公車按怎坐'), '例句不進手機指示（之後進判斷層訓練例句）');
+  assert.ok(!g.includes('307 公車按怎坐'), '例句不進手機指示（進判斷層訓練例句）');
   assert.ok(next.find((d) => d.id === 'bus_route').examples.includes('307 公車按怎坐'));
+  assert.deepEqual(judgeTrainItems({ intents: next }).filter((x) => x.text === '307 公車按怎坐'), [{ text: '307 公車按怎坐', intent: 'bus_route', states: [] }], '例句進 judge-train.json（排在最後）');
   assert.equal(INTENTS.find((d) => d.id === 'bus_route').examples.includes('307 公車按怎坐'), false);
   assert.notEqual(buildEdgePack({ intents: next }).source.hash, buildEdgePack().source.hash);
   const d = applyProposals(INTENTS, [{ proposal: { op: 'editDescribe', intent: 'quake', describe: '地震、剛剛有沒有地震' } }]);

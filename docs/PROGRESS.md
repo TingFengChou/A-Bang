@@ -11,6 +11,15 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-03 其餘部分：判斷提示詞與訓練例句由 registry 產生（ADR-0025）
+- 做了：每個判斷層意圖多 `prompt.describe`（伺服器模型判斷提示詞的那一行）與 `train`（嵌入分類器的訓練例句，418 句搬進 `core/intents/list.js`；有狀態或前文寫物件）。新的 `core/intents/judge-files.js` 產生 `core/agent/judge-prompt.txt`（開頭、意圖清單、狀態說明、23 條判斷原則；判斷原則多半跨兩三個意圖，留在產生器，檢查裡面提到的意圖與狀態名稱都還在 registry）與 `core/data/judge-train.json`（`TRAIN_ORDER` 保留原本加入的先後，新例句排在最後；重複、不認得的狀態、順序表對不上都擋）。`npm run build:edge-pack` 一起寫出、`--check` 一起檢查（CI 已在跑）。`defineIntent` 檢查兩個新欄位；離線提案的「補例句」同時進 `train`，重複檢查也看 `train`。
+- 行為不變：產生的兩個檔案與手寫版**逐字相同**（提示詞 6,624 bytes、訓練例句 418 句），`judge-classifier.json` 記的訓練範例指紋不變，分類器參數不必重算；edge pack 內容與雜湊不變。
+- 沒有自動化的部分：分類器參數（`judge-classifier.json`）仍由 `npm run build:edge-classifier` 另外算——要下載約 135 MB 的嵌入模型，CI 不跑；`test/judge-classify.test.js` 檢查指紋同步，改了 `train` 會提醒。
+- 測試：npm test 1953 項全過（新增 `test/judge-files-build.test.js` 6 項、提案測試多一個斷言）
+- 文件：`docs/AGENT.md` §5.3、`docs/EDGE_PACK.md`、`docs/research/edge-pack-l1-prototype.md`、`CLAUDE.md`（指令、目錄）、`docs/PLAN.md` HY-03
+- 下一個：HY-01 量預算／HY-04 iOS 動態意圖清單
+- 卡住：無
+
 ## 2026-12-07 V9 F3、F9 照 Austin 決定處理
 - 做了：F3：`pages` workflow 拿掉推 main 的觸發、只留手動執行（repo 沒開 Pages，main 每次推都掛紅叉）；開了 Pages 後把觸發加回來（註解寫在檔案裡）。F9：Android 關掉備份：`allowBackup="false"`，另加 `res/xml/data_extraction_rules.xml` 排除雲端備份與裝置對裝置轉移（Android 12 以上 `allowBackup` 只管雲端備份），WebView 的 localStorage（常用地點座標、發票號碼）不會上傳到 Google；代價是換手機要重設常用地點
 - 測試：npm run lint、npm test 全過；Android `assembleDebug` 建置過

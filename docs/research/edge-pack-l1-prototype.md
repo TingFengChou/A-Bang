@@ -54,4 +54,4 @@ repo 裡的 registry 不會被腳本改到；提案永遠先變成給人看的 d
 - 發布到測試環境與回滾（要 HY-06 的簽章發布；另一個 session 在做）
 - iPhone 實機評測（沒有 iPhone 15 Pro 以上）
 - 主題彙整與回報（HY-11、HY-12）接進來；提案改用 Claude（要 `ANTHROPIC_API_KEY`）
-- 例句（`addExample`）目前只記在 registry，還沒有進 `judge-train.json`（HY-03 其餘部分）
+- ~~例句（`addExample`）目前只記在 registry，還沒有進 `judge-train.json`~~：2026-12-07 HY-03 其餘部分完成，`applyProposals` 的例句同時進 `train`，`judge-train.json` 由 registry 產生（新例句排在最後）；人審後要跑 `npm run build:edge-pack` 與 `npm run build:edge-classifier`
