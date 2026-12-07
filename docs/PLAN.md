@@ -212,6 +212,7 @@ M0 基礎 ✅ ─▶ M2 Registry＋遠端 MCP ✅ ─▶ M3 交通完整版 ✅ 
 - [x] M3-11 `plan_trip` 固定 10 組 OD fixture 測試（含：雨天、塞車、趕時間＋arriveBy、帶行李、跨城），斷言第一名與理由句關鍵字（2026-11-18：`test/trip-od.test.js`；「想省錢」cost 倍數 3→5 並記錄於 ADR-0010；無狀態市區短程叫車第一待 Austin 決定）
 - [ ] M3-12 ⛔ `rail_booking_link`（L2；導訂票權限到位前先完成介面、mock 與「未授權」錯誤訊息）（2026-11-18：權限前部分 ✅——參數驗證、示範版、真實版回「尚未開通」並附官方網站、tool L2；4 項測試。待權限：串 TDX 導訂票端點）
 - [x] M3-13 `tdx-client` 回報 `metrics`（呼叫數、筆數、快取命中、耗時）；`callTool` 回傳 `metrics`（2026-11-18：`core/metrics.js` 以 `AsyncLocalStorage` 隔開同時請求；CWA 也計量；MCP 放 `_meta`；OpenAPI 更新；5 項測試；計量帶 agent id 待 M5）
+- [x] M3-15 決策引擎：Pareto 排除與權重敏感度報表（2026-12-07，Austin 同意；ADR-0010）：被支配的方案不參與正規化與排名、列在最後並註明「各方面都不比 X 好」；`npm run report:sensitivity` → `docs/research/decision-sensitivity.md`（市區 1122 組 ±10/20% 會換第一名 8.7%、跨城 13.6%，最敏感費用）；第一名前後改變 0 筆；不改基本權重。發現：研究裡的排序反轉來自沒被支配的 0 元步行，Pareto 排除改善不了，要改正規化（固定參考點）另議
 - [x] M3-14 🧩 來源有英文名稱時保留（`nameEn`、`stopNameEn`）（2026-11-18：`util.en`／`enField`；公車、YouBike、高鐵台鐵車站、捷運、路況路段；3 項測試）
 
 驗收：`npm test` 全過；`plan_trip` 對 10 組 OD 排序合理且理由句正確；所有 tools 在示範模式可用；`GET /api/v1/tools` 列出 ≥ 17 個 tools。

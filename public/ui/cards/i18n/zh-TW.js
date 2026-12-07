@@ -198,6 +198,7 @@ export const MESSAGES = {
   'trip.title': '{from} → {to}',
   'trip.best': '建議',
   'trip.alternatives': '備案',
+  'trip.dominated': '各方面都不比{name}好', // Pareto 支配（ADR-0010 2026-12-07）
   'trip.arrive': '{time} 到',
   'trip.wait': '等 {n} 分',
   'trip.walk': '走 {n} 分',
