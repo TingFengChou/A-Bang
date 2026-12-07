@@ -128,7 +128,7 @@ async function compare() {
     console.log(`情境集 ${turns.length} 句（兩份都有回答 ${both} 句）：判斷一致 ${scen.agree == null ? '—' : f(scen.agree)}`);
   }
   const out = {
-    engine: st.engine, date: new Date().toISOString().slice(0, 10), n: items.length, identical: base === cand,
+    engine: st.engine, model, edgePack: picked, date: new Date().toISOString().slice(0, 10), n: items.length, identical: base === cand,
     chars: { base: [...base].length, cand: [...cand].length },
     retries,
     base: { ...S.base, failures: errs.base, latencyMs: { p50: pct(MS.base, 0.5), p95: pct(MS.base, 0.95) } },
