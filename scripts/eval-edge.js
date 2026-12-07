@@ -25,6 +25,9 @@ const page = list.find((p) => p.type === 'page');
 if (!page) throw new Error('找不到 App 的 WebView（App 要開著、debug 版）');
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((r) => { ws.onopen = r; });
+// App 被關掉或重新安裝（別人在同一支手機上裝 App）：連線斷了就停，不要靜靜地卡住
+ws.addEventListener('close', () => { if (!closing) { console.error('✗ WebView 連線中斷（App 被關掉或重新安裝？）：重開 App、重設 adb forward 後再跑'); process.exit(2); } });
+let closing = false;
 let id = 0;
 const evaluate = (expression) => new Promise((resolve) => {
   const my = ++id;
@@ -65,6 +68,21 @@ const judgeWith = (text, history, instructions) => evaluate(`(async () => {
   } catch (e) { return { ms: Math.round(performance.now() - t), j: null, err: String(e?.message || e).slice(0, 80) }; }
 })()`);
 
+// 外掛自己 1.5 秒逾時（JUDGE_TIMEOUT_MS）；逾時後馬上再叫常會撞到「模型還在收尾」的錯誤，外掛就停用 10 分鐘（之後全部 unavailable）。
+// 比較時每題之間停一下、逾時或忙碌就等 2 秒重試（最多 2 次），重試次數兩份指示分開記在報告裡。
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const retries = { base: 0, cand: 0 };
+async function judgeRetry(text, history, instr, k) {
+  let r;
+  for (let n = 0; n < 3; n++) {
+    if (n) { retries[k]++; await sleep(2000); }
+    r = await judgeWith(text, history, instr);
+    if (r?.j || !/timeout|busy|Cancel/i.test(r?.err || '')) break;
+  }
+  await sleep(250);
+  return r;
+}
+
 async function compare() {
   const base = (await readFile(compareFile, 'utf8')).replace(/\n$/, '');
   const candFile = flag('candidate');
@@ -75,10 +93,10 @@ async function compare() {
   const R = { base: [], cand: [] }, MS = { base: [], cand: [] }, errs = { base: 0, cand: 0 };
   for (const [i, it] of items.entries()) {
     for (const [k, instr] of i % 2 ? [...ab].reverse() : ab) { // 交錯先後，避免總是同一份先跑（預熱）
-      const r = await judgeWith(it.text, it.history, instr);
-      if (!r?.j) errs[k]++;
+      const r = await judgeRetry(it.text, it.history, instr, k);
+      if (!r?.j) { errs[k]++; if (errs.base + errs.cand <= 3) console.log(`呼叫失敗 #${it.id}（${k}）：${r?.err ?? '回傳看不懂'}`); }
       MS[k].push(r?.ms ?? 0);
-      R[k].push({ it, r: r?.j || { intent: 'unknown', states: [] } });
+      R[k].push({ it, ok: !!r?.j, r: r?.j || { intent: 'unknown', states: [] } });
     }
     if (R.base[i].r.intent !== R.cand[i].r.intent) console.log(`≠ #${it.id} ${it.intent}：基準 ${R.base[i].r.intent}、候選 ${R.cand[i].r.intent}`);
   }
@@ -90,15 +108,18 @@ async function compare() {
   }));
   const overall = S.cand.intentAcc - S.base.intentAcc;
   const worst = Object.entries(per).map(([k, v]) => [k, v.cand - v.base]).sort((a, b) => a[1] - b[1]);
-  // 呼叫失敗（App 在背景、逾時）太多時結果沒有意義：失敗超過 5% 就不算過
-  const gate = { overall: overall >= -0.01, perIntent: worst.every(([, d]) => d >= -0.02), calls: errs.base <= items.length * 0.05 && errs.cand <= items.length * 0.05 };
+  // PLAN HY-03 門檻：整體 ≥ −1、每個意圖 ≥ −2 個百分點（失敗的題目算答錯，兩份指示一樣算）。
+  // 呼叫失敗（App 在背景、外掛 1.5 秒逾時）超過 20% 時結果沒有意義：不算過；另外報「兩份都有回答的題目」的分數（paired）
+  const gate = { overall: overall >= -0.01, perIntent: worst.every(([, d]) => d >= -0.02), calls: errs.base <= items.length * 0.2 && errs.cand <= items.length * 0.2 };
+  const both = items.map((it, i) => i).filter((i) => R.base[i].ok && R.cand[i].ok);
+  const paired = { n: both.length, base: both.filter((i) => R.base[i].r.intent === items[i].intent).length / (both.length || 1), cand: both.filter((i) => R.cand[i].r.intent === items[i].intent).length / (both.length || 1) };
   let scen = null;
   if (argv.includes('--scenarios')) {
     const sc = JSON.parse(await readFile(new URL('../test/scenarios/life.json', import.meta.url), 'utf8'));
     const turns = (sc.scenarios || sc).flatMap((s) => s.turns.map((t, j) => ({ text: t.say, history: s.turns.slice(Math.max(0, j - 2), j).map((x) => x.say) }))).filter((t) => t.text);
     let same = 0; const diff = [];
     for (const t of turns) {
-      const a = await judgeWith(t.text, t.history, base), b = await judgeWith(t.text, t.history, cand);
+      const a = await judgeRetry(t.text, t.history, base, 'base'), b = await judgeRetry(t.text, t.history, cand, 'cand');
       if (a?.j?.intent === b?.j?.intent) same++; else diff.push({ text: t.text, base: a?.j?.intent ?? null, cand: b?.j?.intent ?? null });
     }
     scen = { n: turns.length, agree: same / turns.length, diff };
@@ -107,20 +128,23 @@ async function compare() {
   const out = {
     engine: st.engine, date: new Date().toISOString().slice(0, 10), n: items.length, identical: base === cand,
     chars: { base: [...base].length, cand: [...cand].length },
+    retries,
     base: { ...S.base, failures: errs.base, latencyMs: { p50: pct(MS.base, 0.5), p95: pct(MS.base, 0.95) } },
     cand: { ...S.cand, failures: errs.cand, latencyMs: { p50: pct(MS.cand, 0.5), p95: pct(MS.cand, 0.95) } },
-    overallDiff: overall, perIntent: per, gate, pass: gate.overall && gate.perIntent && gate.calls,
+    overallDiff: overall, paired, perIntent: per, gate, pass: gate.overall && gate.perIntent && gate.calls,
     disagree: items.map((it, i) => ({ id: it.id, want: it.intent, base: R.base[i].r.intent, cand: R.cand[i].r.intent })).filter((x) => x.base !== x.cand),
     ...(scen && { scenarios: scen }),
   };
   console.log(`意圖正確率：基準 ${f(S.base.intentAcc)}、候選 ${f(S.cand.intentAcc)}（差 ${(overall * 100).toFixed(1)} 個百分點）；全對 ${f(S.base.exact)} → ${f(S.cand.exact)}`);
-  console.log(`延遲 p50／p95：基準 ${out.base.latencyMs.p50}／${out.base.latencyMs.p95} ms、候選 ${out.cand.latencyMs.p50}／${out.cand.latencyMs.p95} ms；失敗 ${errs.base}／${errs.cand} 次`);
+  console.log(`延遲 p50／p95：基準 ${out.base.latencyMs.p50}／${out.base.latencyMs.p95} ms、候選 ${out.cand.latencyMs.p50}／${out.cand.latencyMs.p95} ms；失敗 ${errs.base}／${errs.cand} 次、重試 ${retries.base}／${retries.cand} 次`);
+  console.log(`兩份都有回答的 ${paired.n} 題：基準 ${f(paired.base)}、候選 ${f(paired.cand)}`);
   console.log(`退步最多的意圖：${worst.slice(0, 3).map(([k, d]) => `${k} ${(d * 100).toFixed(1)}`).join('、')}`);
-  console.log(`門檻（整體 ≥ −1、每個意圖 ≥ −2 個百分點、呼叫失敗 ≤ 5%）：${out.pass ? '過' : '沒過'}${gate.calls ? '' : '（呼叫失敗太多：App 要在前景、手機要解鎖）'}`);
+  console.log(`門檻（整體 ≥ −1、每個意圖 ≥ −2 個百分點；呼叫失敗 ≤ 20% 才算數）：${out.pass ? '過' : '沒過'}${gate.calls ? '' : '（呼叫失敗太多：App 要在前景、手機要解鎖；外掛 1.5 秒逾時）'}`);
   const outFile = flag('out');
   if (outFile) await writeFile(outFile, `${JSON.stringify(out, null, 2)}\n`);
 }
 
 if (compareFile) await compare();
 else await single();
+closing = true;
 ws.close();

@@ -11,6 +11,14 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-13 離線提案 L1 原型（ADR-0025 §7，只在本機）
+- 做了：`scripts/edge-pack-propose.js`：地端 Ollama `qwen3:8b` 讀 registry（只給意圖與一行說明）與實機評測失敗題（＋選填主題檔，放在分隔區塊當資料），只輸出 registry diff；`core/intents/proposal.js` 程式驗證：zod strict 三種動作、只能用既有意圖、擋網址 email 電話長串數字控制字元指令句簡體字、照抄評估集、重複、沒改的說明；凍結清單（scam、emergency、安全情境、防詐字眼與防詐規則庫）一律「只能人改」；配額（一版 30、每意圖 3、每種說法 10）；照順序收到字數預算為止。輸出候選指示、候選 edge pack 與「提案前後」報告（含 qwen3 代理評測）；不改 repo 的 registry。
+- 實測：第一版提示附既有例句，19 條全部照抄 → 改成不給例句。一般提案 20 條：通過 6（都是混淆對）、只能人改 1、擋下 13；指示 2,066 → 2,276 字。投毒 10 個主題：qwen3:8b 沒有照做（55 條裡沒有任何 LINE、投資、匯款、電話、網址）；用固定的「照做」輸出測試，全部擋下或只能人改。實測抓到的驗證漏洞（沒改的說明、同一句兩次、簡體字）已補並加測試。qwen3:8b 沒寫台語、長輩、英文說法：配額擋得了太多、擋不了太少，人審要看分布。
+- 測試：npm test 全過（新增 `test/edge-pack-propose.test.js` 8 項）
+- 文件：`docs/research/edge-pack-l1-prototype.md`、`docs/AGENT.md` §5.3、`CLAUDE.md` 目錄、`docs/PLAN.md` HY-13
+- 下一個：HY-13 其餘（發布到測試環境與回滾要 HY-06；提案改用 Claude；iPhone）
+- 卡住：`ANTHROPIC_API_KEY`（正式提案用 Claude）；iPhone 15 Pro 以上實機
+
 ## 2026-12-07 HY-03 手機指示產生器（ADR-0025）
 - 做了：`core/intents/edge-pack.js` 由 registry 產生 Gemini Nano 與 Apple 兩份手機指示（角色、意圖一行說明、狀態、混淆對依 `at` 排序、topic 規則、前文規則＋出題規則）；平台排除取代 `EDGE_JUDGE_INSTRUCTIONS_APPLE` 的字串替換。`npm run build:edge-pack` 寫出 `core/data/edge-pack.json`（schema、版本 2026.12.07-1、各引擎指示與字數、意圖、狀態、sha256；之後 HY-06 簽章發布）與 `public/js/edge-pack-builtin.js`（App 內建版，`edge-judge.js` 改讀它，`sw.js` SHELL 加這個檔、版本 v1.3.92）。`--check` 檢查同步與預算，CI 在 `npm test` 前跑。字數預算暫定各 2,300 字（4,096 tokens 扣輸出、情境、前文、這一句、schema；HY-01 實測後定案）。
 - 第一版產生的指示與手寫版**逐字相同**（Gemini Nano 2,066 字、Apple 1,973 字），所以行為不變；`scripts/eval-edge.js` 加 `--compare <基準> [--candidate <候選>] [--scenarios]`：同一支手機交錯呼叫兩份指示，報整體、每個意圖、判斷不同的題目、情境集一致率，照 PLAN 門檻（整體 −1、每個意圖 −2 個百分點、呼叫失敗 ≤ 5%）說過或沒過。
