@@ -1,6 +1,6 @@
 # ADR-0014：裝置端 AI（Edge AI）：手機上判斷意圖與狀態
 
-狀態：已採用（2026-11-21，Austin：「edge ai 盡量開發，ios 需要用 apple intelligence」「pixel 手機應可以使用 edge ai」）
+狀態：已採用（2026-11-21，Austin：「edge ai 盡量開發，ios 需要用 apple intelligence」「pixel 手機應可以使用 edge ai」）；第 1 點「指示詞寫在 `public/js/edge-judge.js`」由 ADR-0025 部分取代（2026-12-07：指示由意圖 registry 產生、以有簽章的 edge pack 發布）
 
 ## 背景
 判斷層（`core/agent/judge.js`，2026-11-20）在伺服器上判斷「使用者想做什麼（意圖）」與「使用者狀態（趕時間、帶行李…）」：A 嵌入分類器＋B 地端模型＋規則。

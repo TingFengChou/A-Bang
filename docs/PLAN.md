@@ -39,7 +39,7 @@ M0 基礎 ✅ ─▶ M2 Registry＋遠端 MCP ✅ ─▶ M3 交通完整版 ✅ 
 | M15 健康與運動（產品負責人 2026-11-22；ADR-0018） | 🚧（M15-01 天氣好又動得少時建議去走走 ✅，待產品負責人看截圖） | 實機確認（Pixel Health Connect、iPhone HealthKit） | iOS 免費個人開發團隊可能不能簽 HealthKit（開發版改用不含 entitlement 的建置，App 裡反白說原因）；上架前 Play Console 健康資料聲明 |
 | 阿幫・短劇（MyDrama，產品負責人 2026-11-22，ADR-0019） | 🧩（等車推短劇、問阿幫找劇、運動建議提示句 ✅；示範片庫可跑） | 產品負責人看截圖決定是否合併；運動建議接線 | 真實片庫與連結需 `.env` 的 `MYDRAMA_*`（合作方提供）；每集長度欄位 |
 | M16 阿幫動手做（ADR-0021，2026-11-27） | 🚧（M16-01 加到行事曆、分享 ✅；M16-02 iOS App Intents ✅；M16-03 Android AppFunctions ✅；M16-04a 去政府辦事要帶什麼 ✅；M16-04b 最近的戶政事務所 ✅；M16-04c 護照等待人數 ✅；M16-04d 官方入口 ✅；M16-04e 現在有看診的診所 ✅） | M16-02b 實機 Siri；M16-03b Gemini 實際呼叫；M16-04 待驗證項目 | Gemini 呼叫 AppFunctions 要申請 Connected Apps Platform 預覽（Austin） |
-| M17 Hybrid 判斷（ADR-0025 提議中，2026-12-07） | 📝 規劃（只有文件；驗證期不實作；自動迭代第一步做到 L1） | HY-00 Austin 審 ADR-0025 與待決事項 | 實作要等 ADR 採用與 V9 恢復開發；升級與離線提案要 `ANTHROPIC_API_KEY`；簽章私鑰保管；iPhone 實機評測 |
+| **M17 Hybrid 判斷（ADR-0025 已採用，2026-12-07 Austin：快速推進，不受 V 驗證期限制）** | 🚧 HY-00 ✅（照建議採用、6 項決定寫回 ADR）；自動迭代第一步做到 L1；實作由其他 session 平行進行 | HY-01 量預算、HY-02 意圖 registry | 正式環境升級與用 Claude 的離線提案要 `ANTHROPIC_API_KEY` 與每日預算（開發先用地端 `qwen3:8b`）；iOS 數字定案要 iPhone 實機；主題回傳、回報回答、同意文案的隱私權政策要法務 |
 | M6 上線 | 🚧（M6-01／02／04／07 ✅、地端部署驗證 ✅） | 正式環境階段再做 | 2026-11-19 Austin 決定：雲端部署（M6-06）、Redis 快取（M6-03）、Lighthouse（M6-05）留到正式環境階段；先衝刺功能。M6-07 需在 repo 設定啟用 Pages |
 
 建議順序：M1、M4、M5、M7、M10 已完成；M6 正式環境項目延後；目前衝刺 M11 行動 App、M12 裝置端 AI、M13 Agent 聰明度（PM 情境清單見 `test/scenarios/life.json`）；M8 中小企業概念驗證移到下一階段。
@@ -474,23 +474,23 @@ Capacitor 8 把現有網頁包成 Android／iOS App（同一份前端），呼�
 - [x] 阿幫的腦袋加「行動」（2026-11-28，產品負責人：大腦示意圖加入 take action；PM 與設計收斂）：試判斷第 5 段「阿幫可以幫你做」（確認方式、在哪裡發生、iOS 的 Siri 一句）、主視覺「行動」節點、資料怎麼走第 7 步；`public/js/ai-actions.js`、`test/ai-actions.test.js`、e2e `phone-ai-act.png`。下一版：「阿幫在想」動畫加「準備行動」階段
 - [ ] M16-04 待驗證：`www.gov.tw`（Cloudflare）伺服器每天下載是否穩定；監理所站等候人數（86565）資料網址被防機器人擋住，要問公路局正式介接方式；研究全文在 side-session notes `gov-services-research.md`
 
-## M17 Hybrid 判斷（產品負責人 2026-12-07；ADR-0025 提議中）
+## M17 Hybrid 判斷（產品負責人 2026-12-07；ADR-0025 已採用）
 
 手機處理高頻、明確的問題（T1）；判斷不出、又像在範圍內的，經使用者同意交給伺服器大模型（T2）；判斷指示由意圖 registry 產生，大模型離線提案、人審、回歸與實機評測後，以有版本、有簽章、可回滾的資料檔（edge pack）發布。自動迭代分 L0～L3（ADR-0025 §7）：**第一步做到 L1**（系統收訊號、大模型提案、人審後發布）；L2（只限補例句與混淆對的自動發布）要先達進入條件、Austin 另外同意；不做 L3。決策層（`decide.js`）與安全護欄不在任何一級的自動迭代範圍內。
 
-前提：Austin 審過 ADR-0025（狀態改「已採用」）、V 整體驗證結束（V9）才開始實作。代號 HY-xx 照下表順序做（先基礎，再分流，再 L1，最後 L2）；⛔ 是停止條件（`docs/LOOP.md` §2），先做不受影響的部分。iOS 的延遲與 token 數字「模擬器先行驗證、實機定案」：沒有 iPhone 15 Pro 以上時先用模擬器完成功能，數字標「暫定」。
+Austin 2026-12-07 照建議採用 ADR-0025，並解凍 M17（不受 V 驗證期限制、快速推進）：同意預設每次問；不支援手機 AI 的維持現狀；「幫阿幫補功能」預設關閉；簽章私鑰放發布者機器的 macOS Keychain；升級用的模型開發先用地端 `qwen3:8b`、正式環境有金鑰與預算後改 Claude；自動迭代第一步 L1。代號 HY-xx 照下表順序做（先基礎，再分流，再 L1，最後 L2）；⛔ 是停止條件（`docs/LOOP.md` §2），先做不受影響的部分。iOS 的延遲與 token 數字「模擬器先行驗證、實機定案」：沒有 iPhone 15 Pro 以上時先用模擬器完成功能，數字標「暫定」。
 
 ### 基礎（各級都要）
 
 | 任務 | 內容 | 驗收 | 停止條件 |
 |---|---|---|---|
-| HY-00 ADR 審查 | Austin 看 ADR-0025 與文末待決事項（同意預設、不支援手機的路徑、主題回傳預設、私鑰保管、升級用的模型、第一步採 L1） | ADR 狀態改「已採用」或依意見修改；待決事項有答案並寫回 ADR | ⛔ 要 Austin 決定；改 ADR |
+| HY-00 ADR 審查 ✅ | Austin 看 ADR-0025 與文末待決事項（同意預設、不支援手機的路徑、主題回傳預設、私鑰保管、升級用的模型、第一步採 L1） | ✅ 2026-12-07：照建議採用，6 項決定寫回 ADR-0025「決定事項」；ADR-0014、ADR-0017 狀態註記部分取代 | — |
 | HY-01 量預算 | 量現在的判斷用了多少 token：iOS `tokenCount(for:)`、執行時 `contextSize`；Android `countTokens()`、`getTokenLimit()`；指示、schema、情境、前文、輸出分開算；定出「字數 → token」換算與各平台預算（留 25% 給前文與輸出） | `docs/research/edge-budget.md`：Pixel（Gemini Nano）實機數字與 iOS 模擬器數字（標暫定）、離上限多遠、預算值；外掛 `status()` 多回量到的欄位（查不到不回傳） | ⛔ iOS 數字定案要 iPhone 15 Pro 以上實機 |
 | HY-02 意圖 registry | `core/intents/` `defineIntent()`（說明、例句、混淆對、欄位、工具、關鍵字旗標、平台排除、規則入口）；把現有 `JUDGE_INTENTS`、`EDGE_INTENTS`、`INTENT_TOOLS`、`INTENT_SLOTS`、`KEYWORD_INTENTS` 搬進來，改由 registry 匯出；行為不變 | `npm test` 全過、情境集 260 個全過、`eval-decision.js` 224 題分數不變；新測試：每個工具屬於一個意圖或標 `internal`、每個意圖的例句用規則跑一次結果一致或列入已知差異、工具名稱都在 tool registry | — |
 | HY-03 指示產生器 | `scripts/build-edge-pack.js`（`npm run build:edge-pack`）：從 registry 產生各平台手機指示、`judge-prompt.txt`、`judge-train.json` 例句、分類器參數 → `core/data/edge-pack.json`（版本、雜湊）；取代 `EDGE_JUDGE_INSTRUCTIONS_APPLE` 的字串替換 | 產生的指示與現在手寫的，在 224 題＋情境集上**每個意圖**的正確率差異不超過 2 個百分點、整體不超過 1 個百分點（Pixel 實機；`eval-decision.js` 的 A＋規則部分完全相同）；CI 檢查產生結果與檔案同步、超過 HY-01 預算就失敗 | ⛔ 實機評測要 Pixel 在手邊；未過門檻停下來報告，不硬改門檻 |
 | HY-04 iOS 動態意圖清單 | `AbangEdgeAIPlugin.swift` 的 `.anyOf(edgeIntents)` 改成 `DynamicGenerationSchema`，意圖清單由 JS 傳入（來自 edge pack） | iOS 模擬器：清單來自資料檔，加一個測試用意圖不必重建 App；`smoke:ios` 全過；量 schema 組裝的耗時（毫秒級）；判斷延遲與現在的比較留到實機 | `anyOf` 是否收字串陣列未驗證，做不到就用一層 schema 包每個字串；⛔ 延遲比較要 iPhone 實機 |
 | HY-05 兩段式判斷實驗 | 比較 A 現況、B 兩次模型、C 先篩候選＋一次模型（ADR-0025 §2）；另做「工具包加倍到 16 個」的模擬指示 | `docs/research/edge-two-stage.md`：224 題＋情境集，Pixel 實機與 iOS 模擬器（實機補測後定案）；選定的做法符合：整體意圖正確率 ≥ 現況 −1 個百分點、**沒有命中規則關鍵字的子集**也 ≥ 現況 −1 個百分點、安全與防詐子集 0 退步、實機 p95 ≤ 1.5 秒、16 包時仍在預算內；C 篩不出候選的題目單獨列；結果寫回 ADR-0025 | ⛔ iOS 延遲定案要 iPhone 實機；選了 B（兩次呼叫）要 Austin 同意 Android 配額加倍 |
-| HY-06 edge pack 發布與回滾 | `/api/v1/edge-pack/manifest` 與檔案（快取、限流）；資料檔與 manifest 都用 ECDSA P-256 簽章（Node `crypto` 簽、WebCrypto 驗，不加依賴），manifest 有 `issuedAt`／`expiresAt`；手機保留目前版、上一版、內建版；防降級；撤銷清單優先；`hash(種子:版本)` 分桶（種子不送伺服器）；本機自動退回（≥ 4／20 次且高於上一版 3 倍） | 單元＋E2E：資料檔或 manifest 簽章錯、雜湊錯、manifest 過期、拿舊版重放、`minApp` 不符、被撤銷（含上一版也被撤銷 → 內建版；內建版也被撤銷 → 改伺服器判斷）、下載中斷、離線、**模擬連續解析失敗與逾時觸發本機自動退回**；新版生效不必重新安裝 App；測試用的金鑰只在測試裡產生 | ⛔ 正式私鑰的保管方式（Austin）；送審說明文字（Austin） |
+| HY-06 edge pack 發布與回滾 | `/api/v1/edge-pack/manifest` 與檔案（快取、限流）；資料檔與 manifest 都用 ECDSA P-256 簽章（Node `crypto` 簽、WebCrypto 驗，不加依賴），manifest 有 `issuedAt`／`expiresAt`；手機保留目前版、上一版、內建版；防降級；撤銷清單優先；`hash(種子:版本)` 分桶（種子不送伺服器）；本機自動退回（≥ 4／20 次且高於上一版 3 倍） | 單元＋E2E：資料檔或 manifest 簽章錯、雜湊錯、manifest 過期、拿舊版重放、`minApp` 不符、被撤銷（含上一版也被撤銷 → 內建版；內建版也被撤銷 → 改伺服器判斷）、下載中斷、離線、**模擬連續解析失敗與逾時觸發本機自動退回**；新版生效不必重新安裝 App；測試用的金鑰只在測試裡產生 | 正式私鑰放發布者機器的 macOS Keychain（Austin 2026-12-07；簽章腳本從 Keychain 讀，不寫進檔案）；⛔ 送審說明文字（Austin） |
 | HY-07 依模型版本選指示 | edge pack `engines[].when` 依 `modelName`、AICore 版本、系統版本選指示；「阿幫的腦袋」顯示目前用的 edge pack 版本；新 iOS beta、Gemini Nano 更新時的評測檢查清單 | 單元測試選擇規則；Pixel 上確認選到對的指示；`docs/research/` 每次評測都記引擎、`modelName`、系統版本 | — |
 
 ### 分流（T2：經同意交給伺服器大模型）
@@ -499,7 +499,7 @@ Capacitor 8 把現有網頁包成 Android／iOS App（同一份前端），呼�
 |---|---|---|---|
 | HY-08 分流訊號 | `core/agent/escalate.js` `escalation()`：輸入全部明列（含 `pendingSlotFailed`、`offeredThisTurn`）；先看「不提議」，再看 U1～U4「聽不懂」×「像是範圍內」；理由碼 | 單元測試每一種訊號與每一種不提議各至少一題（含「訂台北車站附近的餐廳」這種有地名但範圍外的）；情境集加 `escalate: true/false` 期望（至少 20 題，含台語、錯字、長句、範圍外）；示範模式與網頁版行為不變 | — |
 | HY-09 同意與升級 | `ask` 動作 `escalate`（三個選項：交給伺服器 AI／只送這一句／不用了；文字依 `status.mode` 照實寫送到哪裡、說明會送最近幾則對話）；請求 `escalate: { consent, mode: 'ask'|'auto', reason?, scope }`（zod strict；`ask` 要核對 `reason`，`auto` 伺服器照樣先跑 `escalation()`）；升級那一輪走 `runModel`（候選工具白名單、只含 L1 工具、3 輪、20 秒中止改規則版）；設定頁「聽不懂時」三選一（預設每次問）；回答下方一次只放一個提問；回答上方寫「這題交給伺服器的 AI」 | 單元＋E2E（用 `ANTHROPIC_BASE_URL` 指向測試用假伺服器）：每次問的同意、只送這一句（請求不含前文）、拒絕、設定一律（不符合訊號時仍不呼叫）／從不、逾時、額度用完；**沒帶同意時模型呼叫次數為 0**；送出的請求不含座標、情境、健康資料 | ⛔ 同意文案與隱私權政策要 Austin／法務確認；真實 Claude 驗證要 `ANTHROPIC_API_KEY` |
-| HY-10 升級的成本與延遲 | `AGENT_ESCALATE_RPD`（預設 20）、與 `AGENT_DAILY_BUDGET` 共用、`usage.escalations`、log 記理由碼、tokens、耗時（不記句子）；`.env.example`、README | 限流與預算的單元測試；用真金鑰跑 50 題升級樣本：p50、p95、平均 input／output tokens、換算每千次成本，寫進 `docs/research/` | ⛔ `ANTHROPIC_API_KEY`、每日預算由 Austin 定 |
+| HY-10 升級的成本與延遲 | `AGENT_ESCALATE_RPD`（預設 20）、與 `AGENT_DAILY_BUDGET` 共用、`usage.escalations`、log 記理由碼、tokens、耗時（不記句子）；`.env.example`、README | 限流與預算的單元測試；用真金鑰跑 50 題升級樣本：p50、p95、平均 input／output tokens、換算每千次成本，寫進 `docs/research/` | 開發先用地端 `qwen3:8b` 量；⛔ Claude 的數字要 `ANTHROPIC_API_KEY`、每日預算由 Austin 定 |
 | HY-11 回報回答（上架規範） | 回答旁「回報這個回答」：選原因（不正確、不恰當、其他），只送原因、意圖、回答來源（手機寫／伺服器 AI／規則）、版本，不送原句；對應 Google Play AI 生成內容政策與 App Store 1.2；回報也是 L1 的訊號之一 | E2E 回報流程；請求不含原句與座標；隱私權政策 | ⛔ 上架前法務確認；回報要不要附回答文字由 Austin 決定 |
 
 ### 自動化 L1（第一步：系統收訊號、大模型提案、人審後發布）
