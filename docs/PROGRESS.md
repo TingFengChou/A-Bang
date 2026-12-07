@@ -11,6 +11,27 @@
 - 卡住：無／原因與需要 Austin 做的事
 ```
 
+## 2026-12-07 HY-00 ADR-0025 採用（M17 解凍）
+- 做了：Austin 照建議採用 ADR-0025，要求快速推進（M17 不受 V 驗證期限制）。ADR-0025 狀態改「已採用」，待決事項改成「決定事項」：同意預設每次問；不支援手機 AI 的維持現狀、只在 edge 路徑問；「幫阿幫補功能」預設關閉；簽章私鑰放發布者機器的 macOS Keychain（雲端金鑰保管之後再評估）；升級用的模型開發與 Mac 上的 L1 原型先用地端 `qwen3:8b`，正式環境有 `ANTHROPIC_API_KEY` 與每日預算後改 Claude；自動迭代第一步 L1、L2 等進入條件再議。ADR-0014、ADR-0017 狀態註記部分由 ADR-0025 取代；ADR 索引、PLAN 狀態看板與 HY-00 勾選
+- 測試：npm run lint、npm test（文件改動）
+- 文件：`docs/adr/0025-hybrid-judge.md`、`0014`、`0017`、`docs/adr/README.md`、`docs/PLAN.md`、`docs/PROGRESS.md`
+- App Functions 結合：不變——Siri、捷徑、Android AppFunctions 交給 App 的一句話走同一條分流，升級一定在 App 裡問使用者
+- 下一個：HY-01 量預算、HY-02 意圖 registry（實作由其他 session 平行進行）
+- 卡住：正式環境的 Claude 升級要 `ANTHROPIC_API_KEY` 與每日預算
+
+## 2026-12-07 M17 規劃：Hybrid 判斷（ADR-0025 提議中）
+- 做了：產品負責人看過對外簡報後，要求照實呈現手機模型的限制，並規劃 hybrid 架構。只寫文件、不改程式：
+  - ADR-0025（提議中）：對照程式確認五個問題（指示 2,066 字／32 意圖對 4,096 tokens、加功能要改約十處、聽不懂只能反問、prompt 打包在 App 沒有版本與評測閉環、系統更新換模型）；決定三層分流（程式／手機／經同意的伺服器大模型），「判斷不出」由程式算訊號（聽不懂 × 像在範圍內），不信模型自評；意圖 registry 產生指示；兩段式判斷以實驗定案（傾向先篩候選＋一次模型）；離線提案 → 人審 → 回歸 → 實機評測 → 有簽章、可分批與回滾的 edge pack；同意後只收聽不懂的主題；決策層不變；Apple `Tool`／adapter、ML Kit function calling、Evaluations、LiteRT-LM 只評估
+  - 官方文件查證：Apple `contextSize`／`tokenCount(for:)`（iOS 26.4）、`DynamicGenerationSchema`、adapter toolkit 26.0.0 不相容 iOS 27；ML Kit Prompt API Beta、`countTokens`、function calling Preview；App Store 2.5.2、5.1.2(i)、1.2；Play 裝置與網路濫用、AI 生成內容要有 App 內回報（列 HY-11）
+  - 自動迭代分四級（主討論串補充 Austin 的目標）：L0 人工改、L1 系統收訊號＋大模型提案＋人審發布（建議第一步）、L2 只限補例句與混淆對的自動發布與自動回滾（要先達進入條件、Austin 另外同意）、L3 全自動（不採用）；每級的工程量與風險（同意與隱私、資料投毒與 prompt injection、回饋迴路偏差、評測覆蓋、系統換模型）；決策層與安全護欄不在自動迭代範圍內
+  - agy 獨立審查 10 項全部採納：分流訊號的優先序與明列輸入、「直接交給」與 `reason` 核對的矛盾（改 `mode: auto`）、同意文案要說會送最近幾則對話並可選只送這一句、manifest 也簽章並防重放與降級、撤銷優先於本機保留版、本機退回改絕對＋相對門檻、分桶每版重洗、T2 工具白名單的界線、兩段式的「沒命中關鍵字」子集與安全 0 退步、驗收可驗證與漏標的停止條件；分流層改稱 T0～T2，避免跟工具 L1～L3 與自動化 L0～L3 混淆
+  - PLAN.md 新里程碑 M17（HY-00～HY-18），照等級排序：基礎 → 分流 → 自動化 L1 → 自動化 L2 → 其他，每項有驗收與停止條件；ADR 索引
+- 測試：npm run lint、npm test（文件改動，確認沒壞）
+- 文件：`docs/adr/0025-hybrid-judge.md`、`docs/adr/README.md`、`docs/PLAN.md`、`docs/PROGRESS.md`
+- App Functions 結合：Siri、捷徑與 Android AppFunctions 交給 App 的一句話（`askAbang`）走同一條分流；升級到伺服器大模型一定在 App 裡問使用者，系統 AI 叫起阿幫不算同意
+- 下一個：HY-00 Austin 審 ADR-0025 與五項待決事項；實作等 V9 恢復開發
+- 卡住：升級與離線提案要 `ANTHROPIC_API_KEY`；簽章私鑰保管、主題回傳與回報回答的隱私權政策要 Austin／法務
+
 ## 2026-12-07 M16-03 Android AppFunctions：系統 AI 叫得到阿幫
 - 做了：產品負責人 2026-12-07 同意加 Kotlin＋KSP 與 `androidx.appfunctions` 1.0.0。查 AAR 才發現 1.0.0（連 alpha13 以後）都要求 compileSdk 37、AGP 9.1 以上，所以 Android 專案一起升級：AGP 8.13 → 9.1.1（內建 Kotlin 2.3.21）、Gradle 8.14.3 → 9.3.1、KSP 2.3.15、compileSdk 36 → 37（targetSdk 仍 36）；AGP 9 不再支援 `proguard-android.txt`，改 `proguard-android-optimize.txt`（minify 沒開，行為不變）。Capacitor 8.6 的外掛照常建置。
   - `BaseAbangAppFunctionService.kt`：五個 AppFunction 對應 iOS 捷徑——`askAbang`、`checkScam`、`openAbangPage`（`enumValues` 限定五頁）、`govServiceInfo`、`findOpenClinic`。只把事情放進收件匣（`AbangIntentInbox.java`，與 iOS 同樣只存一筆、10 分鐘、拿過不再做），回傳打開阿幫的 PendingIntent（明確指定 MainActivity、`FLAG_IMMUTABLE`）；不打 API、不回工具結果。空白內容回 `AppFunctionInvalidArgumentException`，不寫收件匣。
